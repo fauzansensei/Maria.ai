@@ -11,6 +11,7 @@ import {
   generateLiveTurnResponse,
 } from './gemini.ts';
 import { testAndDiscoverConnector } from './connectorsEngine.ts';
+import { fetchProxiedImage, searchInformationalVisual } from './visualSearch.ts';
 
 export const apiApp = express();
 export const apiRouter = express.Router();
@@ -246,7 +247,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
           if (fallbackRes.text) {
             res.write(`data: ${JSON.stringify({ type: 'chunk', text: fallbackRes.text, model: fallbackRes.model })}\n\n`);
           }
-          res.write(`data: ${JSON.stringify({ type: 'done', model: fallbackRes.model, groundingLinks: fallbackRes.groundingLinks })}\n\n`);
+          res.write(`data: ${JSON.stringify({ type: 'done', model: fallbackRes.model, groundingLinks: fallbackRes.groundingLinks, groundingSupports: (fallbackRes as any).groundingSupports })}\n\n`);
           res.write('data: [DONE]\n\n');
           res.end();
         } catch (fbErr: any) {
@@ -370,6 +371,48 @@ apiRouter.post(['/generate-image', '/edit-image'], async (req: Request, res: Res
     sendJson(res, 500, {
       error: error.message || 'Gagal memproses gambar.',
     });
+  }
+});
+
+// Informational Visual & Diagram Search (for inline source/concept illustrations in chat)
+apiRouter.post('/visual-search', async (req: Request, res: Response) => {
+  try {
+    const { query, type, caption, sourceHint, sourceUrls } = req.body || {};
+    if (!query || typeof query !== 'string') {
+      sendJson(res, 400, { error: 'Query visual wajib diisi.' });
+      return;
+    }
+
+    const result = await searchInformationalVisual({
+      query,
+      type: type === 'diagram' ? 'diagram' : 'photo',
+      caption: typeof caption === 'string' ? caption : undefined,
+      sourceHint: typeof sourceHint === 'string' ? sourceHint : undefined,
+      sourceUrls: Array.isArray(sourceUrls) ? sourceUrls.filter((u) => typeof u === 'string') : undefined,
+    });
+
+    sendJson(res, 200, result);
+  } catch (error: any) {
+    sendJson(res, 500, {
+      error: error?.message || 'Gagal mencari gambar informasi.',
+    });
+  }
+});
+
+// SSRF-Safe Image Proxy for verified informational visuals
+apiRouter.get('/image-proxy', async (req: Request, res: Response) => {
+  try {
+    const targetUrl = typeof req.query.url === 'string' ? req.query.url : '';
+    if (!targetUrl) {
+      res.status(400).send('Missing url');
+      return;
+    }
+    const { buffer, contentType } = await fetchProxiedImage(targetUrl);
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(buffer);
+  } catch {
+    res.status(404).send('Image unavailable');
   }
 });
 

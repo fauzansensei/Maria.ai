@@ -183,4 +183,82 @@ export function hasFormattingSyntax(text: string): boolean {
   );
 }
 
+/**
+ * Strips internal [[VISUAL: ...]] and [[CITE: ...]] tokens when copying, sharing, or reading aloud
+ */
+export function stripInlineMarkersForPlainText(raw: string): string {
+  if (!raw) return '';
+  return raw
+    .replace(/\[\[VISUAL:[^\]]*\]\]/gi, '')
+    .replace(/\s*\[\[CITE:[0-9,]+\]\]/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Injects lightweight [[CITE:idx1,idx2]] tokens right after sentences supported by Google Search grounding
+ */
+export function injectGroundingCitations(
+  rawText: string,
+  groundingLinks?: Array<{ title?: string; uri: string }>,
+  groundingSupports?: Array<{ text: string; indices: number[] }>
+): string {
+  if (
+    !rawText ||
+    !Array.isArray(groundingLinks) ||
+    groundingLinks.length === 0 ||
+    !Array.isArray(groundingSupports) ||
+    groundingSupports.length === 0
+  ) {
+    return rawText;
+  }
+
+  // Protect code blocks, inline code, markdown links, and [[VISUAL:...]] tags from injection
+  const protectedChunks: string[] = [];
+  let working = rawText.replace(
+    /(```[\s\S]*?```|`[^`\r\n]+`|\[\[VISUAL:[^\]]*\]\]|\[[^\]]+\]\([^)]+\))/g,
+    (m) => {
+      protectedChunks.push(m);
+      return `__CITE_PROTECT_${protectedChunks.length - 1}__`;
+    }
+  );
+
+  let injectedCount = 0;
+  for (const sup of groundingSupports) {
+    if (injectedCount >= 6) break;
+    const snippet = (sup.text || '').trim();
+    if (snippet.length < 18) continue;
+
+    const validIndices = Array.from(
+      new Set(
+        (sup.indices || []).filter(
+          (i) => typeof i === 'number' && i >= 0 && i < groundingLinks.length
+        )
+      )
+    ).slice(0, 4);
+    if (validIndices.length === 0) continue;
+
+    // Try exact substring or normalized last-clause match (avoid matching inside placeholder tokens)
+    const idx = working.indexOf(snippet);
+    if (idx !== -1) {
+      const insertAt = idx + snippet.length;
+      const ahead = working.slice(insertAt, insertAt + 24);
+      if (/^\s*\[\[CITE:/i.test(ahead) || /^\s*__CITE_PROTECT_/.test(ahead)) {
+        continue;
+      }
+      const token = ` [[CITE:${validIndices.join(',')}]]`;
+      working = working.slice(0, insertAt) + token + working.slice(insertAt);
+      injectedCount++;
+    }
+  }
+
+  // Restore protected snippets
+  working = working.replace(/__CITE_PROTECT_(\d+)__/g, (_, i) => {
+    return protectedChunks[Number(i)] ?? '';
+  });
+
+  return working;
+}
+
+
 

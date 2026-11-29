@@ -122,6 +122,8 @@ class MariaSpeechService {
   public cleanTextForSpeech(text: string): string {
     if (!text) return '';
     let cleaned = text
+      .replace(/\[\[VISUAL:[^\]]*\]\]/gi, ' ')
+      .replace(/\[\[CITE:[0-9,]+\]\]/gi, ' ')
       .replace(/```[\s\S]*?```/g, ' bagian kode dilewati ')
       .replace(/`([^`]+)`/g, '$1')
       .replace(/!\[([^\]]*)\]\([^)]+\)/g, '')

@@ -28,6 +28,7 @@ import { speechService } from './lib/speechService.ts';
 import { optimizeCookies, pruneLocalStorageBloat } from './lib/storageOptimizer.ts';
 import { detectLaunchAction, executeLaunch, LaunchAction } from './lib/actionLauncher.ts';
 import { isImageIntent, extractImagePrompt } from './lib/imageIntent.ts';
+import { injectGroundingCitations } from './lib/formatUtils.ts';
 import {
   getMediaBase64,
   getMediaFileUri,
@@ -957,12 +958,17 @@ function AppContent() {
         throw new Error('Layanan sedang menyinkronkan data. Silakan coba sesaat lagi.');
       }
 
+      const citedEditContent = injectGroundingCitations(
+        data.text || 'Tidak ada teks yang dihasilkan.',
+        data.groundingLinks,
+        data.groundingSupports
+      );
       const modelMessageObj: Message = {
         id: `ai_${Date.now()}`,
         conversationId: activeConvId || 'guest_conv',
         userId: user ? user.uid : 'guest',
         role: 'model',
-        content: data.text || 'Tidak ada teks yang dihasilkan.',
+        content: citedEditContent,
         model: data.model,
         mode: targetMessage.mode || activeMode,
         groundingLinks: data.groundingLinks,
@@ -1488,6 +1494,13 @@ function AppContent() {
                 } else if (parsed.type === 'done') {
                   if (parsed.model) streamModel = parsed.model;
                   if (parsed.groundingLinks) streamGroundingLinks = parsed.groundingLinks;
+                  if (parsed.groundingSupports && streamGroundingLinks.length > 0) {
+                    fullText = injectGroundingCitations(
+                      fullText,
+                      streamGroundingLinks,
+                      parsed.groundingSupports
+                    );
+                  }
                   setMessages((prev) =>
                     prev.map((m) =>
                       m.id === streamAiId
@@ -1679,12 +1692,17 @@ function AppContent() {
         }
 
         const persistedConvId = await userPersistPromise;
+        const citedFallbackText = injectGroundingCitations(
+          data.text || 'Tidak ada teks yang dihasilkan.',
+          data.groundingLinks,
+          data.groundingSupports
+        );
         const modelMessageObj: Message = {
           id: `ai_${Date.now()}`,
           conversationId: persistedConvId || currentConvId || 'guest_conv',
           userId: user ? user.uid : 'guest',
           role: 'model',
-          content: data.text || 'Tidak ada teks yang dihasilkan.',
+          content: citedFallbackText,
           model: data.model,
           mode,
           groundingLinks: data.groundingLinks,

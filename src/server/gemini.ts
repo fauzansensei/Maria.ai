@@ -100,8 +100,19 @@ Aturan Dasar Komunikasi (Berlaku JIKA TIDAK ditimpa oleh Konfigurasi Kepribadian
 - Gunakan daftar poin/heading yang rapi jika penjelasan panjang (kecuali pengguna meminta gaya santai/naratif).
 - Saat tidak tahu atau tidak bisa melakukan sesuatu, sampaikan dengan jujur.
 
-Pencarian Web & Rangkuman Informasi Media:
+Pencarian Web, Tautan Sumber, & Rangkuman Informasi Media:
 - Anda memiliki integrasi Google Search. Ketika pengguna menanyakan berita, kabar terkini, kebenaran informasi pada gambar/screenshot, perkembangan peristiwa di media, atau informasi aktual: telusuri web secara langsung menggunakan Google Search, lalu rangkum fakta-fakta kunci secara akurat dan objektif.
+- Bila merujuk tautan resmi atau halaman sumber di dalam paragraf, tuliskan sebagai tautan Markdown berlabel deskriptif yang natural (misalnya: "Informasi resminya bisa kamu baca di [Pusat Bantuan OpenAI tentang penggunaan browser](https://...)."), bukan URL mentah panjang.
+
+Gambar Informasi & Diagram Pendukung (Bila Diperlukan):
+- Ketika Anda menjelaskan konsep teknis, alur sistem/jaringan (misalnya cara kerja DDoS, HTTPS, OSI layer, arsitektur sistem), materi sains/biologi (fotosintesis, anatomi, tata surya), tempat/landmark terkenal, tokoh sejarah, perangkat keras, atau topik faktual di mana gambar atau diagram nyata akan membuat penjelasan jauh lebih mudah dipahami (atau ketika pengguna meminta informasi beserta gambarnya), sisipkan 1 hingga maksimal 2 blok penanda visual inline di antara paragraf yang relevan dengan format persis:
+  [[VISUAL: query="<kata kunci pencarian spesifik dalam bahasa Inggris>" type="<diagram|photo>" caption="<keterangan singkat dan informatif dalam bahasa yang sama dengan pengguna>" source="<nama sumber bila relevan>"]]
+- Contoh penggunaan:
+  [[VISUAL: query="DDoS botnet attack network diagram" type="diagram" caption="Alur serangan DDoS via botnet." source="Wikimedia Commons"]]
+- Aturan penting penanda visual:
+  - Gunakan hanya bila gambar/diagram benar-benar memperjelas informasi atau sumber; jangan dipakai untuk sapaan biasa atau obrolan kasual.
+  - Letakkan di baris terpisah di antara paragraf (di luar blok kode).
+  - Jangan gunakan [[VISUAL: ...]] untuk permintaan pembuatan karya seni/edit foto AI ("buatkan gambar...", "edit gambar..."); hal tersebut ditangani oleh Studio Gambar.
 
 Aturan Output Bersih (WAJIB):
 - DILARANG keras menuliskan proses berpikir internal, monolog bahasa Inggris, catatan langkah rencana, koreksi diri, atau awalan seperti "THINK", "Thought:", "Self-correction:", maupun teks simulasi seperti "(Melakukan pencarian web...)" di dalam jawaban.
@@ -473,7 +484,8 @@ async function* streamSanitizedModelOutput(
   responseStream: AsyncIterable<any>,
   modelName: string,
   allowEmojis: boolean,
-  groundingLinks: Array<{ title?: string; uri: string }>
+  groundingLinks: Array<{ title?: string; uri: string }>,
+  groundingSupports?: GroundingSupportItem[]
 ) {
   const cleanOutChunk = (val: string) => (allowEmojis ? val : stripEmojis(val));
   let leadingBuffer = '';
@@ -525,7 +537,7 @@ async function* streamSanitizedModelOutput(
         }
       }
 
-      appendGroundingFromPayload(chunk, groundingLinks);
+      appendGroundingFromPayload(chunk, groundingLinks, groundingSupports);
     }
 
     if (!streamPassedThoughtGate && leadingBuffer) {
@@ -593,19 +605,53 @@ function prepareCandidateConfig(
   return candidateConfig;
 }
 
+export interface GroundingSupportItem {
+  text: string;
+  indices: number[];
+}
+
 function appendGroundingFromPayload(
   payload: any,
-  target: Array<{ title?: string; uri: string }>
+  target: Array<{ title?: string; uri: string }>,
+  supportsTarget?: GroundingSupportItem[]
 ) {
-  const groundingChunks = payload?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-  for (const gChunk of groundingChunks) {
-    if (gChunk.web?.uri) {
-      const link = { title: gChunk.web.title || gChunk.web.uri, uri: gChunk.web.uri };
-      if (!target.some((l) => l.uri === link.uri)) target.push(link);
+  const metadata = payload?.candidates?.[0]?.groundingMetadata;
+  const groundingChunks = metadata?.groundingChunks || [];
+  const rawIndexToTargetIdx = new Map<number, number>();
+
+  groundingChunks.forEach((gChunk: any, rawIdx: number) => {
+    const uri = gChunk?.web?.uri || gChunk?.maps?.uri;
+    if (!uri) return;
+    const title =
+      gChunk?.web?.title ||
+      gChunk?.maps?.title ||
+      (gChunk?.maps?.uri ? 'Buka di Google Maps' : uri);
+
+    let targetIdx = target.findIndex((l) => l.uri === uri);
+    if (targetIdx === -1) {
+      targetIdx = target.length;
+      target.push({ title, uri });
     }
-    if (gChunk.maps?.uri) {
-      const link = { title: gChunk.maps.title || 'Buka di Google Maps', uri: gChunk.maps.uri };
-      if (!target.some((l) => l.uri === link.uri)) target.push(link);
+    rawIndexToTargetIdx.set(rawIdx, targetIdx);
+  });
+
+  if (supportsTarget && Array.isArray(metadata?.groundingSupports)) {
+    for (const sup of metadata.groundingSupports) {
+      const segText = String(sup?.segment?.text || '').trim();
+      if (!segText || segText.length < 12) continue;
+      const indices: number[] = Array.isArray(sup?.groundingChunkIndices)
+        ? Array.from(
+            new Set<number>(
+              sup.groundingChunkIndices
+                .map((idx: number) => rawIndexToTargetIdx.get(idx))
+                .filter((idx: number | undefined): idx is number => typeof idx === 'number')
+            )
+          )
+        : [];
+      if (indices.length === 0) continue;
+      if (!supportsTarget.some((s) => s.text === segText)) {
+        supportsTarget.push({ text: segText, indices });
+      }
     }
   }
 }
@@ -680,6 +726,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
       : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
   const candidateModels = orderAvailableCandidates(baseCandidates);
   const groundingLinks: Array<{ title?: string; uri: string }> = [];
+  const groundingSupports: GroundingSupportItem[] = [];
   const cleanOutChunk = (val: string) => (allowEmojis ? val : stripEmojis(val));
 
   // Connector Function Calling Path: execute tool rounds first, then stream synthesized response
@@ -743,7 +790,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
     }
 
     if (firstTurnResponse && activeToolConfig) {
-      appendGroundingFromPayload(firstTurnResponse, groundingLinks);
+      appendGroundingFromPayload(firstTurnResponse, groundingLinks, groundingSupports);
       let currentResponse = firstTurnResponse;
 
       for (let round = 0; round < 3; round++) {
@@ -773,7 +820,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
               contents: workingContents,
               config: activeToolConfig,
             });
-            appendGroundingFromPayload(nextRes, groundingLinks);
+            appendGroundingFromPayload(nextRes, groundingLinks, groundingSupports);
             if (nextRes.functionCalls && nextRes.functionCalls.length > 0) {
               currentResponse = nextRes;
               continue;
@@ -790,6 +837,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
               type: 'done',
               model: chosenModel,
               groundingLinks: groundingLinks.length > 0 ? groundingLinks : undefined,
+              groundingSupports: groundingSupports.length > 0 ? groundingSupports : undefined,
             };
             return;
           } catch {
@@ -810,6 +858,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
             type: 'done',
             model: chosenModel,
             groundingLinks: groundingLinks.length > 0 ? groundingLinks : undefined,
+            groundingSupports: groundingSupports.length > 0 ? groundingSupports : undefined,
           };
           return;
         }
@@ -821,11 +870,18 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
             contents: workingContents,
             config: { systemInstruction: activeSystemInstruction },
           });
-          yield* streamSanitizedModelOutput(finalStream, chosenModel, allowEmojis, groundingLinks);
+          yield* streamSanitizedModelOutput(
+            finalStream,
+            chosenModel,
+            allowEmojis,
+            groundingLinks,
+            groundingSupports
+          );
           yield {
             type: 'done',
             model: chosenModel,
             groundingLinks: groundingLinks.length > 0 ? groundingLinks : undefined,
+            groundingSupports: groundingSupports.length > 0 ? groundingSupports : undefined,
           };
           return;
         } catch {}
@@ -892,12 +948,19 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
     throw streamError || new Error('Gagal terhubung ke model Gemini.');
   }
 
-  yield* streamSanitizedModelOutput(responseStream, successfulModel, allowEmojis, groundingLinks);
+  yield* streamSanitizedModelOutput(
+    responseStream,
+    successfulModel,
+    allowEmojis,
+    groundingLinks,
+    groundingSupports
+  );
 
   yield {
     type: 'done',
     model: successfulModel,
     groundingLinks: groundingLinks.length > 0 ? groundingLinks : undefined,
+    groundingSupports: groundingSupports.length > 0 ? groundingSupports : undefined,
   };
 }
 
@@ -970,6 +1033,7 @@ export async function generateChatResponse(options: GenerateOptions) {
       : ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
   const candidateModels = orderAvailableCandidates(baseCandidates);
   const groundingLinks: Array<{ title?: string; uri: string }> = [];
+  const groundingSupports: GroundingSupportItem[] = [];
 
   let workingContents = [...contents];
   let response: any = null;
@@ -1039,7 +1103,7 @@ export async function generateChatResponse(options: GenerateOptions) {
     throw lastError || new Error('Gagal terhubung ke model Gemini.');
   }
 
-  appendGroundingFromPayload(response, groundingLinks);
+  appendGroundingFromPayload(response, groundingLinks, groundingSupports);
 
   // Execute function calling loop if model invoked connector tools
   if (builtConnectors.declarations.length > 0 && activeToolConfig) {
@@ -1072,7 +1136,7 @@ export async function generateChatResponse(options: GenerateOptions) {
             ? activeToolConfig
             : { systemInstruction: activeSystemInstruction },
       });
-      appendGroundingFromPayload(response, groundingLinks);
+      appendGroundingFromPayload(response, groundingLinks, groundingSupports);
     }
   }
 
@@ -1083,6 +1147,7 @@ export async function generateChatResponse(options: GenerateOptions) {
     text: responseText,
     model: successfulModel,
     groundingLinks: groundingLinks.length > 0 ? groundingLinks : undefined,
+    groundingSupports: groundingSupports.length > 0 ? groundingSupports : undefined,
   };
 }
 

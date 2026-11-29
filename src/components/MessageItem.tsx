@@ -32,6 +32,7 @@ import {
   Bookmark,
   Mic,
   Pause,
+  ArrowUpRight,
 } from 'lucide-react';
 import { Message, MediaAttachment } from '../types/index.ts';
 import { LaunchAction, detectLaunchAction } from '../lib/actionLauncher.ts';
@@ -59,7 +60,7 @@ interface MessageItemProps {
   onSaveImageToLibrary?: (data: { id: string; imageUrl: string; title: string; model?: string; sourceMessageId?: string }) => void;
 }
 
-import { autoFormatMarkdown, sanitizeModelText } from '../lib/formatUtils.ts';
+import { autoFormatMarkdown, sanitizeModelText, stripInlineMarkersForPlainText } from '../lib/formatUtils.ts';
 export { autoFormatMarkdown };
 
 // Subcomponent to resolve and display the 100% full original resolution image
@@ -485,6 +486,309 @@ const SourceFavicon: React.FC<{ uri: string; title?: string }> = ({ uri, title }
   );
 };
 
+interface ResolvedVisualData {
+  imageUrl: string;
+  sourceName: string;
+  sourceUrl?: string;
+  isDiagram: boolean;
+}
+
+const clientVisualCache = new Map<string, ResolvedVisualData>();
+
+function formatShortSourceLabel(source: { title?: string; uri: string }): string {
+  const rawTitle = (source.title || '').trim();
+  if (rawTitle && !/^https?:\/\//i.test(rawTitle)) {
+    const clean = rawTitle.split(/\s[|\-–—:]\s/)[0].trim();
+    if (clean.length >= 3 && clean.length <= 26) return clean;
+  }
+  try {
+    const host = new URL(source.uri).hostname.replace(/^www\./i, '');
+    return host;
+  } catch {
+    return rawTitle.slice(0, 24) || 'Sumber';
+  }
+}
+
+function extractInlineCitationLinks(rawMarkdown: string): Array<{ title?: string; uri: string }> {
+  if (!rawMarkdown) return [];
+  const results: Array<{ title?: string; uri: string }> = [];
+  const linkRegex = /(?<!!)\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  let match: RegExpExecArray | null;
+  while ((match = linkRegex.exec(rawMarkdown)) !== null) {
+    const label = match[1].trim();
+    const uri = match[2].trim();
+    if (!uri || uri.includes('cite.maria.local')) continue;
+    if (/\.(png|jpg|jpeg|webp|gif|svg)(\?|$)/i.test(uri)) continue;
+    if (!results.some((r) => r.uri === uri)) {
+      results.push({ title: label, uri });
+    }
+  }
+  return results;
+}
+
+type ContentSegment =
+  | { kind: 'markdown'; text: string }
+  | {
+      kind: 'visual';
+      query: string;
+      visualType: 'diagram' | 'photo';
+      caption: string;
+      sourceHint?: string;
+    }
+  | { kind: 'visual_loading' };
+
+function parseVisualAttributes(attrStr: string): {
+  query: string;
+  visualType: 'diagram' | 'photo';
+  caption: string;
+  sourceHint?: string;
+} {
+  const getAttr = (name: string): string => {
+    const m = attrStr.match(new RegExp(`${name}\\s*=\\s*"([^"]*)"`, 'i')) ||
+      attrStr.match(new RegExp(`${name}\\s*=\\s*'([^']*)'`, 'i'));
+    return m ? m[1].trim() : '';
+  };
+  const query = getAttr('query') || getAttr('q') || getAttr('caption');
+  const rawType = getAttr('type').toLowerCase();
+  const visualType: 'diagram' | 'photo' = rawType === 'diagram' ? 'diagram' : 'photo';
+  const caption = getAttr('caption') || query;
+  const sourceHint = getAttr('source') || undefined;
+  return { query, visualType, caption, sourceHint };
+}
+
+function splitMarkdownAndVisuals(formattedText: string, isStreaming?: boolean): ContentSegment[] {
+  if (!formattedText) return [];
+
+  // Protect fenced code blocks from visual marker parsing
+  const codeBlocks: string[] = [];
+  let safeText = formattedText.replace(/```[\s\S]*?```/g, (m) => {
+    codeBlocks.push(m);
+    return `__VISUAL_CODE_BLOCK_${codeBlocks.length - 1}__`;
+  });
+
+  // Hide partial incomplete [[VISUAL:... while streaming so raw markup never flashes
+  let hasPendingVisual = false;
+  if (isStreaming) {
+    const pendingIdx = safeText.lastIndexOf('[[VISUAL:');
+    if (pendingIdx !== -1 && safeText.indexOf(']]', pendingIdx) === -1) {
+      safeText = safeText.slice(0, pendingIdx);
+      hasPendingVisual = true;
+    }
+  }
+
+  const restoreCode = (chunk: string) =>
+    chunk.replace(/__VISUAL_CODE_BLOCK_(\d+)__/g, (_, i) => codeBlocks[Number(i)] ?? '');
+
+  const segments: ContentSegment[] = [];
+  const visualRegex = /\[\[VISUAL:\s*([^\]]+)\]\]/gi;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = visualRegex.exec(safeText)) !== null) {
+    const before = restoreCode(safeText.slice(lastIndex, match.index)).trim();
+    if (before) {
+      segments.push({ kind: 'markdown', text: before });
+    }
+    const parsed = parseVisualAttributes(match[1]);
+    if (parsed.query) {
+      segments.push({
+        kind: 'visual',
+        query: parsed.query,
+        visualType: parsed.visualType,
+        caption: parsed.caption,
+        sourceHint: parsed.sourceHint,
+      });
+    }
+    lastIndex = match.index + match[0].length;
+  }
+
+  const tail = restoreCode(safeText.slice(lastIndex)).trim();
+  if (tail) {
+    segments.push({ kind: 'markdown', text: tail });
+  }
+  if (hasPendingVisual) {
+    segments.push({ kind: 'visual_loading' });
+  }
+
+  return segments;
+}
+
+function encodeCiteTokensForMarkdown(md: string): string {
+  if (!md) return '';
+  return md.replace(/\[\[CITE:([0-9,]+)\]\]/gi, (_, indices) => {
+    return `[__CITE__](https://cite.maria.local/${indices})`;
+  });
+}
+
+// Inline informational diagram / reference image card matching Screenshot 2
+const InfoVisualCard: React.FC<{
+  query: string;
+  visualType: 'diagram' | 'photo';
+  caption: string;
+  sourceHint?: string;
+  sourceUrls?: string[];
+  isEn: boolean;
+  onOpenLightbox: (media: LightboxMedia) => void;
+}> = ({ query, visualType, caption, sourceHint, sourceUrls, isEn, onOpenLightbox }) => {
+  const cacheKey = `${visualType}:${query.toLowerCase()}`;
+  const [resolved, setResolved] = useState<ResolvedVisualData | null>(() => {
+    if (clientVisualCache.has(cacheKey)) return clientVisualCache.get(cacheKey)!;
+    try {
+      const saved = sessionStorage.getItem(`maria_vis_${cacheKey}`);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.imageUrl) {
+          clientVisualCache.set(cacheKey, parsed);
+          return parsed;
+        }
+      }
+    } catch {}
+    return null;
+  });
+  const [isLoading, setIsLoading] = useState<boolean>(!resolved);
+  const [imgFailed, setImgFailed] = useState(false);
+  const sourceUrlsKey = (sourceUrls || []).join('|');
+
+  useEffect(() => {
+    if (resolved?.imageUrl) {
+      setIsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setIsLoading(true);
+    setImgFailed(false);
+
+    const urlsToSend = sourceUrlsKey ? sourceUrlsKey.split('|') : [];
+
+    fetch('/api/visual-search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        query,
+        type: visualType,
+        caption,
+        sourceHint,
+        sourceUrls: urlsToSend,
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.imageUrl) {
+          const item: ResolvedVisualData = {
+            imageUrl: data.imageUrl,
+            sourceName: data.sourceName || sourceHint || 'Maria AI',
+            sourceUrl: data.sourceUrl,
+            isDiagram: Boolean(data.isDiagram ?? visualType === 'diagram'),
+          };
+          clientVisualCache.set(cacheKey, item);
+          try {
+            sessionStorage.setItem(`maria_vis_${cacheKey}`, JSON.stringify(item));
+          } catch {}
+          setResolved(item);
+        } else {
+          setImgFailed(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setImgFailed(true);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheKey, query, visualType, caption, sourceHint, resolved?.imageUrl, sourceUrlsKey]);
+
+  const finalSourceName = resolved?.sourceName || sourceHint;
+
+  return (
+    <figure className="my-4 max-w-xl">
+      <div
+        className={`rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/60 shadow-sm ${
+          resolved?.isDiagram || visualType === 'diagram'
+            ? 'bg-white'
+            : 'bg-slate-100 dark:bg-[#171920]'
+        }`}
+      >
+        {isLoading ? (
+          <div className="aspect-[16/9] w-full flex flex-col items-center justify-center gap-2 bg-slate-100 dark:bg-[#171920] text-slate-400 animate-pulse">
+            <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
+            <span className="text-xs font-medium">
+              {isEn ? 'Loading visual illustration...' : 'Memuat gambar informasi...'}
+            </span>
+          </div>
+        ) : resolved?.imageUrl && !imgFailed ? (
+          <img
+            src={resolved.imageUrl}
+            alt={caption || query}
+            referrerPolicy="no-referrer"
+            onError={() => setImgFailed(true)}
+            onClick={() =>
+              onOpenLightbox({
+                url: resolved.imageUrl,
+                type: 'image',
+                name: caption || query,
+              })
+            }
+            className={`w-full max-h-[380px] cursor-pointer hover:opacity-95 transition-opacity ${
+              resolved.isDiagram ? 'object-contain p-2 bg-white' : 'object-cover'
+            }`}
+          />
+        ) : (
+          <div className="p-5 flex items-center gap-3 bg-slate-50 dark:bg-[#171920] text-slate-600 dark:text-slate-300">
+            <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+              <ImageIcon className="w-5 h-5" />
+            </div>
+            <div className="min-w-0 text-xs">
+              <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                {caption || query}
+              </div>
+              {resolved?.sourceUrl && (
+                <a
+                  href={resolved.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-600 dark:text-blue-400 underline decoration-dotted mt-0.5 inline-block"
+                >
+                  {isEn ? 'Open visual source' : 'Lihat sumber visual'}
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {(caption || finalSourceName) && (
+        <figcaption className="mt-2 text-xs italic font-mono text-slate-500 dark:text-slate-400 leading-relaxed">
+          {caption}
+          {caption && !caption.endsWith('.') && finalSourceName ? '.' : ''}
+          {finalSourceName && (
+            <>
+              {' '}
+              {isEn ? 'Source:' : 'Sumber:'}{' '}
+              {resolved?.sourceUrl ? (
+                <a
+                  href={resolved.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-dotted underline-offset-2 hover:text-blue-500 transition-colors"
+                >
+                  {finalSourceName}
+                </a>
+              ) : (
+                <span>{finalSourceName}</span>
+              )}
+            </>
+          )}
+        </figcaption>
+      )}
+    </figure>
+  );
+};
+
 interface YouTubeInfo {
   videoId?: string;
   searchQuery?: string;
@@ -794,7 +1098,10 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
     speechState.isLoading && speechState.activeMessageId === message.id;
 
   const cleanModelRawContent = useMemo(
-    () => (isModel ? sanitizeModelText(message.content) : message.content),
+    () =>
+      isModel
+        ? stripInlineMarkersForPlainText(sanitizeModelText(message.content))
+        : message.content,
     [isModel, message.content]
   );
 
@@ -848,6 +1155,22 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   const formattedModelContent = useMemo(
     () => (message.role === 'model' ? autoFormatMarkdown(sanitizedDisplayedModelText) : ''),
     [message.role, sanitizedDisplayedModelText]
+  );
+
+  const effectiveSources = useMemo(() => {
+    const base = Array.isArray(message.groundingLinks) ? [...message.groundingLinks] : [];
+    const inline = isModel ? extractInlineCitationLinks(message.content) : [];
+    for (const item of inline) {
+      if (!base.some((b) => b.uri === item.uri)) {
+        base.push(item);
+      }
+    }
+    return base;
+  }, [message.groundingLinks, message.content, isModel]);
+
+  const modelSegments = useMemo(
+    () => (isModel ? splitMarkdownAndVisuals(formattedModelContent, message.isStreaming) : []),
+    [isModel, formattedModelContent, message.isStreaming]
   );
 
   const userMarkdownComponents = useMemo(
@@ -993,21 +1316,73 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         );
       },
       a({ href, children }: any) {
+        if (href && href.startsWith('https://cite.maria.local/')) {
+          const rawIndices: string[] = href.replace('https://cite.maria.local/', '').split(',');
+          const cited = rawIndices
+            .map((n: string) => effectiveSources[Number(n)])
+            .filter((s: { title?: string; uri: string } | undefined): s is { title?: string; uri: string } => Boolean(s));
+          const primary = cited[0] || effectiveSources[0];
+          if (!primary) return null;
+          const extraCount = Math.max(0, cited.length - 1);
+          return (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowSources((prev) => !prev);
+              }}
+              title={cited.map((c: { title?: string; uri: string }) => c.title || c.uri).join(' • ')}
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 mx-1 rounded-full bg-slate-200/80 dark:bg-[#24262e] hover:bg-slate-300/80 dark:hover:bg-[#30333e] border border-slate-300/60 dark:border-white/10 text-[11px] font-medium text-slate-700 dark:text-slate-200 align-middle transition-colors cursor-pointer leading-tight"
+            >
+              <SourceFavicon uri={primary.uri} title={primary.title} />
+              <span className="max-w-[140px] truncate">{formatShortSourceLabel(primary)}</span>
+              {extraCount > 0 && <span className="opacity-70 tabular-nums">+{extraCount}</span>}
+            </button>
+          );
+        }
+
         return (
           <a
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline underline-offset-2 font-medium px-0.5 rounded-sm transition-colors group/link"
+            className="inline text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 underline decoration-dotted decoration-[1.5px] underline-offset-[4px] decoration-slate-400 dark:decoration-slate-500 hover:decoration-blue-500 transition-colors group/link"
           >
-            <SourceFavicon uri={href || ''} />
             <span>{children}</span>
-            <ExternalLink className="w-3 h-3 opacity-70 group-hover/link:opacity-100 shrink-0" />
+            <ArrowUpRight className="inline-block w-3.5 h-3.5 ml-0.5 -translate-y-[1px] text-slate-500 dark:text-slate-400 group-hover/link:text-blue-500 shrink-0" />
           </a>
         );
       },
+      img({ src, alt }: any) {
+        if (!src) return null;
+        return (
+          <figure className="my-4 max-w-xl">
+            <div className="rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/60 bg-slate-100 dark:bg-[#171920] shadow-sm">
+              <img
+                src={src}
+                alt={alt || 'Gambar informasi'}
+                referrerPolicy="no-referrer"
+                onClick={() =>
+                  setLightboxMedia({
+                    url: src,
+                    type: 'image',
+                    name: alt || 'Gambar informasi',
+                  })
+                }
+                className="w-full max-h-[380px] object-contain cursor-pointer hover:opacity-95 transition-opacity"
+              />
+            </div>
+            {alt && (
+              <figcaption className="mt-2 text-xs italic font-mono text-slate-500 dark:text-slate-400 leading-relaxed">
+                {alt}
+              </figcaption>
+            )}
+          </figure>
+        );
+      },
     }),
-    [isEn]
+    [isEn, effectiveSources]
   );
 
   const startLongPress = () => {
@@ -1061,7 +1436,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         a.type === 'file' ||
         (!images.includes(a) && !videos.includes(a) && !voiceNotes.includes(a))
     ) || [];
-  const hasGrounding = message.groundingLinks && message.groundingLinks.length > 0;
+  const hasGrounding = effectiveSources.length > 0;
 
   const lightboxModal = lightboxMedia ? (
     <MediaLightboxModal
@@ -1629,12 +2004,42 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
 
           {Boolean(sanitizedDisplayedModelText.trim()) && (
             <div className="relative">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={modelMarkdownComponents}
-              >
-                {formattedModelContent}
-              </ReactMarkdown>
+              {modelSegments.map((seg, sIdx) => {
+                if (seg.kind === 'visual') {
+                  return (
+                    <InfoVisualCard
+                      key={`vis-${sIdx}-${seg.query}`}
+                      query={seg.query}
+                      visualType={seg.visualType}
+                      caption={seg.caption}
+                      sourceHint={seg.sourceHint}
+                      sourceUrls={effectiveSources.slice(0, 3).map((s) => s.uri)}
+                      isEn={isEn}
+                      onOpenLightbox={(media) => setLightboxMedia(media)}
+                    />
+                  );
+                }
+                if (seg.kind === 'visual_loading') {
+                  return (
+                    <div
+                      key={`vis-loading-${sIdx}`}
+                      className="my-4 max-w-xl aspect-[16/9] rounded-2xl border border-slate-200/80 dark:border-slate-700/60 bg-slate-100 dark:bg-[#171920] flex items-center justify-center gap-2 text-xs text-slate-400 animate-pulse"
+                    >
+                      <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                      <span>{isEn ? 'Preparing visual...' : 'Menyiapkan gambar informasi...'}</span>
+                    </div>
+                  );
+                }
+                return (
+                  <ReactMarkdown
+                    key={`md-${sIdx}`}
+                    remarkPlugins={[remarkGfm]}
+                    components={modelMarkdownComponents}
+                  >
+                    {encodeCiteTokensForMarkdown(seg.text)}
+                  </ReactMarkdown>
+                );
+              })}
 
               {message.isStreaming && (
                 <span
@@ -1800,9 +2205,9 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           return null;
         })()}
 
-        {/* Bottom Action Toolbar (Copy, Thumb Up, Thumb Down, Voice, Share, Regenerate, More + Sources) */}
+        {/* Bottom Action Toolbar (Copy, Thumb Up, Thumb Down, Voice, Share, Regenerate, More + Sumber Inline) */}
         {!message.isStreaming && (
-          <div className="relative pt-1 flex items-center justify-between gap-2 flex-wrap">
+          <div className="relative pt-1 flex items-center gap-1 flex-wrap">
             <div className="flex items-center gap-0.5 text-slate-500 dark:text-slate-400">
               <button
                 type="button"
@@ -1889,24 +2294,29 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
               </button>
             </div>
 
-            {/* Right: Sources Button with stacked favicons */}
+            {/* Inline Sumber Button with stacked circular favicons right beside action icons (Screenshot 1) */}
             {hasGrounding && (
               <button
                 type="button"
                 onClick={() => setShowSources((prev) => !prev)}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-[#1c1e26] hover:bg-slate-200 dark:hover:bg-[#252834] border border-slate-200/80 dark:border-[#2e313d] text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
+                aria-expanded={showSources}
+                className={`ml-1 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                  showSources
+                    ? 'bg-slate-200/80 dark:bg-white/10 text-slate-900 dark:text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
+                }`}
               >
                 <span className="flex items-center -space-x-1.5">
-                  {message.groundingLinks!.slice(0, 3).map((l, i) => (
+                  {effectiveSources.slice(0, 3).map((l, i) => (
                     <span
                       key={i}
-                      className="w-4 h-4 rounded-full bg-white dark:bg-[#111318] border border-slate-200 dark:border-slate-700 flex items-center justify-center overflow-hidden"
+                      className="w-[18px] h-[18px] rounded-full bg-white dark:bg-[#16181f] ring-2 ring-white dark:ring-[#0e0f13] flex items-center justify-center overflow-hidden shadow-2xs"
                     >
                       <SourceFavicon uri={l.uri} title={l.title} />
                     </span>
                   ))}
                 </span>
-                <span>Sources ({message.groundingLinks!.length})</span>
+                <span>{isEn ? 'Sources' : 'Sumber'}</span>
               </button>
             )}
 
@@ -1974,23 +2384,36 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         {hasGrounding && showSources && (
           <div className="pt-2 animate-in fade-in duration-100">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {message.groundingLinks!.map((link, idx) => (
-                <a
-                  key={idx}
-                  href={link.uri}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center justify-between gap-2 p-2.5 rounded-xl text-xs bg-slate-50 dark:bg-[#171920] hover:bg-blue-50/70 dark:hover:bg-[#1f222c] border border-slate-200 dark:border-[#2a2d3a] transition-colors group/link"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <SourceFavicon uri={link.uri} title={link.title} />
-                    <span className="truncate text-slate-800 dark:text-slate-200 group-hover/link:text-blue-600 dark:group-hover/link:text-blue-400 font-medium">
-                      {link.title || link.uri}
-                    </span>
-                  </div>
-                  <ExternalLink className="w-3 h-3 text-slate-400 group-hover/link:text-blue-500 shrink-0" />
-                </a>
-              ))}
+              {effectiveSources.map((link, idx) => {
+                let host = '';
+                try {
+                  host = new URL(link.uri).hostname.replace(/^www\./i, '');
+                } catch {}
+                return (
+                  <a
+                    key={idx}
+                    href={link.uri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl text-xs bg-slate-50 dark:bg-[#171920] hover:bg-blue-50/70 dark:hover:bg-[#1f222c] border border-slate-200 dark:border-[#2a2d3a] transition-colors group/link"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <SourceFavicon uri={link.uri} title={link.title} />
+                      <div className="min-w-0">
+                        <div className="truncate text-slate-800 dark:text-slate-200 group-hover/link:text-blue-600 dark:group-hover/link:text-blue-400 font-medium">
+                          {link.title || link.uri}
+                        </div>
+                        {host && (
+                          <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
+                            {host}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover/link:text-blue-500 shrink-0" />
+                  </a>
+                );
+              })}
             </div>
           </div>
         )}

@@ -35,7 +35,7 @@ import {
   resolveBestImageUrl,
 } from '../lib/libraryStore.ts';
 import { getOriginalMediaBlob } from '../lib/mediaUtils.ts';
-import { autoFormatMarkdown } from '../lib/formatUtils.ts';
+import { autoFormatMarkdown, stripInlineMarkersForPlainText } from '../lib/formatUtils.ts';
 import { MariaLogo } from './MariaLogo.tsx';
 import { MediaLightboxModal, LightboxMedia } from './MediaLightboxModal.tsx';
 
@@ -718,7 +718,7 @@ export const LibraryArea: React.FC<LibraryAreaProps> = React.memo(
                         {msg.content?.trim() && (
                           <div className={`text-sm leading-relaxed break-words pl-1 ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>
                             <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                              {autoFormatMarkdown(msg.content)}
+                              {autoFormatMarkdown(stripInlineMarkersForPlainText(msg.content))}
                             </ReactMarkdown>
                           </div>
                         )}
