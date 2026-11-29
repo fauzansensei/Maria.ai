@@ -96,7 +96,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOn, setIsCameraOn] = useState(false);
   const [isCameraReady, setIsCameraReady] = useState(false);
-  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('user');
+  const [cameraStageMode, setCameraStageMode] = useState<'pip' | 'main'>('pip');
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [screenShareMode, setScreenShareMode] = useState<'display' | 'app' | 'screenshot' | null>(null);
   const [showScreenFallbackSheet, setShowScreenFallbackSheet] = useState(false);
@@ -280,6 +281,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     }
     setIsCameraReady(false);
     setIsCameraOn(false);
+    setCameraStageMode('pip');
   }, []);
 
   const stopScreenStream = useCallback(() => {
@@ -1035,13 +1037,15 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     };
   }, [cleanupAllResources]);
 
-  // Attach MediaStream to camera <video> and manage 1 FPS video streaming
+  // Attach MediaStream to camera <video> (including after PiP/main swap or fullscreen toggle)
   useEffect(() => {
     if (isCameraOn && cameraVideoRef.current && cameraStreamRef.current) {
-      cameraVideoRef.current.srcObject = cameraStreamRef.current;
+      if (cameraVideoRef.current.srcObject !== cameraStreamRef.current) {
+        cameraVideoRef.current.srcObject = cameraStreamRef.current;
+      }
       cameraVideoRef.current.play().catch(() => {});
     }
-  }, [isCameraOn, facingMode]);
+  }, [isCameraOn, facingMode, cameraStageMode, isFullScreen]);
 
   useEffect(() => {
     if (isScreenSharing && screenVideoRef.current && screenStreamRef.current) {
@@ -1606,7 +1610,10 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       ? 'Listening...'
       : 'Mendengarkan...';
 
-  const hasCenterMedia = isCameraOn || Boolean(sharedImageCard) || (isScreenSharing && screenShareMode === 'display');
+  const hasCenterMedia =
+    (isCameraOn && cameraStageMode === 'main') ||
+    Boolean(sharedImageCard) ||
+    (isScreenSharing && screenShareMode === 'display');
 
   return (
     <>
@@ -1863,9 +1870,130 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               </div>
             )}
 
-            {/* Shared Media / Live Camera Viewfinder (Videos 1 & 2) */}
-            {isCameraOn ? (
-              <div className="relative w-full max-w-lg flex-1 max-h-[52vh] rounded-3xl overflow-hidden bg-slate-950 border border-white/15 shadow-2xl flex items-center justify-center mb-3">
+            {/* WhatsApp-Style PiP Floating Corner Window (Camera mini OR Maria mini when swapped) */}
+            {isCameraOn && cameraStageMode === 'pip' && (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setCameraStageMode('main')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setCameraStageMode('main');
+                  }
+                }}
+                title={isEn ? 'Tap to enlarge your camera' : 'Ketuk untuk perbesar kamera'}
+                className="absolute top-2 right-3 sm:top-4 sm:right-5 z-30 w-28 h-40 sm:w-36 sm:h-48 rounded-2xl overflow-hidden bg-slate-950 border-2 border-sky-400/75 shadow-[0_14px_34px_rgba(0,0,0,0.68)] cursor-pointer group transition-transform active:scale-95"
+              >
+                <video
+                  ref={cameraVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  onLoadedData={() => setIsCameraReady(true)}
+                  onPlaying={() => setIsCameraReady(true)}
+                  className={`w-full h-full object-cover transition-opacity duration-200 ${
+                    isCameraReady ? 'opacity-100' : 'opacity-0'
+                  } ${facingMode === 'user' ? 'scale-x-[-1]' : ''}`}
+                />
+
+                {!isCameraReady && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-slate-300 text-[10px]">
+                    <div className="w-5 h-5 border-2 border-slate-600 border-t-sky-400 rounded-full animate-spin" />
+                    <span>{isEn ? 'Camera...' : 'Kamera...'}</span>
+                  </div>
+                )}
+
+                <div className="absolute top-1.5 inset-x-1.5 flex items-center justify-between gap-1">
+                  <span className="px-1.5 py-0.5 rounded-full bg-black/65 text-white text-[9px] font-semibold flex items-center gap-1 border border-white/15">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    <span>{isEn ? 'You' : 'Kamu'}</span>
+                  </span>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleFlipCamera();
+                      }}
+                      title={isEn ? 'Flip camera' : 'Putar kamera'}
+                      className="w-6 h-6 rounded-full bg-black/65 hover:bg-black/85 text-white border border-white/15 flex items-center justify-center cursor-pointer transition"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stopCameraStream();
+                      }}
+                      title={isEn ? 'Turn off camera' : 'Matikan kamera'}
+                      className="w-6 h-6 rounded-full bg-black/65 hover:bg-rose-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/30 to-transparent px-2 py-1 text-center pointer-events-none">
+                  <span className="text-[9px] font-medium text-white/90">
+                    {isEn ? 'Tap to swap' : 'Ketuk tukar'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {isCameraOn && cameraStageMode === 'main' && (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => setCameraStageMode('pip')}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setCameraStageMode('pip');
+                  }
+                }}
+                title={isEn ? 'Tap to focus on Maria' : 'Ketuk untuk fokus ke Maria'}
+                className="absolute top-2 right-3 sm:top-4 sm:right-5 z-30 w-28 h-36 sm:w-36 sm:h-44 rounded-2xl overflow-hidden bg-[#090e1c]/95 border-2 border-sky-400/75 shadow-[0_14px_34px_rgba(0,0,0,0.68)] flex flex-col items-center justify-center cursor-pointer transition-transform active:scale-95"
+              >
+                <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-white/10 text-sky-200 text-[9px] font-semibold border border-white/10">
+                  Maria
+                </div>
+                <div className="scale-75 sm:scale-90 flex items-center justify-center pointer-events-none">
+                  {visualMode === 'orb' ? (
+                    <GeminiLiveOrb
+                      state={status}
+                      energy={orbEnergy}
+                      getLiveEnergy={() => outputEnergyRef.current}
+                      alert={effectiveAlert}
+                      size="compact"
+                    />
+                  ) : (
+                    <MariaCharacter2D
+                      state={characterState}
+                      mood={effectiveMood}
+                      activeView={activeView}
+                      spyGuardAlert={effectiveAlert}
+                      energy={orbEnergy}
+                      getLiveEnergy={() => outputEnergyRef.current}
+                      size="compact"
+                      interactive={false}
+                    />
+                  )}
+                </div>
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1 text-center pointer-events-none">
+                  <span className="text-[9px] font-medium text-white/90">
+                    {isEn ? 'Tap to swap' : 'Ketuk tukar'}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Shared Media / Swapped Main Camera Viewfinder */}
+            {isCameraOn && cameraStageMode === 'main' ? (
+              <div className="relative w-full max-w-lg flex-1 max-h-[54vh] rounded-3xl overflow-hidden bg-slate-950 border border-white/15 shadow-2xl flex items-center justify-center mb-3">
                 <video
                   ref={cameraVideoRef}
                   autoPlay
@@ -1885,30 +2013,27 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   </div>
                 )}
 
-                <div className="absolute top-3 inset-x-3 flex items-center justify-between pointer-events-none">
+                <div className="absolute top-3 left-3 flex items-center gap-2">
                   <span className="px-3 py-1 rounded-full bg-black/65 text-white text-xs font-semibold flex items-center gap-1.5 border border-white/15">
-                    <span className="w-2 h-2 rounded-full bg-rose-500" />
-                    <span>Maria Live Camera</span>
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                    <span>{isEn ? 'Your Camera' : 'Kamera Anda'}</span>
                   </span>
-
-                  <div className="flex items-center gap-2 pointer-events-auto">
-                    <button
-                      type="button"
-                      onClick={handleFlipCamera}
-                      title={isEn ? 'Switch camera' : 'Putar kamera'}
-                      className="w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 text-white border border-white/15 flex items-center justify-center cursor-pointer transition"
-                    >
-                      <RefreshCw className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={stopCameraStream}
-                      title={isEn ? 'Turn off camera' : 'Matikan kamera'}
-                      className="w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 text-white border border-white/15 flex items-center justify-center cursor-pointer transition"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleFlipCamera}
+                    title={isEn ? 'Switch camera' : 'Putar kamera'}
+                    className="w-9 h-9 rounded-full bg-black/65 hover:bg-black/85 text-white border border-white/15 flex items-center justify-center cursor-pointer transition"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={stopCameraStream}
+                    title={isEn ? 'Turn off camera' : 'Matikan kamera'}
+                    className="w-9 h-9 rounded-full bg-black/65 hover:bg-rose-600 text-white border border-white/15 flex items-center justify-center cursor-pointer transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             ) : sharedImageCard ? (
@@ -1946,29 +2071,31 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               </div>
             ) : null}
 
-            {/* Primary Centered Live Visual: Gemini Fluid Blue Orb OR Sparkle 2D Mascot */}
-            <div className="flex flex-col items-center justify-center shrink-0">
-              {visualMode === 'orb' ? (
-                <GeminiLiveOrb
-                  state={status}
-                  energy={orbEnergy}
-                  getLiveEnergy={() => outputEnergyRef.current}
-                  alert={effectiveAlert}
-                  size={hasCenterMedia ? 'compact' : 'large'}
-                />
-              ) : (
-                <MariaCharacter2D
-                  state={characterState}
-                  mood={effectiveMood}
-                  activeView={activeView}
-                  spyGuardAlert={effectiveAlert}
-                  energy={orbEnergy}
-                  getLiveEnergy={() => outputEnergyRef.current}
-                  size={hasCenterMedia ? 'companion' : 'stage'}
-                  interactive={true}
-                />
-              )}
-            </div>
+            {/* Primary Centered Live Visual (shown on main stage unless camera is swapped to main) */}
+            {!(isCameraOn && cameraStageMode === 'main') && (
+              <div className="flex flex-col items-center justify-center shrink-0">
+                {visualMode === 'orb' ? (
+                  <GeminiLiveOrb
+                    state={status}
+                    energy={orbEnergy}
+                    getLiveEnergy={() => outputEnergyRef.current}
+                    alert={effectiveAlert}
+                    size={hasCenterMedia ? 'compact' : 'large'}
+                  />
+                ) : (
+                  <MariaCharacter2D
+                    state={characterState}
+                    mood={effectiveMood}
+                    activeView={activeView}
+                    spyGuardAlert={effectiveAlert}
+                    energy={orbEnergy}
+                    getLiveEnergy={() => outputEnergyRef.current}
+                    size={hasCenterMedia ? 'companion' : 'stage'}
+                    interactive={true}
+                  />
+                )}
+              </div>
+            )}
 
             {/* Live Transcripts / Captions Stream (Videos 1 & 3) */}
             {showCaptions &&
@@ -2118,7 +2245,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   onClick={() => setIsPlusMenuOpen((prev) => !prev)}
                   title={isEn ? 'Camera, Photos, Files, Screen' : 'Kamera, Foto, File, Layar'}
                   aria-label={isEn ? 'Share media' : 'Bagikan media'}
-                  className={`w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                  className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                     isPlusMenuOpen
                       ? 'bg-sky-600 border-sky-400 text-white'
                       : 'bg-[#151821] border-white/12 text-slate-200 hover:bg-[#1e2330]'
@@ -2129,6 +2256,32 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       isPlusMenuOpen ? 'rotate-45' : ''
                     }`}
                   />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleCamera}
+                  title={
+                    isCameraOn
+                      ? isEn
+                        ? 'Turn off camera'
+                        : 'Matikan kamera'
+                      : isEn
+                      ? 'Turn on camera (Video Call)'
+                      : 'Nyalakan kamera (Video Call)'
+                  }
+                  aria-label={isEn ? 'Toggle camera' : 'Kamera Video Call'}
+                  className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                    isCameraOn
+                      ? 'bg-sky-600 border-sky-400 text-white'
+                      : 'bg-[#151821] border-white/12 text-slate-200 hover:bg-[#1e2330]'
+                  }`}
+                >
+                  {isCameraOn ? (
+                    <Video className="w-[18px] h-[18px]" />
+                  ) : (
+                    <VideoOff className="w-[18px] h-[18px]" />
+                  )}
                 </button>
 
                 <button
@@ -2144,7 +2297,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       : 'Bagikan Layar'
                   }
                   aria-label={isEn ? 'Share screen' : 'Bagikan layar'}
-                  className={`w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                  className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                     isScreenSharing
                       ? 'bg-sky-600 border-sky-400 text-white'
                       : 'bg-[#151821] border-white/12 text-slate-200 hover:bg-[#1e2330]'
@@ -2154,7 +2307,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                 </button>
 
                 {/* Text Prompt Input Pill (Video 2 02:17) */}
-                <div className="flex-1 min-w-0 flex items-center bg-[#151821] border border-white/12 rounded-full pl-4 pr-1.5 py-1 focus-within:border-sky-400/50 transition-colors">
+                <div className="flex-1 min-w-0 flex items-center bg-[#151821] border border-white/12 rounded-full pl-3.5 pr-1.5 py-1 focus-within:border-sky-400/50 transition-colors">
                   <input
                     type="text"
                     value={textDraft}
@@ -2187,7 +2340,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       : 'Bisukan mikrofon'
                   }
                   aria-label={isMuted ? 'Unmute' : 'Mute'}
-                  className={`w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                  className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                     isMuted
                       ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
                       : 'bg-[#151821] border-white/12 text-slate-200 hover:bg-[#1e2330]'
@@ -2202,7 +2355,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   onClick={handleEndSession}
                   title={isEn ? 'End Maria Live' : 'Akhiri Maria Live'}
                   aria-label={isEn ? 'End Live Call' : 'Akhiri panggilan'}
-                  className="w-11 h-11 rounded-full bg-rose-600/85 hover:bg-rose-600 border border-rose-500/50 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-rose-600/85 hover:bg-rose-600 border border-rose-500/50 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2228,7 +2381,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
             }`}
           />
 
-          <div className="flex items-center justify-center gap-2 sm:gap-3 py-1">
+          <div className="flex items-center justify-center gap-1.5 sm:gap-3 py-1">
             <button
               type="button"
               onClick={() => {
@@ -2236,16 +2389,38 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                 setIsPlusMenuOpen(true);
               }}
               title={isEn ? 'Media & Options' : 'Kamera & Media'}
-              className="w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shadow-sm bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200 dark:bg-[#1c1f29] dark:border-[#2e3242] dark:text-slate-100"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shadow-sm bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200 dark:bg-[#1c1f29] dark:border-[#2e3242] dark:text-slate-100"
             >
               <Plus className="w-5 h-5" />
             </button>
 
             <button
               type="button"
+              onClick={() => {
+                if (!isCameraOn) {
+                  setIsFullScreen(true);
+                }
+                handleToggleCamera();
+              }}
+              title={isEn ? 'Video Call Camera' : 'Kamera Video Call'}
+              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shadow-sm ${
+                isCameraOn
+                  ? 'bg-blue-600 border-blue-500 text-white'
+                  : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200 dark:bg-[#1c1f29] dark:border-[#2e3242] dark:text-slate-100'
+              }`}
+            >
+              {isCameraOn ? (
+                <Video className="w-[18px] h-[18px]" />
+              ) : (
+                <VideoOff className="w-[18px] h-[18px]" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={handleToggleScreenShare}
               title={isEn ? 'Share Screen' : 'Bagikan Layar'}
-              className={`w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shadow-sm ${
+              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shadow-sm ${
                 isScreenSharing
                   ? 'bg-blue-600 border-blue-500 text-white'
                   : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200 dark:bg-[#1c1f29] dark:border-[#2e3242] dark:text-slate-100'
@@ -2262,7 +2437,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               aria-label={statusText}
               className={`gemini-live-pill-btn ${
                 effectiveAlert || status === 'error' ? 'alert' : ''
-              } relative h-11 sm:h-12 w-32 sm:w-40 rounded-full flex items-center justify-center gap-1.5 px-4 cursor-pointer transition-transform active:scale-95`}
+              } relative h-10 sm:h-12 w-28 sm:w-40 rounded-full flex items-center justify-center gap-1.5 px-3 sm:px-4 cursor-pointer transition-transform active:scale-95`}
             >
               {[0.5, 0.85, 1.0, 0.72, 0.92, 0.65].map((w, idx) => {
                 const boost =
@@ -2289,7 +2464,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               type="button"
               onClick={handleToggleMute}
               title={isMuted ? (isEn ? 'Unmute mic' : 'Bunyikan mikrofon') : (isEn ? 'Mute mic' : 'Bisukan mikrofon')}
-              className={`w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shadow-sm ${
+              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shadow-sm ${
                 isMuted
                   ? 'bg-rose-500/15 border-rose-500/50 text-rose-500 dark:bg-rose-500/20 dark:text-rose-400'
                   : 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200 dark:bg-[#1c1f29] dark:border-[#2e3242] dark:text-slate-100'
@@ -2302,7 +2477,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               type="button"
               onClick={handleEndSession}
               title={isEn ? 'End Maria Live' : 'Akhiri Maria Live'}
-              className="w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shadow-sm bg-slate-200 border-slate-300 text-slate-900 hover:bg-rose-600 hover:text-white hover:border-rose-600 dark:bg-[#242834] dark:border-[#353a4c] dark:text-white dark:hover:bg-rose-600"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shadow-sm bg-slate-200 border-slate-300 text-slate-900 hover:bg-rose-600 hover:text-white hover:border-rose-600 dark:bg-[#242834] dark:border-[#353a4c] dark:text-white dark:hover:bg-rose-600"
             >
               <X className="w-5 h-5" />
             </button>
