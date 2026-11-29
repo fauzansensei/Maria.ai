@@ -286,7 +286,6 @@ function AppContent() {
     activeConvIdRef.current = activeConvId;
   }, [activeConvId]);
 
-  const hasAutoSelectedConvRef = useRef<boolean>(false);
   const prevSubscribedConvRef = useRef<{ uid: string | null; convId: string | null }>({
     uid: null,
     convId: null,
@@ -315,10 +314,9 @@ function AppContent() {
       });
   }, [user?.uid, setTheme]);
 
-  // 2. Subscribe to User's Firestore Conversations
+  // 2. Subscribe to User's Firestore Conversations (keep New Chat home screen on open/refresh)
   useEffect(() => {
     if (!user) {
-      hasAutoSelectedConvRef.current = false;
       activeConvIdRef.current = null;
       setConversations([]);
       setActiveConvId(null);
@@ -327,14 +325,6 @@ function AppContent() {
 
     const unsubscribe = subscribeConversations(user.uid, (convs) => {
       setConversations(convs);
-      // Auto select first conversation only on initial session load (never override explicit New Chat)
-      if (convs.length > 0 && !activeConvIdRef.current && !hasAutoSelectedConvRef.current) {
-        hasAutoSelectedConvRef.current = true;
-        activeConvIdRef.current = convs[0].id;
-        setActiveConvId(convs[0].id);
-      } else if (convs.length > 0) {
-        hasAutoSelectedConvRef.current = true;
-      }
     });
 
     return () => unsubscribe();
@@ -432,7 +422,6 @@ function AppContent() {
 
   // Handler: Start New Conversation
   const handleNewConversation = () => {
-    hasAutoSelectedConvRef.current = true;
     activeConvIdRef.current = null;
     setActiveConvId(null);
     setGuestMessages([]);
@@ -688,7 +677,6 @@ function AppContent() {
   // Handler: Clear All Active History with 2FA verification (Library archives remain intact!)
   const handleConfirmPurgeAllHistory = async () => {
     const toDelete = [...conversations];
-    hasAutoSelectedConvRef.current = true;
     activeConvIdRef.current = null;
     setActiveConvId(null);
     setConversations([]);
@@ -2174,15 +2162,17 @@ function AppContent() {
         onTogglePlus={handleTogglePlus}
       />
 
-      {/* Context-Aware 3D Sparkle Companion Dock (Notebook/Projects pointing, Coding wrench, Mood, & Spy Guard) */}
-      <MariaCompanionDock
-        messages={messages}
-        isLoading={isLoading}
-        activeView={activeView}
-        isLiveActive={isLiveActive}
-        manualSpyGuardAlert={manualSpyGuardAlert}
-        onToggleSpyGuardAlert={() => setManualSpyGuardAlert((prev) => !prev)}
-      />
+      {/* Context-Aware Sparkle Companion Dock — visible only while Live Mode is active */}
+      {isLiveActive && (
+        <MariaCompanionDock
+          messages={messages}
+          isLoading={isLoading}
+          activeView={activeView}
+          isLiveActive={isLiveActive}
+          manualSpyGuardAlert={manualSpyGuardAlert}
+          onToggleSpyGuardAlert={() => setManualSpyGuardAlert((prev) => !prev)}
+        />
+      )}
 
       {/* Global Non-Blocking Feedback Toast */}
       {globalToast && (

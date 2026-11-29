@@ -93,8 +93,8 @@ export const MariaCompanionDock: React.FC<MariaCompanionDockProps> = ({
     [messages, isLoading, isStreaming, isAudioSpeaking, activeView, manualSpyGuardAlert]
   );
 
-  // Yield cleanly when Maria Live overlay is active
-  if (isLiveActive) return null;
+  // Only appear when Live Mode is active
+  if (!isLiveActive) return null;
 
   const characterState: MariaCharacterState = contextSignal.spyGuardThreat
     ? 'error'

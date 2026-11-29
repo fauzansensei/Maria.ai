@@ -1709,6 +1709,40 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
             <div className="relative flex items-center gap-1.5 sm:gap-2" ref={overflowMenuRef}>
               <button
                 type="button"
+                onClick={() => setVisualMode((prev) => (prev === 'orb' ? 'mascot' : 'orb'))}
+                title={
+                  visualMode === 'orb'
+                    ? isEn
+                      ? 'Switch to Sparkle 2D Robot'
+                      : 'Tampilkan Robot Mini Maria'
+                    : isEn
+                    ? 'Switch to Gemini Fluid Orb'
+                    : 'Tampilkan Orb Gemini Live'
+                }
+                aria-label={
+                  visualMode === 'orb'
+                    ? isEn
+                      ? 'Switch to Sparkle 2D Robot'
+                      : 'Tampilkan Robot Mini Maria'
+                    : isEn
+                    ? 'Switch to Gemini Fluid Orb'
+                    : 'Tampilkan Orb Gemini Live'
+                }
+                className={`w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                  visualMode === 'mascot'
+                    ? 'bg-cyan-500/20 border-cyan-400/45 text-cyan-300'
+                    : 'bg-white/8 border-white/10 text-slate-300 hover:bg-white/15'
+                }`}
+              >
+                {visualMode === 'mascot' ? (
+                  <Sparkles className="w-[18px] h-[18px]" />
+                ) : (
+                  <Bot className="w-[18px] h-[18px]" />
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setShowCaptions((prev) => !prev)}
                 title={isEn ? 'Toggle Live Captions' : 'Aktifkan/Matikan Teks Langsung'}
                 aria-label="Live Captions"
