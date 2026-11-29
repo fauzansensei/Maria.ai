@@ -382,11 +382,28 @@ function AppContent() {
     }
     prevSubscribedConvRef.current = { uid: user.uid, convId: activeConvId };
 
+    const getMessageMillis = (ts: any): number => {
+      if (!ts) return Date.now();
+      if (ts instanceof Date) return ts.getTime();
+      if (typeof ts?.toDate === 'function') return ts.toDate().getTime();
+      if (typeof ts?.seconds === 'number') return ts.seconds * 1000;
+      return Date.now();
+    };
+
     const unsubscribe = subscribeMessages(activeConvId, (msgs) => {
       setMessages((prev) => {
-        const merged = [...msgs];
+        const seenIds = new Set<string>();
+        const merged: Message[] = [];
+        for (const m of msgs) {
+          if (seenIds.has(m.id)) continue;
+          seenIds.add(m.id);
+          merged.push(m);
+        }
+
         for (const localMsg of prev) {
           if (localMsg.conversationId !== activeConvId) continue;
+          if (seenIds.has(localMsg.id)) continue;
+
           const isOptimisticOrStreaming =
             localMsg.isStreaming ||
             localMsg.id.startsWith('usr_') ||
@@ -399,14 +416,18 @@ function AppContent() {
           const isRecent = createdMs > 0 && Date.now() - createdMs < 25000;
           if (!localMsg.isStreaming && !isRecent) continue;
 
-          const localCount = prev.filter(
-            (m) => m.role === localMsg.role && m.content === localMsg.content
-          ).length;
-          const remoteCount = merged.filter(
-            (m) => m.role === localMsg.role && m.content === localMsg.content
-          ).length;
+          const normalizedLocal = (localMsg.content || '').trim();
+          const alreadySyncedInMerged =
+            normalizedLocal.length > 0 &&
+            merged.some((m) => {
+              if (m.role !== localMsg.role) return false;
+              if ((m.content || '').trim() !== normalizedLocal) return false;
+              const remoteMs = getMessageMillis(m.createdAt);
+              return Math.abs(remoteMs - (createdMs || Date.now())) < 30000;
+            });
 
-          if (remoteCount < localCount) {
+          if (!alreadySyncedInMerged) {
+            seenIds.add(localMsg.id);
             merged.push(localMsg);
           }
         }
@@ -416,6 +437,27 @@ function AppContent() {
 
     return () => unsubscribe();
   }, [user?.uid, activeConvId]);
+
+  const reconcileLocalMessageId = (localId: string, savedId: string) => {
+    if (!savedId || localId === savedId) return;
+    setMessages((prev) => {
+      const hasSaved = prev.some((m) => m.id === savedId);
+      if (hasSaved) {
+        return prev.filter((m) => m.id !== localId);
+      }
+      return prev.map((m) =>
+        m.id === localId ? { ...m, id: savedId, isStreaming: false } : m
+      );
+    });
+  };
+
+  const appendSavedCloudMessage = (savedId: string, fallbackMsg: Message) => {
+    setMessages((prev) =>
+      prev.some((m) => m.id === savedId)
+        ? prev
+        : [...prev, { ...fallbackMsg, id: savedId }]
+    );
+  };
 
   const activeConversation =
     conversations.find((c) => c.id === activeConvId) || null;
@@ -831,16 +873,17 @@ function AppContent() {
           };
 
           if (user && activeConvId) {
-            await addMessage(activeConvId, user.uid, {
+            const savedId = await addMessage(activeConvId, user.uid, {
               role: 'model',
               content: modelMessageObj.content,
               model: modelMessageObj.model,
               imageUri: modelMessageObj.imageUri,
             });
+            appendSavedCloudMessage(savedId, modelMessageObj);
           } else {
             setGuestMessages((prev) => [...prev, modelMessageObj]);
+            setMessages((prev) => [...prev, modelMessageObj]);
           }
-          setMessages((prev) => [...prev, modelMessageObj]);
           setIsLoading(false);
           return;
         }
@@ -926,15 +969,20 @@ function AppContent() {
         };
 
         if (user && activeConvId) {
-          await addMessage(activeConvId, user.uid, {
+          const savedId = await addMessage(activeConvId, user.uid, {
             role: 'model',
             content: errorNotice.content,
             model: errorNotice.model,
-          }).catch(() => {});
+          }).catch(() => '');
+          if (savedId) {
+            appendSavedCloudMessage(savedId, errorNotice);
+          } else {
+            setMessages((prev) => [...prev, errorNotice]);
+          }
         } else {
           setGuestMessages((prev) => [...prev, errorNotice]);
+          setMessages((prev) => [...prev, errorNotice]);
         }
-        setMessages((prev) => [...prev, errorNotice]);
         return;
       }
 
@@ -966,7 +1014,7 @@ function AppContent() {
       };
 
       if (user && activeConvId) {
-        await addMessage(activeConvId, user.uid, {
+        const savedId = await addMessage(activeConvId, user.uid, {
           role: 'model',
           content: modelMessageObj.content,
           model: modelMessageObj.model,
@@ -974,10 +1022,11 @@ function AppContent() {
           audioUri: modelMessageObj.audioUri,
           launchAction: modelMessageObj.launchAction ? { ...modelMessageObj.launchAction } : undefined,
         });
+        appendSavedCloudMessage(savedId, modelMessageObj);
       } else {
         setGuestMessages((prev) => [...prev, modelMessageObj]);
+        setMessages((prev) => [...prev, modelMessageObj]);
       }
-      setMessages((prev) => [...prev, modelMessageObj]);
 
       // Auto TTS voice readout if enabled
       if (isVoiceAuto && modelMessageObj.content) {
@@ -1058,16 +1107,17 @@ function AppContent() {
     };
 
     if (user && currentConvId) {
-      await addMessage(currentConvId, user.uid, {
+      const savedId = await addMessage(currentConvId, user.uid, {
         role: 'model',
         content: modelMessageObj.content,
         model: modelMessageObj.model,
         imageUri: modelMessageObj.imageUri,
       });
+      appendSavedCloudMessage(savedId, modelMessageObj);
     } else {
       setGuestMessages((prev) => [...prev, modelMessageObj]);
+      setMessages((prev) => [...prev, modelMessageObj]);
     }
-    setMessages((prev) => [...prev, modelMessageObj]);
   };
 
   // Handler: Send Message
@@ -1155,7 +1205,7 @@ function AppContent() {
         }
 
         if (convId) {
-          await addMessage(convId, user.uid, {
+          const savedUserMsgId = await addMessage(convId, user.uid, {
             role: 'user',
             content,
             attachments: attachments?.map((a) => ({
@@ -1170,6 +1220,7 @@ function AppContent() {
               ...(a.fileUri ? { fileUri: a.fileUri } : {}),
             })),
           });
+          reconcileLocalMessageId(userMsgId, savedUserMsgId);
         }
         return convId;
       })();
@@ -1226,16 +1277,17 @@ function AppContent() {
         };
 
         if (user && persistedConvId && !isEphemeral) {
-          await addMessage(persistedConvId, user.uid, {
+          const savedId = await addMessage(persistedConvId, user.uid, {
             role: 'model',
             content: modelMessageObj.content,
             model: modelMessageObj.model,
             imageUri: modelMessageObj.imageUri,
           });
+          appendSavedCloudMessage(savedId, modelMessageObj);
         } else {
           setGuestMessages((prev) => [...prev, modelMessageObj]);
+          setMessages((prev) => [...prev, modelMessageObj]);
         }
-        setMessages((prev) => [...prev, modelMessageObj]);
 
         // Auto TTS voice readout if enabled
         const isVoiceAuto = Boolean(settings.voiceEnabled || settings.voiceResponses);
@@ -1546,7 +1598,7 @@ function AppContent() {
 
             const persistedConvId = await userPersistPromise;
             if (user && persistedConvId && !isEphemeral) {
-              await addMessage(persistedConvId, user.uid, {
+              const savedAiId = await addMessage(persistedConvId, user.uid, {
                 role: 'model',
                 content: fullText,
                 model: streamModel,
@@ -1554,6 +1606,7 @@ function AppContent() {
                   streamGroundingLinks.length > 0 ? streamGroundingLinks : undefined,
                 launchAction: finalLaunchAction ? { ...finalLaunchAction } : undefined,
               });
+              reconcileLocalMessageId(streamAiId, savedAiId);
             } else {
               setGuestMessages((prev) =>
                 prev.map((m) =>
@@ -1700,7 +1753,7 @@ function AppContent() {
         };
 
         if (user && persistedConvId && !isEphemeral) {
-          await addMessage(persistedConvId, user.uid, {
+          const savedId = await addMessage(persistedConvId, user.uid, {
             role: 'model',
             content: modelMessageObj.content,
             model: modelMessageObj.model,
@@ -1708,10 +1761,11 @@ function AppContent() {
             audioUri: modelMessageObj.audioUri,
             launchAction: modelMessageObj.launchAction ? { ...modelMessageObj.launchAction } : undefined,
           });
+          appendSavedCloudMessage(savedId, modelMessageObj);
         } else {
           setGuestMessages((prev) => [...prev, modelMessageObj]);
+          setMessages((prev) => [...prev, modelMessageObj]);
         }
-        setMessages((prev) => [...prev, modelMessageObj]);
 
         // Auto TTS voice readout if enabled
         if (isVoiceAuto && modelMessageObj.content) {
@@ -1750,16 +1804,21 @@ function AppContent() {
         createdAt: new Date(),
       };
 
-      if (user && resolvedConvId) {
-        await addMessage(resolvedConvId, user.uid, {
+      if (user && resolvedConvId && !isEphemeral) {
+        const savedId = await addMessage(resolvedConvId, user.uid, {
           role: 'model',
           content: errorMessageObj.content,
           model: 'system',
-        }).catch(() => {});
+        }).catch(() => '');
+        if (savedId) {
+          appendSavedCloudMessage(savedId, errorMessageObj);
+        } else {
+          setMessages((prev) => [...prev, errorMessageObj]);
+        }
       } else {
         setGuestMessages((prev) => [...prev, errorMessageObj]);
+        setMessages((prev) => [...prev, errorMessageObj]);
       }
-      setMessages((prev) => [...prev, errorMessageObj]);
     } finally {
       setActiveConnectingAction(null);
       setIsLoading(false);
@@ -1817,9 +1876,13 @@ function AppContent() {
         role,
         content: cleanText,
         ...(role === 'model' ? { model: 'gemini-3.8-live' } : {}),
-      }).catch((err) => {
-        console.warn('Failed to persist live transcript message:', err);
-      });
+      })
+        .then((savedId) => {
+          reconcileLocalMessageId(msgObj.id, savedId);
+        })
+        .catch((err) => {
+          console.warn('Failed to persist live transcript message:', err);
+        });
     }
   };
 
