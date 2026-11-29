@@ -1661,7 +1661,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       {isFullScreen && (
         <div
           data-maria-live-fullscreen="true"
-          className="fixed inset-0 z-40 bg-[#05070d] text-white flex flex-col overflow-hidden select-none animate-in fade-in duration-200"
+          className="fixed inset-0 z-40 bg-white text-slate-900 dark:bg-[#05070d] dark:text-white flex flex-col overflow-hidden select-none animate-in fade-in duration-200"
         >
           {/* Ambient Gemini Live Bottom Horizon Aura (Video 1) */}
           <div
@@ -1683,22 +1683,22 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                 onClick={() => setIsFullScreen(false)}
                 title={isEn ? 'Minimize to floating bar' : 'Kecilkan ke bilah chat'}
                 aria-label={isEn ? 'Minimize Live view' : 'Kecilkan tampilan Live'}
-                className="w-10 h-10 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer transition-colors shrink-0"
+                className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 dark:bg-white/8 dark:hover:bg-white/15 dark:border-white/10 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors shrink-0"
               >
                 <ChevronDown className="w-5 h-5" />
               </button>
 
               <div className="flex items-center gap-2 min-w-0">
-                <span className="text-sm sm:text-base font-semibold tracking-tight text-white truncate">
+                <span className="text-sm sm:text-base font-semibold tracking-tight text-slate-900 dark:text-white truncate">
                   Maria Live
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-medium border whitespace-nowrap ${
                     effectiveAlert || status === 'error'
-                      ? 'bg-rose-500/20 border-rose-500/40 text-rose-200'
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:bg-rose-500/20 dark:text-rose-200'
                       : liveTranslation
-                      ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
-                      : 'bg-white/8 border-white/12 text-slate-300'
+                      ? 'bg-sky-500/15 border-sky-500/40 text-sky-700 dark:bg-sky-500/20 dark:border-sky-400/40 dark:text-sky-200'
+                      : 'bg-slate-100 border-slate-200 text-slate-600 dark:bg-white/8 dark:border-white/12 dark:text-slate-300'
                   }`}
                 >
                   {effectiveAlert
@@ -1737,8 +1737,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                 }
                 className={`w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
                   visualMode === 'mascot'
-                    ? 'bg-cyan-500/20 border-cyan-400/45 text-cyan-300'
-                    : 'bg-white/8 border-white/10 text-slate-300 hover:bg-white/15'
+                    ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-700 dark:bg-cyan-500/20 dark:border-cyan-400/45 dark:text-cyan-300'
+                    : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200 dark:bg-white/8 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/15'
                 }`}
               >
                 {visualMode === 'mascot' ? (
@@ -1755,8 +1755,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                 aria-label="Live Captions"
                 className={`w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
                   showCaptions
-                    ? 'bg-sky-500/20 border-sky-400/45 text-sky-300'
-                    : 'bg-white/8 border-white/10 text-slate-300 hover:bg-white/15'
+                    ? 'bg-sky-500/15 border-sky-500/45 text-sky-700 dark:bg-sky-500/20 dark:border-sky-400/45 dark:text-sky-300'
+                    : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200 dark:bg-white/8 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/15'
                 }`}
               >
                 <Captions className="w-[18px] h-[18px]" />
@@ -1767,14 +1767,14 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                 onClick={() => setIsOverflowOpen((prev) => !prev)}
                 title={isEn ? 'Live options' : 'Opsi Maria Live'}
                 aria-label="Live options"
-                className="w-10 h-10 rounded-full bg-white/8 hover:bg-white/15 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer transition-colors"
+                className="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 dark:bg-white/8 dark:hover:bg-white/15 dark:border-white/10 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors"
               >
                 <MoreVertical className="w-[18px] h-[18px]" />
               </button>
 
               {/* Overflow Menu matching Video 1 (00:17) */}
               {isOverflowOpen && (
-                <div className="absolute right-0 top-12 w-64 rounded-2xl bg-[#161922] border border-white/12 shadow-2xl p-1.5 z-50 animate-in fade-in duration-100">
+                <div className="absolute right-0 top-12 w-64 rounded-2xl bg-white border border-slate-200 dark:bg-[#161922] dark:border-white/12 shadow-2xl p-1.5 z-50 animate-in fade-in duration-100">
                   <button
                     type="button"
                     onClick={() => {
@@ -1783,22 +1783,22 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       setVoicePreviewSubtitle('');
                       setIsVoicePickerOpen(true);
                     }}
-                    className="w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left text-xs font-medium text-slate-100 hover:bg-white/8 cursor-pointer transition-colors"
+                    className="w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/8 cursor-pointer transition-colors"
                   >
                     <span className="flex items-center gap-2.5">
-                      <Volume2 className="w-4 h-4 text-sky-400 shrink-0" />
+                      <Volume2 className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />
                       <span>{isEn ? "Choose Maria's voice" : 'Pilih suara Maria'}</span>
                     </span>
-                    <span className="text-[10px] text-slate-400">{activeVoiceName}</span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">{activeVoiceName}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handleToggleLiveTranslation}
-                    className="w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left text-xs font-medium text-slate-100 hover:bg-white/8 cursor-pointer transition-colors"
+                    className="w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/8 cursor-pointer transition-colors"
                   >
                     <span className="flex items-center gap-2.5">
-                      <Languages className="w-4 h-4 text-sky-400 shrink-0" />
+                      <Languages className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />
                       <span>
                         {isEn ? 'Turn on Live Translation' : 'Terjemahan Langsung'}
                       </span>
@@ -1806,8 +1806,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                     <span
                       className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
                         liveTranslation
-                          ? 'bg-sky-500/25 text-sky-300'
-                          : 'bg-white/8 text-slate-400'
+                          ? 'bg-sky-500/20 text-sky-700 dark:bg-sky-500/25 dark:text-sky-300'
+                          : 'bg-slate-100 text-slate-500 dark:bg-white/8 dark:text-slate-400'
                       }`}
                     >
                       {liveTranslation ? 'ON' : 'OFF'}
@@ -1820,13 +1820,13 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       setVisualMode((prev) => (prev === 'orb' ? 'mascot' : 'orb'));
                       setIsOverflowOpen(false);
                     }}
-                    className="w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left text-xs font-medium text-slate-100 hover:bg-white/8 cursor-pointer transition-colors"
+                    className="w-full px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left text-xs font-medium text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/8 cursor-pointer transition-colors"
                   >
                     <span className="flex items-center gap-2.5">
                       {visualMode === 'orb' ? (
-                        <Bot className="w-4 h-4 text-cyan-400 shrink-0" />
+                        <Bot className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
                       ) : (
-                        <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
+                        <Sparkles className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />
                       )}
                       <span>
                         {visualMode === 'orb'
@@ -1848,9 +1848,9 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
           <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center px-4 pb-2 overflow-hidden">
             {/* Inline Error or Action Notice Banner */}
             {errorMessage && (
-              <div className="mb-3 mx-auto max-w-md px-3.5 py-2.5 rounded-2xl bg-rose-950/90 border border-rose-600/60 text-rose-100 text-xs flex items-center justify-between gap-2.5 shadow-lg">
+              <div className="mb-3 mx-auto max-w-md px-3.5 py-2.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-800 dark:bg-rose-950/90 dark:border-rose-600/60 dark:text-rose-100 text-xs flex items-center justify-between gap-2.5 shadow-lg">
                 <div className="flex items-center gap-2 min-w-0">
-                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
                   <span className="leading-snug">{errorMessage}</span>
                 </div>
                 <button
@@ -1864,8 +1864,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
             )}
 
             {!errorMessage && noticeMessage && (
-              <div className="mb-3 mx-auto max-w-fit px-3.5 py-1.5 rounded-full bg-[#131926] text-white border border-white/12 text-[11px] font-medium flex items-center gap-1.5 shadow-lg">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <div className="mb-3 mx-auto max-w-fit px-3.5 py-1.5 rounded-full bg-white text-slate-800 border border-slate-200 dark:bg-[#131926] dark:text-white dark:border-white/12 text-[11px] font-medium flex items-center gap-1.5 shadow-lg">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
                 <span>{noticeMessage}</span>
               </div>
             )}
@@ -1956,9 +1956,9 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   }
                 }}
                 title={isEn ? 'Tap to focus on Maria' : 'Ketuk untuk fokus ke Maria'}
-                className="absolute top-2 right-3 sm:top-4 sm:right-5 z-30 w-28 h-36 sm:w-36 sm:h-44 rounded-2xl overflow-hidden bg-[#090e1c]/95 border-2 border-sky-400/75 shadow-[0_14px_34px_rgba(0,0,0,0.68)] flex flex-col items-center justify-center cursor-pointer transition-transform active:scale-95"
+                className="absolute top-2 right-3 sm:top-4 sm:right-5 z-30 w-28 h-36 sm:w-36 sm:h-44 rounded-2xl overflow-hidden bg-white/95 dark:bg-[#090e1c]/95 border-2 border-sky-500/80 dark:border-sky-400/75 shadow-[0_14px_34px_rgba(0,0,0,0.28)] dark:shadow-[0_14px_34px_rgba(0,0,0,0.68)] flex flex-col items-center justify-center cursor-pointer transition-transform active:scale-95"
               >
-                <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-white/10 text-sky-200 text-[9px] font-semibold border border-white/10">
+                <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-slate-900/8 text-sky-700 border border-slate-900/10 dark:bg-white/10 dark:text-sky-200 dark:border-white/10 text-[9px] font-semibold">
                   Maria
                 </div>
                 <div className="scale-75 sm:scale-90 flex items-center justify-center pointer-events-none">
@@ -2107,32 +2107,32 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       className={`flex ${turn.role === 'user' ? 'justify-end' : 'justify-start'}`}
                     >
                       <div
-                        className={`max-w-[88%] px-3.5 py-2 rounded-2xl ${
+                        className={`max-w-[88%] px-3.5 py-2 rounded-2xl border ${
                           turn.role === 'user'
-                            ? 'bg-[#1a2234] text-slate-100 border border-white/10'
-                            : 'bg-white/6 text-white/95 border border-white/8'
+                            ? 'bg-slate-100 text-slate-900 border-slate-200 dark:bg-[#1a2234] dark:text-slate-100 dark:border-white/10'
+                            : 'bg-sky-50 text-slate-900 border-sky-200/80 dark:bg-white/6 dark:text-white/95 dark:border-white/8'
                         }`}
                       >
                         {turn.role === 'model' && (
-                          <span className="font-semibold text-sky-400 mr-1.5">Maria:</span>
+                          <span className="font-semibold text-sky-600 dark:text-sky-400 mr-1.5">Maria:</span>
                         )}
                         <span>{turn.text}</span>
                       </div>
                     </div>
                   ))}
                   {(liveUserCaption || liveModelCaption) && (
-                    <div className="px-3.5 py-2 rounded-2xl bg-white/8 border border-sky-400/20 text-white/95">
+                    <div className="px-3.5 py-2 rounded-2xl bg-slate-50 border border-sky-200 text-slate-900 dark:bg-white/8 dark:border-sky-400/20 dark:text-white/95">
                       {liveUserCaption && (
-                        <p className="text-slate-300">
-                          <span className="font-semibold text-sky-300">
+                        <p className="text-slate-600 dark:text-slate-300">
+                          <span className="font-semibold text-sky-600 dark:text-sky-300">
                             {isEn ? 'You: ' : 'Anda: '}
                           </span>
                           <span>{liveUserCaption}</span>
                         </p>
                       )}
                       {liveModelCaption && (
-                        <p className="text-white mt-0.5">
-                          <span className="font-semibold text-sky-400">Maria: </span>
+                        <p className="text-slate-900 dark:text-white mt-0.5">
+                          <span className="font-semibold text-sky-600 dark:text-sky-400">Maria: </span>
                           <span>{liveModelCaption}</span>
                         </p>
                       )}
@@ -2154,7 +2154,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                 {pendingAttachments.map((att) => (
                   <div
                     key={att.id}
-                    className="relative shrink-0 rounded-2xl overflow-hidden border border-white/15 bg-[#121726]"
+                    className="relative shrink-0 rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 dark:border-white/15 dark:bg-[#121726]"
                   >
                     {att.isImage && att.previewUrl ? (
                       <img
@@ -2163,8 +2163,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                         className="w-16 h-16 object-cover"
                       />
                     ) : (
-                      <div className="px-3 py-2 flex items-center gap-1.5 text-[11px] text-slate-200">
-                        <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                      <div className="px-3 py-2 flex items-center gap-1.5 text-[11px] text-slate-800 dark:text-slate-200">
+                        <FileText className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
                         <span className="max-w-[110px] truncate">{att.name}</span>
                       </div>
                     )}
@@ -2186,14 +2186,14 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
             {/* Bottom Action Menu Popover ([+] Video / Photos / Files / Screen Share) */}
             <div className="relative" ref={plusMenuRef}>
               {isPlusMenuOpen && (
-                <div className="absolute bottom-16 left-0 w-full sm:w-80 rounded-3xl border border-white/12 bg-[#141720] p-2.5 shadow-2xl z-50 animate-in fade-in duration-100">
+                <div className="absolute bottom-16 left-0 w-full sm:w-80 rounded-3xl border border-slate-200 bg-white dark:border-white/12 dark:bg-[#141720] p-2.5 shadow-2xl z-50 animate-in fade-in duration-100">
                   <div className="grid grid-cols-4 gap-2">
                     <button
                       type="button"
                       onClick={handleToggleCamera}
-                      className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-white/6 hover:bg-white/12 text-slate-100 cursor-pointer transition"
+                      className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-white/6 dark:hover:bg-white/12 dark:text-slate-100 cursor-pointer transition"
                     >
-                      <Video className="w-5 h-5 text-sky-400" />
+                      <Video className="w-5 h-5 text-sky-500 dark:text-sky-400" />
                       <span className="text-[11px] font-medium">
                         {isEn ? 'Video' : 'Kamera'}
                       </span>
@@ -2202,9 +2202,9 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                     <button
                       type="button"
                       onClick={() => photoInputRef.current?.click()}
-                      className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-white/6 hover:bg-white/12 text-slate-100 cursor-pointer transition"
+                      className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-white/6 dark:hover:bg-white/12 dark:text-slate-100 cursor-pointer transition"
                     >
-                      <ImageIcon className="w-5 h-5 text-emerald-400" />
+                      <ImageIcon className="w-5 h-5 text-emerald-500 dark:text-emerald-400" />
                       <span className="text-[11px] font-medium">
                         {isEn ? 'Photos' : 'Foto'}
                       </span>
@@ -2213,9 +2213,9 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-white/6 hover:bg-white/12 text-slate-100 cursor-pointer transition"
+                      className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-white/6 dark:hover:bg-white/12 dark:text-slate-100 cursor-pointer transition"
                     >
-                      <FileText className="w-5 h-5 text-indigo-400" />
+                      <FileText className="w-5 h-5 text-indigo-500 dark:text-indigo-400" />
                       <span className="text-[11px] font-medium">
                         {isEn ? 'Files' : 'File'}
                       </span>
@@ -2224,9 +2224,9 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                     <button
                       type="button"
                       onClick={handleToggleScreenShare}
-                      className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-white/6 hover:bg-white/12 text-slate-100 cursor-pointer transition"
+                      className="flex flex-col items-center justify-center gap-1.5 py-3 px-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-white/6 dark:hover:bg-white/12 dark:text-slate-100 cursor-pointer transition"
                     >
-                      <MonitorUp className="w-5 h-5 text-cyan-400" />
+                      <MonitorUp className="w-5 h-5 text-cyan-600 dark:text-cyan-400" />
                       <span className="text-[11px] font-medium">
                         {isEn ? 'Screen' : 'Layar'}
                       </span>
@@ -2248,7 +2248,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                     isPlusMenuOpen
                       ? 'bg-sky-600 border-sky-400 text-white'
-                      : 'bg-[#151821] border-white/12 text-slate-200 hover:bg-[#1e2330]'
+                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200 dark:bg-[#151821] dark:border-white/12 dark:text-slate-200 dark:hover:bg-[#1e2330]'
                   }`}
                 >
                   <Plus
@@ -2274,7 +2274,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                     isCameraOn
                       ? 'bg-sky-600 border-sky-400 text-white'
-                      : 'bg-[#151821] border-white/12 text-slate-200 hover:bg-[#1e2330]'
+                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200 dark:bg-[#151821] dark:border-white/12 dark:text-slate-200 dark:hover:bg-[#1e2330]'
                   }`}
                 >
                   {isCameraOn ? (
@@ -2300,26 +2300,26 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                     isScreenSharing
                       ? 'bg-sky-600 border-sky-400 text-white'
-                      : 'bg-[#151821] border-white/12 text-slate-200 hover:bg-[#1e2330]'
+                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200 dark:bg-[#151821] dark:border-white/12 dark:text-slate-200 dark:hover:bg-[#1e2330]'
                   }`}
                 >
                   <MonitorUp className="w-[18px] h-[18px]" />
                 </button>
 
                 {/* Text Prompt Input Pill (Video 2 02:17) */}
-                <div className="flex-1 min-w-0 flex items-center bg-[#151821] border border-white/12 rounded-full pl-3.5 pr-1.5 py-1 focus-within:border-sky-400/50 transition-colors">
+                <div className="flex-1 min-w-0 flex items-center bg-slate-100 border border-slate-200 dark:bg-[#151821] dark:border-white/12 rounded-full pl-3.5 pr-1.5 py-1 focus-within:border-sky-400/50 transition-colors">
                   <input
                     type="text"
                     value={textDraft}
                     onChange={(e) => setTextDraft(e.target.value)}
                     placeholder={isEn ? 'Ask Maria...' : 'Tanya Maria...'}
-                    className="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 focus:outline-none py-1.5"
+                    className="w-full bg-transparent text-xs sm:text-sm text-slate-900 placeholder-slate-500 dark:text-white dark:placeholder-slate-400 focus:outline-none py-1.5"
                   />
                   {(textDraft.trim().length > 0 || pendingAttachments.length > 0) && (
                     <button
                       type="submit"
                       title={isEn ? 'Send to Live session' : 'Kirim ke Maria Live'}
-                      className="w-8 h-8 rounded-full bg-sky-500 hover:bg-sky-400 text-slate-950 flex items-center justify-center cursor-pointer shrink-0 ml-1 transition"
+                      className="w-8 h-8 rounded-full bg-sky-500 hover:bg-sky-400 text-white dark:text-slate-950 flex items-center justify-center cursor-pointer shrink-0 ml-1 transition"
                     >
                       <ArrowUp className="w-4 h-4" />
                     </button>
@@ -2342,8 +2342,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   aria-label={isMuted ? 'Unmute' : 'Mute'}
                   className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                     isMuted
-                      ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-                      : 'bg-[#151821] border-white/12 text-slate-200 hover:bg-[#1e2330]'
+                      ? 'bg-rose-500/15 border-rose-500/50 text-rose-600 dark:bg-rose-500/20 dark:border-rose-500/50 dark:text-rose-300'
+                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200 dark:bg-[#151821] dark:border-white/12 dark:text-slate-200 dark:hover:bg-[#1e2330]'
                   }`}
                 >
                   {isMuted ? <MicOff className="w-[18px] h-[18px]" /> : <Mic className="w-[18px] h-[18px]" />}
@@ -2355,7 +2355,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   onClick={handleEndSession}
                   title={isEn ? 'End Maria Live' : 'Akhiri Maria Live'}
                   aria-label={isEn ? 'End Live Call' : 'Akhiri panggilan'}
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-rose-600/85 hover:bg-rose-600 border border-rose-500/50 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-rose-600 hover:bg-rose-700 border border-rose-500/50 text-white flex items-center justify-center cursor-pointer transition-colors shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -2491,9 +2491,9 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       {isVoicePickerOpen && (
         <div
           data-maria-voice-picker="true"
-          className="fixed inset-0 z-50 bg-[#05070d] text-white flex flex-col animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 bg-white text-slate-900 dark:bg-[#05070d] dark:text-white flex flex-col animate-in fade-in duration-150"
         >
-          <div className="px-4 py-4 flex items-center justify-center border-b border-white/8">
+          <div className="px-4 py-4 flex items-center justify-center border-b border-slate-200 dark:border-white/8">
             <h2 className="text-base font-semibold tracking-tight">
               {isEn ? 'Choose voice' : 'Pilih suara'}
             </h2>
@@ -2509,24 +2509,24 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   onClick={() => handlePreviewVoice(persona.geminiVoice, persona.sampleText)}
                   className={`w-full px-4 py-3.5 rounded-2xl flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
                     isSelected
-                      ? 'bg-[#0d2859] text-blue-100 border border-blue-400/40'
-                      : 'bg-transparent hover:bg-white/6 text-slate-200 border border-transparent'
+                      ? 'bg-blue-50 text-blue-900 border border-blue-300 dark:bg-[#0d2859] dark:text-blue-100 dark:border-blue-400/40'
+                      : 'bg-transparent hover:bg-slate-100 text-slate-800 dark:hover:bg-white/6 dark:text-slate-200 border border-transparent'
                   }`}
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold">{persona.geminiVoice}</span>
-                      <span className="text-xs text-slate-400">· {persona.name}</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">· {persona.name}</span>
                     </div>
-                    <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                       {persona.description}
                     </p>
                   </div>
 
                   {isSelected ? (
-                    <Check className="w-4 h-4 text-blue-300 shrink-0" />
+                    <Check className="w-4 h-4 text-blue-600 dark:text-blue-300 shrink-0" />
                   ) : (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/8 text-slate-300 shrink-0">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600 dark:bg-white/8 dark:text-slate-300 shrink-0">
                       {persona.category}
                     </span>
                   )}
@@ -2538,7 +2538,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
           {/* Floating Sample Subtitle Toast (Video 1 00:21 - 00:46) */}
           <div className="px-4 pb-6 pt-2 max-w-md mx-auto w-full space-y-4">
             {voicePreviewSubtitle && (
-              <div className="px-4 py-3 rounded-2xl bg-[#1a1d24] border border-white/10 text-xs text-slate-200 leading-relaxed text-center">
+              <div className="px-4 py-3 rounded-2xl bg-slate-100 border border-slate-200 text-slate-700 dark:bg-[#1a1d24] dark:border-white/10 text-xs dark:text-slate-200 leading-relaxed text-center">
                 {voicePreviewSubtitle}
               </div>
             )}
@@ -2547,14 +2547,14 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               <button
                 type="button"
                 onClick={handleCancelVoicePicker}
-                className="px-6 py-2.5 rounded-full text-xs font-semibold text-slate-300 hover:bg-white/10 cursor-pointer transition"
+                className="px-6 py-2.5 rounded-full text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10 cursor-pointer transition"
               >
                 {isEn ? 'Cancel' : 'Batal'}
               </button>
               <button
                 type="button"
                 onClick={handleConfirmVoice}
-                className="px-7 py-2.5 rounded-full text-xs font-semibold bg-[#8ab4f8] hover:bg-[#a8c7fa] text-[#051a38] cursor-pointer transition"
+                className="px-7 py-2.5 rounded-full text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white dark:bg-[#8ab4f8] dark:hover:bg-[#a8c7fa] dark:text-[#051a38] cursor-pointer transition"
               >
                 {isEn ? 'Confirm' : 'Konfirmasi'}
               </button>
@@ -2569,11 +2569,11 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       {showScreenFallbackSheet && (
         <div
           data-maria-screen-modal="true"
-          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
+          className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
           onClick={() => setShowScreenFallbackSheet(false)}
         >
           <div
-            className="w-full max-w-md rounded-3xl bg-[#151822] border border-white/12 p-4 shadow-2xl space-y-3 text-slate-100"
+            className="w-full max-w-md rounded-3xl bg-white border border-slate-200 text-slate-900 dark:bg-[#151822] dark:border-white/12 p-4 shadow-2xl space-y-3 dark:text-slate-100"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -2581,14 +2581,14 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                 <h3 className="text-sm font-semibold">
                   {isEn ? 'Share Screen with Maria' : 'Bagikan Layar ke Maria'}
                 </h3>
-                <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
                   {screenFallbackReason}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowScreenFallbackSheet(false)}
-                className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-slate-300 shrink-0 cursor-pointer"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2598,16 +2598,16 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               <button
                 type="button"
                 onClick={startAppScreenShare}
-                className="w-full p-3 rounded-2xl border border-sky-500/30 bg-sky-950/35 hover:bg-sky-900/40 flex items-center gap-3 text-left cursor-pointer transition"
+                className="w-full p-3 rounded-2xl border border-sky-300 bg-sky-50 hover:bg-sky-100 dark:border-sky-500/30 dark:bg-sky-950/35 dark:hover:bg-sky-900/40 flex items-center gap-3 text-left cursor-pointer transition"
               >
                 <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
                   <MonitorUp className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
                     {isEn ? 'Share App View (Live)' : 'Bagikan Tampilan Aplikasi (Live)'}
                   </div>
-                  <div className="text-[11px] text-slate-300">
+                  <div className="text-[11px] text-slate-600 dark:text-slate-300">
                     {isEn
                       ? 'Maria reads your current Maria AI screen in real time'
                       : 'Maria membaca layar obrolan/kode aplikasi secara langsung'}
@@ -2618,16 +2618,16 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               <button
                 type="button"
                 onClick={() => screenPickerInputRef.current?.click()}
-                className="w-full p-3 rounded-2xl border border-white/10 hover:bg-white/6 flex items-center gap-3 text-left cursor-pointer transition"
+                className="w-full p-3 rounded-2xl border border-slate-200 hover:bg-slate-100 dark:border-white/10 dark:hover:bg-white/6 flex items-center gap-3 text-left cursor-pointer transition"
               >
                 <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
                   <ImageIcon className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
                     {isEn ? 'Share Phone Screenshot' : 'Bagikan Tangkapan Layar (Screenshot)'}
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     {isEn
                       ? 'Pick or paste a screenshot of another app'
                       : 'Pilih atau tempel screenshot aplikasi lain dari HP Anda'}
@@ -2641,16 +2641,16 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   setShowScreenFallbackSheet(false);
                   startCamera('environment');
                 }}
-                className="w-full p-3 rounded-2xl border border-white/10 hover:bg-white/6 flex items-center gap-3 text-left cursor-pointer transition"
+                className="w-full p-3 rounded-2xl border border-slate-200 hover:bg-slate-100 dark:border-white/10 dark:hover:bg-white/6 flex items-center gap-3 text-left cursor-pointer transition"
               >
                 <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                   <Video className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-white">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
                     {isEn ? 'Point Rear Camera' : 'Gunakan Kamera Belakang'}
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     {isEn
                       ? 'Show another device screen directly via camera'
                       : 'Arahkan kamera langsung ke layar atau objek di sekitar'}
@@ -2674,16 +2674,16 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       showTempNotice(isEn ? 'Unable to copy link.' : 'Gagal menyalin link.');
                     }
                   }}
-                  className="w-full p-3 rounded-2xl border border-amber-500/30 bg-amber-950/25 hover:bg-amber-900/35 flex items-center gap-3 text-left cursor-pointer transition"
+                  className="w-full p-3 rounded-2xl border border-amber-300 bg-amber-50 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-950/25 dark:hover:bg-amber-900/35 flex items-center gap-3 text-left cursor-pointer transition"
                 >
                   <div className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
                     <Copy className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-white">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white">
                       {isEn ? 'Copy Link for Standalone Tab' : 'Salin Link untuk Tab Chrome Mandiri'}
                     </div>
-                    <div className="text-[11px] text-slate-300">
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">
                       {isEn
                         ? 'Open outside preview frame to share any tab or window'
                         : 'Buka di luar frame pratinjau agar bisa berbagi tab atau layar penuh'}

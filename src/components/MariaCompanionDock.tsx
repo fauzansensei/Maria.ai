@@ -121,14 +121,14 @@ export const MariaCompanionDock: React.FC<MariaCompanionDockProps> = ({
           title={isEn ? 'Open Maria Companion' : 'Buka Asisten Maria'}
           className={`flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-semibold shadow-lg cursor-pointer transition-colors ${
             isAlert
-              ? 'bg-[#2a0810] border-rose-500/80 text-rose-100 hover:bg-[#3b0b17]'
-              : 'bg-[#0b1120] border-slate-700/80 text-sky-100 hover:bg-[#131c33]'
+              ? 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100 dark:bg-[#2a0810] dark:border-rose-500/80 dark:text-rose-100 dark:hover:bg-[#3b0b17]'
+              : 'bg-white border-slate-200 text-slate-800 hover:bg-slate-100 dark:bg-[#0b1120] dark:border-slate-700/80 dark:text-sky-100 dark:hover:bg-[#131c33]'
           }`}
         >
           {isAlert ? (
-            <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+            <ShieldAlert className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
           ) : (
-            <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
+            <Sparkles className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />
           )}
           <span className="whitespace-nowrap">
             {isAlert ? 'Spy Guard Alert' : 'Maria'}
@@ -143,10 +143,10 @@ export const MariaCompanionDock: React.FC<MariaCompanionDockProps> = ({
       <div
         className={`w-[162px] sm:w-[186px] md:w-[200px] overflow-hidden rounded-2xl sm:rounded-3xl border shadow-2xl p-2 sm:p-2.5 flex flex-col items-center transition-colors duration-300 ${
           isAlert
-            ? 'bg-[#2a0810]/96 border-rose-500/80 shadow-[0_8px_32px_rgba(244,63,94,0.35)]'
+            ? 'bg-rose-50/95 border-rose-300 dark:bg-[#2a0810]/96 dark:border-rose-500/80 shadow-[0_8px_32px_rgba(244,63,94,0.25)] dark:shadow-[0_8px_32px_rgba(244,63,94,0.35)]'
             : isCalm
-            ? 'bg-[#071a1f]/96 border-teal-500/50 shadow-[0_8px_28px_rgba(20,184,166,0.22)]'
-            : 'bg-[#071426]/96 border-cyan-500/25 shadow-[0_8px_30px_rgba(7,20,38,0.55)]'
+            ? 'bg-teal-50/95 border-teal-300 dark:bg-[#071a1f]/96 dark:border-teal-500/50 shadow-[0_8px_28px_rgba(20,184,166,0.18)] dark:shadow-[0_8px_28px_rgba(20,184,166,0.22)]'
+            : 'bg-white/95 border-slate-200 dark:bg-[#071426]/96 dark:border-cyan-500/25 shadow-[0_8px_30px_rgba(15,23,42,0.14)] dark:shadow-[0_8px_30px_rgba(7,20,38,0.55)]'
         }`}
       >
         {/* Top Action Row: Spy Guard Shield & Minimize */}
@@ -165,14 +165,14 @@ export const MariaCompanionDock: React.FC<MariaCompanionDockProps> = ({
             }
             className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-semibold cursor-pointer transition-colors ${
               isAlert
-                ? 'bg-rose-500/25 text-rose-200 hover:bg-rose-500/35 border border-rose-400/40'
-                : 'bg-white/8 text-slate-300 hover:bg-white/15 border border-white/10'
+                ? 'bg-rose-500/15 text-rose-700 hover:bg-rose-500/25 border border-rose-400/50 dark:bg-rose-500/25 dark:text-rose-200 dark:hover:bg-rose-500/35 dark:border-rose-400/40'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 dark:bg-white/8 dark:text-slate-300 dark:hover:bg-white/15 dark:border-white/10'
             }`}
           >
             {isAlert ? (
-              <ShieldAlert className="w-3 h-3 text-rose-300 shrink-0" />
+              <ShieldAlert className="w-3 h-3 text-rose-500 dark:text-rose-300 shrink-0" />
             ) : (
-              <ShieldCheck className="w-3 h-3 text-sky-400 shrink-0" />
+              <ShieldCheck className="w-3 h-3 text-sky-500 dark:text-sky-400 shrink-0" />
             )}
             <span>Spy Guard</span>
           </button>
@@ -182,7 +182,7 @@ export const MariaCompanionDock: React.FC<MariaCompanionDockProps> = ({
             onClick={() => toggleExpanded(false)}
             title={isEn ? 'Minimize companion' : 'Kecilkan asisten'}
             aria-label={isEn ? 'Minimize companion' : 'Kecilkan asisten'}
-            className="w-6 h-6 rounded-full bg-white/8 hover:bg-white/18 text-slate-300 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+            className="w-6 h-6 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-white/8 dark:hover:bg-white/18 dark:text-slate-300 flex items-center justify-center cursor-pointer transition-colors shrink-0"
           >
             <Minimize2 className="w-3.5 h-3.5" />
           </button>
@@ -203,10 +203,10 @@ export const MariaCompanionDock: React.FC<MariaCompanionDockProps> = ({
         <div
           className={`w-full text-center px-1.5 py-1 rounded-xl text-[10px] font-medium leading-tight truncate ${
             isAlert
-              ? 'bg-rose-950/80 text-rose-200'
+              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-200'
               : isCalm
-              ? 'bg-teal-950/70 text-teal-200'
-              : 'bg-white/6 text-sky-200'
+              ? 'bg-teal-100 text-teal-800 dark:bg-teal-950/70 dark:text-teal-200'
+              : 'bg-slate-100 text-sky-700 dark:bg-white/6 dark:text-sky-200'
           }`}
           title={statusLabel}
         >
