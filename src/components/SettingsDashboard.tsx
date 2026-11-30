@@ -25,11 +25,24 @@ import {
   Database,
   ChevronDown,
   ChevronUp,
+  HardDrive,
+  FileText,
+  Image as ImageIcon,
+  Video,
+  Upload,
+  RefreshCw,
+  Eye,
+  Cloud,
+  ArrowLeft,
+  ChevronRight,
+  CheckSquare,
+  MessageSquare,
+  Copy,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
-import { UserSettings, UserMemory, Conversation } from '../types/index.ts';
+import { UserSettings, UserMemory, Conversation, Message } from '../types/index.ts';
 import {
   DEFAULT_SETTINGS,
   TONE_OPTIONS,
@@ -39,7 +52,22 @@ import {
 } from '../constants.ts';
 import { speechService, SpeechState } from '../lib/speechService.ts';
 import { userMemoryService } from '../lib/userMemoryService.ts';
-import { updateUserProfile } from '../lib/firestoreService.ts';
+import {
+  updateUserProfile,
+  getConversationMessages,
+  deleteMessage,
+} from '../lib/firestoreService.ts';
+import { LibraryItem } from '../lib/libraryStore.ts';
+import {
+  StoredMediaEntry,
+  listStoredMediaUploads,
+  deleteStoredMediaKeys,
+  storeOriginalMediaBlob,
+  resolveOriginalBlob,
+  getMediaType,
+  formatBytes,
+} from '../lib/mediaUtils.ts';
+import { MediaLightboxModal, LightboxMedia } from './MediaLightboxModal.tsx';
 
 interface SettingsDashboardProps {
   isOpen: boolean;
@@ -50,6 +78,21 @@ interface SettingsDashboardProps {
   onOpenPlusModal?: () => void;
   onOpenPluginsDirectory?: () => void;
   conversations?: Conversation[];
+  messages?: Message[];
+  libraryItems?: LibraryItem[];
+  onDeleteLibraryItem?: (itemId: string) => Promise<void> | void;
+  onSendStorageItemsToChat?: (payload: {
+    mediaItems: Array<{
+      name: string;
+      mediaType: 'image' | 'video' | 'document';
+      mimeType: string;
+      sizeBytes: number;
+      previewUrl: string;
+      localKeys: string[];
+      noteText?: string;
+    }>;
+    memoryTexts: string[];
+  }) => Promise<void> | void;
 }
 
 type TabType =
@@ -61,6 +104,7 @@ type TabType =
   | 'notifications'
   | 'voice'
   | 'privacy'
+  | 'storage'
   | 'account'
   | 'about';
 
@@ -95,7 +139,9 @@ const getSearchIndex = (isEn: boolean): SettingSearchItem[] => [
   { id: 'voice-auto', title: isEn ? 'Voice Responses (TTS)' : 'Respon Suara Otomatis (TTS)', description: isEn ? 'Persona, vocal timbre, speed & voice language' : 'Persona suara, timbre, kecepatan & bahasa dikte', tab: 'voice', tabLabel: 'Voice', keywords: 'tts suara voice persona speed timbre' },
   { id: 'voice-dict', title: isEn ? 'Pronunciation Dictionary' : 'Kamus Pengucapan', description: isEn ? 'Custom pronunciation for acronyms/terms' : 'Atur pelafalan istilah khusus', tab: 'voice', tabLabel: 'Voice', keywords: 'dictionary kamus pengucapan' },
   { id: 'temp-chat', title: isEn ? 'Temporary Chat & History' : 'Riwayat & Obrolan Sementara', description: isEn ? 'Control saving or ephemeral chat mode' : 'Kontrol penyimpanan riwayat & mode sementara', tab: 'privacy', tabLabel: 'Data & Privacy', keywords: 'temporary chat sementara history riwayat' },
-  { id: 'storage-export', title: isEn ? 'Storage Cache & Export JSON' : 'Cache Penyimpanan & Ekspor JSON', description: isEn ? 'Clear local cache or download data backup' : 'Bersihkan cache lokal atau ekspor backup JSON', tab: 'privacy', tabLabel: 'Data & Privacy', keywords: 'storage cache export json delete hapus' },
+  { id: 'storage-export', title: isEn ? 'Storage Cache & Export JSON' : 'Cache Penyimpanan & Ekspor JSON', description: isEn ? 'Clear local cache or download data backup' : 'Bersihkan cache lokal atau ekspor backup JSON', tab: 'privacy', tabLabel: 'Data & Privacy', keywords: 'cache export json delete hapus' },
+  { id: 'storage-files', title: isEn ? 'Memory Files & Documents (PDF, DOC)' : 'File Memory & Dokumen (PDF, DOC, dll)', description: isEn ? 'Inspect, download, upload, or delete memory & document files' : 'Kelola file dokumen (PDF, DOC, TXT) dan file memori tersimpan', tab: 'storage', tabLabel: 'Storage', keywords: 'storage memory file dokumen pdf doc docx xls ppt txt csv json backup impor ekspor penyimpanan' },
+  { id: 'storage-media', title: isEn ? 'Uploaded Images & Videos Storage' : 'Data Upload Image & Video', description: isEn ? 'Browse, preview, download, or free space from uploaded media' : 'Kelola berkas gambar dan video yang pernah diunggah', tab: 'storage', tabLabel: 'Storage', keywords: 'storage upload image video foto media cache indexeddb penyimpanan' },
   { id: 'account', title: isEn ? 'Account, Usage & Maria PLUS' : 'Akun, Kuota & Maria PLUS', description: isEn ? 'Profile, model routing, and subscription' : 'Profil Google, status model, dan langganan', tab: 'account', tabLabel: 'Account', keywords: 'account akun usage kuota plus upgrade google' },
   { id: 'about', title: isEn ? 'About & Legal Policies' : 'Tentang & Kebijakan', description: isEn ? 'App info, help center, terms & privacy' : 'Info aplikasi, bantuan, ketentuan & privasi', tab: 'about', tabLabel: 'About', keywords: 'about help terms privacy cookies' },
 ];
@@ -152,6 +198,10 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
   onOpenPlusModal,
   onOpenPluginsDirectory,
   conversations = [],
+  messages = [],
+  libraryItems = [],
+  onDeleteLibraryItem,
+  onSendStorageItemsToChat,
 }) => {
   const { user, signIn, signOut } = useAuth();
   const { theme, isDark, setTheme, toggleTheme } = useTheme();
@@ -175,6 +225,76 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
 
   const [storageRefreshTick, setStorageRefreshTick] = useState(0);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
+
+  // Storage Tab State (Overview -> Browser Grid with Pilih item multi-select)
+  const [storageViewMode, setStorageViewMode] = useState<'overview' | 'browser'>('overview');
+  const [storageBrowserTab, setStorageBrowserTab] = useState<'all' | 'document' | 'image' | 'video' | 'memory'>('all');
+  const [storageBrowserSearch, setStorageBrowserSearch] = useState('');
+  const [isStorageSelectMode, setIsStorageSelectMode] = useState(false);
+  const [selectedStorageIds, setSelectedStorageIds] = useState<Set<string>>(new Set());
+  const [showStoragePlusMenu, setShowStoragePlusMenu] = useState(false);
+  const [inspectedMemory, setInspectedMemory] = useState<UserMemory | null>(null);
+  const [inspectedDocument, setInspectedDocument] = useState<{
+    id: string;
+    name: string;
+    mimeType: string;
+    sizeBytes: number;
+    sizeLabel: string;
+    previewUrl: string;
+    sourceLabel: string;
+    dateLabel: string;
+    localKeys: string[];
+    libraryItemId?: string;
+    cloudConvId?: string;
+    cloudMessageId?: string;
+    noteText?: string;
+    canDeleteLocal: boolean;
+    canDeleteLibrary: boolean;
+    canDeleteCloudMsg: boolean;
+  } | null>(null);
+  const [showDocInlinePreview, setShowDocInlinePreview] = useState(false);
+  const [docInlineText, setDocInlineText] = useState<string | null>(null);
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [isSendingToChat, setIsSendingToChat] = useState(false);
+  const [localMediaEntries, setLocalMediaEntries] = useState<StoredMediaEntry[]>([]);
+  const [isLoadingLocalMedia, setIsLoadingLocalMedia] = useState(false);
+  const [cloudScannedMedia, setCloudScannedMedia] = useState<
+    Array<{
+      id: string;
+      name: string;
+      mediaType: 'image' | 'video' | 'document';
+      mimeType: string;
+      sizeBytes: number;
+      previewUrl: string;
+      convId: string;
+      convTitle: string;
+      messageId: string;
+      dateLabel: string;
+    }>
+  >([]);
+  const [isScanningCloudMedia, setIsScanningCloudMedia] = useState(false);
+  const [hasScannedCloudMedia, setHasScannedCloudMedia] = useState(false);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  const [lightboxMedia, setLightboxMedia] = useState<LightboxMedia | null>(null);
+  const memoryFileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const documentUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const activeObjectUrlsRef = useRef<string[]>([]);
+  const longPressTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setStorageViewMode('overview');
+      setIsStorageSelectMode(false);
+      setSelectedStorageIds(new Set());
+      setShowStoragePlusMenu(false);
+      setConfirmBatchDelete(false);
+      setInspectedMemory(null);
+      setInspectedDocument(null);
+      setShowDocInlinePreview(false);
+      setDocInlineText(null);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     return userMemoryService.subscribe((updated) => setMemories(updated));
@@ -241,14 +361,64 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
       : `${memories.length} catatan aktif: ${highlights}`;
   }, [memories, isEn]);
 
+  const revokeLocalObjectUrls = () => {
+    for (const url of activeObjectUrlsRef.current) {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {}
+    }
+    activeObjectUrlsRef.current = [];
+  };
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'storage') {
+      revokeLocalObjectUrls();
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingLocalMedia(true);
+    listStoredMediaUploads()
+      .then((entries) => {
+        if (cancelled) {
+          for (const e of entries) {
+            if (e.isObjectUrl && e.previewUrl) {
+              try {
+                URL.revokeObjectURL(e.previewUrl);
+              } catch {}
+            }
+          }
+          return;
+        }
+        revokeLocalObjectUrls();
+        activeObjectUrlsRef.current = entries
+          .filter((e) => e.isObjectUrl && e.previewUrl)
+          .map((e) => e.previewUrl);
+        setLocalMediaEntries(entries);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingLocalMedia(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeTab, storageRefreshTick]);
+
+  useEffect(() => {
+    return () => {
+      revokeLocalObjectUrls();
+    };
+  }, []);
+
   const storageStats = useMemo(() => {
     void storageRefreshTick;
-    if (!isOpen || activeTab !== 'privacy') {
+    if (!isOpen || (activeTab !== 'privacy' && activeTab !== 'storage')) {
       return {
         totalLabel: '0 B',
         settingsLabel: '0 B',
         memoryLabel: '0 B',
         otherLabel: '0 B',
+        memoryBytes: 0,
       };
     }
     let totalBytes = 0;
@@ -273,8 +443,330 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
       settingsLabel: formatKB(settingsBytes),
       memoryLabel: formatKB(memoryBytes),
       otherLabel: formatKB(otherBytes),
+      memoryBytes,
     };
   }, [storageRefreshTick, isOpen, activeTab, memories.length]);
+
+  interface UnifiedStorageMedia {
+    id: string;
+    name: string;
+    mediaType: 'image' | 'video' | 'document';
+    mimeType: string;
+    sizeBytes: number;
+    sizeLabel: string;
+    previewUrl: string;
+    sourceLabel: string;
+    dateLabel: string;
+    localKeys: string[];
+    libraryItemId?: string;
+    cloudConvId?: string;
+    cloudMessageId?: string;
+    noteText?: string;
+    canDeleteLocal: boolean;
+    canDeleteLibrary: boolean;
+    canDeleteCloudMsg: boolean;
+  }
+
+  const unifiedMediaItems = useMemo<UnifiedStorageMedia[]>(() => {
+    if (!isOpen || activeTab !== 'storage') return [];
+    const byDedupeKey = new Map<string, UnifiedStorageMedia>();
+
+    const formatTimestamp = (ms?: number) => {
+      if (!ms || !Number.isFinite(ms)) return isEn ? 'Local device' : 'Perangkat lokal';
+      try {
+        return new Date(ms).toLocaleDateString(isEn ? 'en-US' : 'id-ID', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        });
+      } catch {
+        return isEn ? 'Local device' : 'Perangkat lokal';
+      }
+    };
+
+    // 1. Local IndexedDB stored high-res uploads, documents (PDF, DOC, TXT, etc.) & library blobs
+    for (const entry of localMediaEntries) {
+      const sourceLabel =
+        entry.source === 'library'
+          ? isEn
+            ? 'Library Cache'
+            : 'Cache Pustaka'
+          : entry.source === 'archive'
+          ? isEn
+            ? 'Archived File'
+            : 'Arsip Berkas'
+          : isEn
+          ? 'Local Upload'
+          : 'Upload Lokal';
+
+      byDedupeKey.set(`idb:${entry.id}`, {
+        id: `idb:${entry.id}`,
+        name: entry.name,
+        mediaType: entry.mediaType,
+        mimeType: entry.mimeType,
+        sizeBytes: entry.sizeBytes,
+        sizeLabel: formatBytes(entry.sizeBytes),
+        previewUrl: entry.previewUrl,
+        sourceLabel,
+        dateLabel: formatTimestamp(entry.lastModified),
+        localKeys: entry.keys,
+        canDeleteLocal: true,
+        canDeleteLibrary: false,
+        canDeleteCloudMsg: false,
+      });
+    }
+
+    const findMatchingLocal = (candidates: string[], name?: string): UnifiedStorageMedia | undefined => {
+      for (const item of byDedupeKey.values()) {
+        if (candidates.some((c) => c && item.localKeys.includes(c))) return item;
+        if (name && item.name === name) return item;
+      }
+      return undefined;
+    };
+
+    // 2. Saved Library Images & Saved Documents (synced with Firestore / localStorage)
+    for (const lib of libraryItems) {
+      if (lib.kind === 'image') {
+        const existing = findMatchingLocal(
+          [lib.imageMediaKey || '', lib.sourceMessageId || '', lib.id],
+          lib.title
+        );
+        if (existing) {
+          existing.libraryItemId = lib.id;
+          existing.canDeleteLibrary = true;
+          existing.name = lib.title || existing.name;
+          existing.dateLabel = lib.date || existing.dateLabel;
+          existing.sourceLabel = isEn ? 'Saved in Library' : 'Pustaka & Lokal';
+          if (!existing.previewUrl && lib.previewUrl) existing.previewUrl = lib.previewUrl;
+        } else {
+          const preview = lib.previewUrl || '';
+          const estBytes = preview.startsWith('data:') ? Math.round((preview.length * 3) / 4) : 0;
+          byDedupeKey.set(`lib:${lib.id}`, {
+            id: `lib:${lib.id}`,
+            name: lib.title || (isEn ? 'Saved Image' : 'Gambar Pustaka'),
+            mediaType: 'image',
+            mimeType: 'image/jpeg',
+            sizeBytes: estBytes,
+            sizeLabel: lib.size || (estBytes > 0 ? formatBytes(estBytes) : 'Cloud'),
+            previewUrl: preview,
+            sourceLabel: isEn ? 'Maria Library' : 'Pustaka Maria',
+            dateLabel: lib.date || '-',
+            localKeys: [],
+            libraryItemId: lib.id,
+            canDeleteLocal: false,
+            canDeleteLibrary: true,
+            canDeleteCloudMsg: false,
+          });
+        }
+      } else if (lib.category === 'documents') {
+        const existing = findMatchingLocal(
+          [lib.imageMediaKey || '', lib.sourceMessageId || '', lib.id],
+          lib.title
+        );
+        if (existing) {
+          existing.libraryItemId = lib.id;
+          existing.canDeleteLibrary = true;
+          continue;
+        }
+        const rawNote = lib.snippet || '';
+        const estBytes = new Blob([rawNote]).size;
+        const safeFileName = /\.(pdf|docx?|txt|md|json|csv|xlsx?|pptx?)$/i.test(lib.title)
+          ? lib.title
+          : `${lib.title || 'Dokumen'}.txt`;
+        byDedupeKey.set(`libdoc:${lib.id}`, {
+          id: `libdoc:${lib.id}`,
+          name: safeFileName,
+          mediaType: 'document',
+          mimeType: 'text/plain',
+          sizeBytes: estBytes,
+          sizeLabel: lib.size || formatBytes(estBytes),
+          previewUrl: lib.previewUrl || '',
+          sourceLabel: isEn ? 'Library Document' : 'Dokumen Pustaka',
+          dateLabel: lib.date || '-',
+          localKeys: [],
+          libraryItemId: lib.id,
+          noteText: rawNote,
+          canDeleteLocal: false,
+          canDeleteLibrary: true,
+          canDeleteCloudMsg: false,
+        });
+      }
+    }
+
+    // 3. Active conversation messages attachments + generated/uploaded imageUri/videoUri
+    for (const msg of messages) {
+      if (Array.isArray(msg.attachments)) {
+        for (const att of msg.attachments) {
+          if (att.type !== 'image' && att.type !== 'video' && att.type !== 'file') continue;
+          const mappedType: 'image' | 'video' | 'document' =
+            att.type === 'file' ? 'document' : att.type;
+          const existing = findMatchingLocal([att.id, att.name], att.name);
+          if (existing) {
+            if (!existing.previewUrl && (att.originalUrl || att.previewUrl)) {
+              existing.previewUrl = att.originalUrl || att.previewUrl;
+            }
+            if (existing.sizeBytes === 0 && att.size) {
+              existing.sizeBytes = att.size;
+              existing.sizeLabel = formatBytes(att.size);
+            }
+            continue;
+          }
+          const fallbackMime =
+            mappedType === 'video'
+              ? 'video/mp4'
+              : mappedType === 'image'
+              ? 'image/jpeg'
+              : att.name?.toLowerCase().endsWith('.pdf')
+              ? 'application/pdf'
+              : 'application/octet-stream';
+          const mimeType = att.mimeType || fallbackMime;
+          const preview =
+            att.originalUrl ||
+            att.previewUrl ||
+            (att.base64Data ? `data:${mimeType};base64,${att.base64Data}` : '');
+          const sizeBytes = att.size || (preview.startsWith('data:') ? Math.round((preview.length * 3) / 4) : 0);
+          byDedupeKey.set(`msg_att:${msg.id}:${att.id}`, {
+            id: `msg_att:${msg.id}:${att.id}`,
+            name:
+              att.name ||
+              (mappedType === 'video'
+                ? 'Video Chat'
+                : mappedType === 'document'
+                ? 'Dokumen Chat'
+                : 'Gambar Chat'),
+            mediaType: mappedType,
+            mimeType,
+            sizeBytes,
+            sizeLabel: sizeBytes > 0 ? formatBytes(sizeBytes) : '-',
+            previewUrl: preview,
+            sourceLabel: isEn ? 'Active Chat' : 'Chat Aktif',
+            dateLabel: isEn ? 'Current session' : 'Sesi aktif',
+            localKeys: [],
+            cloudConvId: msg.conversationId || undefined,
+            cloudMessageId: msg.id,
+            canDeleteLocal: false,
+            canDeleteLibrary: false,
+            canDeleteCloudMsg: Boolean(user?.uid && msg.conversationId && !msg.id.startsWith('usr_') && !msg.id.startsWith('ai_')),
+          });
+        }
+      }
+      if (msg.imageUri) {
+        const key = `msg_img:${msg.id}`;
+        if (!byDedupeKey.has(key)) {
+          const est = msg.imageUri.startsWith('data:') ? Math.round((msg.imageUri.length * 3) / 4) : 0;
+          byDedupeKey.set(key, {
+            id: key,
+            name: (msg.content || '').slice(0, 42).trim() || (isEn ? 'Chat Image' : 'Gambar Chat'),
+            mediaType: 'image',
+            mimeType: 'image/png',
+            sizeBytes: est,
+            sizeLabel: est > 0 ? formatBytes(est) : 'URL',
+            previewUrl: msg.imageUri,
+            sourceLabel: isEn ? 'Active Chat' : 'Chat Aktif',
+            dateLabel: isEn ? 'Current session' : 'Sesi aktif',
+            localKeys: [],
+            cloudConvId: msg.conversationId || undefined,
+            cloudMessageId: msg.id,
+            canDeleteLocal: false,
+            canDeleteLibrary: false,
+            canDeleteCloudMsg: Boolean(user?.uid && msg.conversationId && !msg.id.startsWith('ai_')),
+          });
+        }
+      }
+      if (msg.videoUri) {
+        const key = `msg_vid:${msg.id}`;
+        if (!byDedupeKey.has(key)) {
+          byDedupeKey.set(key, {
+            id: key,
+            name: (msg.content || '').slice(0, 42).trim() || (isEn ? 'Chat Video' : 'Video Chat'),
+            mediaType: 'video',
+            mimeType: 'video/mp4',
+            sizeBytes: 0,
+            sizeLabel: 'Video',
+            previewUrl: msg.videoUri,
+            sourceLabel: isEn ? 'Active Chat' : 'Chat Aktif',
+            dateLabel: isEn ? 'Current session' : 'Sesi aktif',
+            localKeys: [],
+            cloudConvId: msg.conversationId || undefined,
+            cloudMessageId: msg.id,
+            canDeleteLocal: false,
+            canDeleteLibrary: false,
+            canDeleteCloudMsg: Boolean(user?.uid && msg.conversationId),
+          });
+        }
+      }
+    }
+
+    // 4. Scanned Cloud Firestore chat media & documents
+    for (const cm of cloudScannedMedia) {
+      const existing = findMatchingLocal([cm.id], cm.name);
+      if (existing) {
+        if (!existing.cloudConvId) {
+          existing.cloudConvId = cm.convId;
+          existing.cloudMessageId = cm.messageId;
+          existing.canDeleteCloudMsg = true;
+        }
+        continue;
+      }
+      const dedupeMsgId = `msg_att:${cm.messageId}:${cm.id}`;
+      if (byDedupeKey.has(dedupeMsgId) || byDedupeKey.has(`cloud:${cm.messageId}:${cm.id}`)) continue;
+      byDedupeKey.set(`cloud:${cm.messageId}:${cm.id}`, {
+        id: `cloud:${cm.messageId}:${cm.id}`,
+        name: cm.name,
+        mediaType: cm.mediaType,
+        mimeType: cm.mimeType,
+        sizeBytes: cm.sizeBytes,
+        sizeLabel: cm.sizeBytes > 0 ? formatBytes(cm.sizeBytes) : 'Cloud',
+        previewUrl: cm.previewUrl,
+        sourceLabel: cm.convTitle ? `Cloud · ${cm.convTitle.slice(0, 22)}` : 'Cloud Chat',
+        dateLabel: cm.dateLabel,
+        localKeys: [],
+        cloudConvId: cm.convId,
+        cloudMessageId: cm.messageId,
+        canDeleteLocal: false,
+        canDeleteLibrary: false,
+        canDeleteCloudMsg: Boolean(user?.uid),
+      });
+    }
+
+    return Array.from(byDedupeKey.values());
+  }, [isOpen, activeTab, localMediaEntries, libraryItems, messages, cloudScannedMedia, isEn, user?.uid]);
+
+  const storageMediaTotals = useMemo(() => {
+    let imageCount = 0;
+    let videoCount = 0;
+    let documentCount = 0;
+    let imageBytes = 0;
+    let videoBytes = 0;
+    let documentBytes = 0;
+    let localBytes = 0;
+    let totalMediaBytes = 0;
+    for (const item of unifiedMediaItems) {
+      if (item.mediaType === 'image') {
+        imageCount++;
+        imageBytes += item.sizeBytes;
+      } else if (item.mediaType === 'video') {
+        videoCount++;
+        videoBytes += item.sizeBytes;
+      } else {
+        documentCount++;
+        documentBytes += item.sizeBytes;
+      }
+      totalMediaBytes += item.sizeBytes;
+      if (item.canDeleteLocal) localBytes += item.sizeBytes;
+    }
+    return {
+      imageCount,
+      videoCount,
+      documentCount,
+      imageBytes,
+      videoBytes,
+      documentBytes,
+      localBytes,
+      totalMediaBytes,
+      localMediaCount: localMediaEntries.length,
+    };
+  }, [unifiedMediaItems, localMediaEntries.length]);
 
   if (!isOpen) return null;
 
@@ -435,6 +927,504 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
     URL.revokeObjectURL(url);
   };
 
+  const showStorageToast = (msg: string) => {
+    setStorageNotice(msg);
+    window.setTimeout(() => {
+      setStorageNotice((prev) => (prev === msg ? null : prev));
+    }, 3500);
+  };
+
+  const handleExportMemoryFile = () => {
+    const payload = {
+      app: 'Maria AI',
+      type: 'maria_memory_file',
+      exportedAt: new Date().toISOString(),
+      summary: settings.memorySummary || computedMemorySummary,
+      count: memories.length,
+      memories,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `maria-memory-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showStorageToast(
+      isEn
+        ? `Exported ${memories.length} memory records.`
+        : `File memory (${memories.length} catatan) berhasil diekspor.`
+    );
+  };
+
+  const handleImportMemoryFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let importedCount = 0;
+      const validCats = new Set<UserMemory['category']>([
+        'personal',
+        'preferences',
+        'work',
+        'goals',
+        'other',
+      ]);
+
+      if (file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('{') || text.trim().startsWith('[')) {
+        const parsed = JSON.parse(text);
+        const list = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed?.memories)
+          ? parsed.memories
+          : [];
+        for (const item of list) {
+          if (typeof item === 'string' && item.trim()) {
+            if (userMemoryService.addMemory(item.trim(), 'personal', 'manual')) importedCount++;
+          } else if (item && typeof item.text === 'string' && item.text.trim()) {
+            const cat = validCats.has(item.category) ? item.category : 'personal';
+            if (userMemoryService.addMemory(item.text.trim(), cat, item.source === 'auto' ? 'auto' : 'manual')) {
+              importedCount++;
+            }
+          }
+        }
+        if (typeof parsed?.summary === 'string' && parsed.summary.trim()) {
+          handleUpdate('memorySummary', parsed.summary.trim());
+        }
+      } else {
+        const lines = text
+          .split(/\r?\n/)
+          .map((l) => l.replace(/^[-*•]\s*/, '').trim())
+          .filter((l) => l.length > 2);
+        for (const line of lines) {
+          if (userMemoryService.addMemory(line, 'personal', 'manual')) importedCount++;
+        }
+      }
+
+      setStorageRefreshTick((t) => t + 1);
+      showStorageToast(
+        importedCount > 0
+          ? isEn
+            ? `Imported ${importedCount} memory entries from "${file.name}".`
+            : `${importedCount} catatan memori dimuat dari "${file.name}".`
+          : isEn
+          ? 'No new unique memories found in file.'
+          : 'Tidak ada catatan memori baru di dalam berkas tersebut.'
+      );
+    } catch {
+      showStorageToast(
+        isEn ? 'Invalid memory file format.' : 'Format file memory tidak valid.'
+      );
+    }
+  };
+
+  const handleScanCloudMedia = async () => {
+    if (!user?.uid || isScanningCloudMedia || conversations.length === 0) return;
+    setIsScanningCloudMedia(true);
+    try {
+      const targetConvs = conversations.slice(0, 20);
+      const collected: typeof cloudScannedMedia = [];
+
+      for (const conv of targetConvs) {
+        const msgs = await getConversationMessages(conv.id).catch(() => []);
+        for (const m of msgs) {
+          const tsMs =
+            m.createdAt?.seconds
+              ? m.createdAt.seconds * 1000
+              : m.createdAt instanceof Date
+              ? m.createdAt.getTime()
+              : Date.now();
+          const dateLabel = new Date(tsMs).toLocaleDateString(isEn ? 'en-US' : 'id-ID', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          });
+
+          if (Array.isArray(m.attachments)) {
+            for (const att of m.attachments) {
+              if (att.type !== 'image' && att.type !== 'video' && att.type !== 'file') continue;
+              const mappedType: 'image' | 'video' | 'document' =
+                att.type === 'file' ? 'document' : att.type;
+              const fallbackMime =
+                mappedType === 'video'
+                  ? 'video/mp4'
+                  : mappedType === 'image'
+                  ? 'image/jpeg'
+                  : att.name?.toLowerCase().endsWith('.pdf')
+                  ? 'application/pdf'
+                  : 'application/octet-stream';
+              collected.push({
+                id: att.id || m.id,
+                name:
+                  att.name ||
+                  (mappedType === 'video'
+                    ? 'Video Cloud'
+                    : mappedType === 'document'
+                    ? 'Dokumen Cloud'
+                    : 'Gambar Cloud'),
+                mediaType: mappedType,
+                mimeType: att.mimeType || fallbackMime,
+                sizeBytes: typeof att.size === 'number' ? att.size : 0,
+                previewUrl: att.previewUrl || att.originalUrl || '',
+                convId: conv.id,
+                convTitle: conv.title,
+                messageId: m.id,
+                dateLabel,
+              });
+            }
+          }
+          if (m.imageUri) {
+            collected.push({
+              id: `img_${m.id}`,
+              name: (m.content || '').slice(0, 42).trim() || (isEn ? 'AI Chat Image' : 'Gambar Chat AI'),
+              mediaType: 'image',
+              mimeType: 'image/png',
+              sizeBytes: m.imageUri.startsWith('data:') ? Math.round((m.imageUri.length * 3) / 4) : 0,
+              previewUrl: m.imageUri,
+              convId: conv.id,
+              convTitle: conv.title,
+              messageId: m.id,
+              dateLabel,
+            });
+          }
+        }
+      }
+
+      setCloudScannedMedia(collected);
+      setHasScannedCloudMedia(true);
+      showStorageToast(
+        isEn
+          ? `Scanned ${targetConvs.length} chats: found ${collected.length} cloud file(s).`
+          : `Memindai ${targetConvs.length} obrolan: ditemukan ${collected.length} file/media cloud.`
+      );
+    } finally {
+      setIsScanningCloudMedia(false);
+    }
+  };
+
+  const handleUploadMediaToStorage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    let saved = 0;
+    for (const file of files) {
+      const mType = getMediaType(file);
+      if (mType === 'audio') continue;
+      const prefix = mType === 'file' ? 'doc' : 'st';
+      const key = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      await storeOriginalMediaBlob(key, file);
+      saved++;
+    }
+    setShowStoragePlusMenu(false);
+    setStorageRefreshTick((t) => t + 1);
+    if (saved > 0) {
+      showStorageToast(
+        isEn
+          ? `Added ${saved} file(s) to Storage.`
+          : `${saved} file ditambahkan ke Storage.`
+      );
+    }
+  };
+
+  const handleUploadDocumentsToStorage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    let saved = 0;
+    for (const file of files) {
+      const key = `doc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      await storeOriginalMediaBlob(key, file);
+      saved++;
+    }
+    setShowStoragePlusMenu(false);
+    setStorageRefreshTick((t) => t + 1);
+    if (saved > 0) {
+      showStorageToast(
+        isEn
+          ? `Added ${saved} document(s) to Storage.`
+          : `${saved} dokumen ditambahkan ke Storage.`
+      );
+    }
+  };
+
+  const toggleStorageSelection = (itemKey: string) => {
+    setSelectedStorageIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemKey)) next.delete(itemKey);
+      else next.add(itemKey);
+      return next;
+    });
+    setConfirmBatchDelete(false);
+  };
+
+  const exitStorageSelectMode = () => {
+    setIsStorageSelectMode(false);
+    setSelectedStorageIds(new Set());
+    setConfirmBatchDelete(false);
+  };
+
+  const triggerDownloadSingleItem = (item: {
+    name: string;
+    previewUrl: string;
+    noteText?: string;
+  }) => {
+    if (item.previewUrl) {
+      const a = document.createElement('a');
+      a.href = item.previewUrl;
+      a.download = item.name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return true;
+    }
+    if (item.noteText) {
+      const blob = new Blob([item.noteText], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.name || 'dokumen-maria.txt';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return true;
+    }
+    return false;
+  };
+
+  const handleBatchDownloadSelected = () => {
+    const selectedMemories: UserMemory[] = [];
+    let downloadedCount = 0;
+
+    for (const id of selectedStorageIds) {
+      if (id.startsWith('mem:')) {
+        const mem = memories.find((m) => `mem:${m.id}` === id);
+        if (mem) selectedMemories.push(mem);
+      } else {
+        const media = unifiedMediaItems.find((m) => m.id === id);
+        if (media && triggerDownloadSingleItem(media)) {
+          downloadedCount++;
+        }
+      }
+    }
+
+    if (selectedMemories.length > 0) {
+      const payload = {
+        app: 'Maria AI',
+        type: 'maria_memory_file',
+        exportedAt: new Date().toISOString(),
+        count: selectedMemories.length,
+        memories: selectedMemories,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `maria-memory-selected-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      downloadedCount++;
+    }
+
+    showStorageToast(
+      isEn
+        ? `Downloaded ${downloadedCount} selected item(s).`
+        : `${downloadedCount} unduhan disiapkan.`
+    );
+    exitStorageSelectMode();
+  };
+
+  const handleBatchDeleteSelected = async () => {
+    let deletedCount = 0;
+    const localKeysToDelete: string[] = [];
+
+    for (const id of selectedStorageIds) {
+      if (id.startsWith('mem:')) {
+        const memId = id.slice(4);
+        userMemoryService.removeMemory(memId);
+        deletedCount++;
+      } else {
+        const media = unifiedMediaItems.find((m) => m.id === id);
+        if (!media) continue;
+        if (media.localKeys.length > 0) {
+          localKeysToDelete.push(...media.localKeys);
+        }
+        if (media.canDeleteLibrary && media.libraryItemId && onDeleteLibraryItem) {
+          await onDeleteLibraryItem(media.libraryItemId);
+        } else if (
+          !media.canDeleteLocal &&
+          !media.canDeleteLibrary &&
+          media.canDeleteCloudMsg &&
+          media.cloudConvId &&
+          media.cloudMessageId
+        ) {
+          await deleteMessage(media.cloudConvId, media.cloudMessageId);
+          setCloudScannedMedia((prev) =>
+            prev.filter((cm) => cm.messageId !== media.cloudMessageId)
+          );
+        }
+        deletedCount++;
+      }
+    }
+
+    if (localKeysToDelete.length > 0) {
+      await deleteStoredMediaKeys(localKeysToDelete);
+    }
+
+    exitStorageSelectMode();
+    setStorageRefreshTick((t) => t + 1);
+    showStorageToast(
+      isEn
+        ? `Deleted ${deletedCount} selected item(s).`
+        : `${deletedCount} item berhasil dihapus dari storage.`
+    );
+  };
+
+  const handleSendSelectedToChat = async () => {
+    if (!onSendStorageItemsToChat || isSendingToChat || selectedStorageIds.size === 0) return;
+    setIsSendingToChat(true);
+    try {
+      const mediaItems: Array<{
+        name: string;
+        mediaType: 'image' | 'video' | 'document';
+        mimeType: string;
+        sizeBytes: number;
+        previewUrl: string;
+        localKeys: string[];
+        noteText?: string;
+      }> = [];
+      const memoryTexts: string[] = [];
+
+      for (const id of selectedStorageIds) {
+        if (id.startsWith('mem:')) {
+          const mem = memories.find((m) => `mem:${m.id}` === id);
+          if (mem) memoryTexts.push(`[${mem.category}] ${mem.text}`);
+        } else {
+          const media = unifiedMediaItems.find((m) => m.id === id);
+          if (media) {
+            mediaItems.push({
+              name: media.name,
+              mediaType: media.mediaType,
+              mimeType: media.mimeType,
+              sizeBytes: media.sizeBytes,
+              previewUrl: media.previewUrl,
+              localKeys: media.localKeys,
+              noteText: media.noteText,
+            });
+          }
+        }
+      }
+
+      exitStorageSelectMode();
+      await onSendStorageItemsToChat({ mediaItems, memoryTexts });
+    } finally {
+      setIsSendingToChat(false);
+    }
+  };
+
+  const getDocumentBadgeMeta = (name: string, mimeType: string) => {
+    const lowerName = (name || '').toLowerCase();
+    const lowerMime = (mimeType || '').toLowerCase();
+    const extMatch = lowerName.match(/\.([a-z0-9]{1,6})$/i);
+    let ext = extMatch ? extMatch[1].toUpperCase() : '';
+    if (!ext) {
+      if (lowerMime.includes('pdf')) ext = 'PDF';
+      else if (lowerMime.includes('word')) ext = 'DOC';
+      else if (lowerMime.includes('sheet') || lowerMime.includes('excel')) ext = 'XLS';
+      else if (lowerMime.includes('presentation') || lowerMime.includes('powerpoint')) ext = 'PPT';
+      else if (lowerMime.includes('json')) ext = 'JSON';
+      else if (lowerMime.includes('csv')) ext = 'CSV';
+      else ext = 'DOC';
+    }
+    if (ext === 'PDF') {
+      return {
+        extLabel: 'PDF',
+        badgeCls: isDark
+          ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+          : 'bg-rose-100 text-rose-700 border-rose-200',
+      };
+    }
+    if (ext === 'DOC' || ext === 'DOCX' || ext === 'RTF' || ext === 'ODT') {
+      return {
+        extLabel: ext,
+        badgeCls: isDark
+          ? 'bg-blue-500/20 text-blue-300 border-blue-500/30'
+          : 'bg-blue-100 text-blue-700 border-blue-200',
+      };
+    }
+    if (ext === 'XLS' || ext === 'XLSX' || ext === 'CSV' || ext === 'ODS') {
+      return {
+        extLabel: ext,
+        badgeCls: isDark
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+          : 'bg-emerald-100 text-emerald-700 border-emerald-200',
+      };
+    }
+    if (ext === 'PPT' || ext === 'PPTX' || ext === 'ODP') {
+      return {
+        extLabel: ext,
+        badgeCls: isDark
+          ? 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+          : 'bg-amber-100 text-amber-700 border-amber-200',
+      };
+    }
+    return {
+      extLabel: ext.slice(0, 5),
+      badgeCls: isDark
+        ? 'bg-violet-500/20 text-violet-300 border-violet-500/30'
+        : 'bg-violet-100 text-violet-700 border-violet-200',
+    };
+  };
+
+  const openDocumentInspector = async (docItem: UnifiedStorageMedia) => {
+    setInspectedMemory(null);
+    setShowDocInlinePreview(false);
+    setDocInlineText(null);
+    setInspectedDocument({
+      id: docItem.id,
+      name: docItem.name,
+      mimeType: docItem.mimeType,
+      sizeBytes: docItem.sizeBytes,
+      sizeLabel: docItem.sizeLabel,
+      previewUrl: docItem.previewUrl,
+      sourceLabel: docItem.sourceLabel,
+      dateLabel: docItem.dateLabel,
+      localKeys: docItem.localKeys,
+      libraryItemId: docItem.libraryItemId,
+      cloudConvId: docItem.cloudConvId,
+      cloudMessageId: docItem.cloudMessageId,
+      noteText: docItem.noteText,
+      canDeleteLocal: docItem.canDeleteLocal,
+      canDeleteLibrary: docItem.canDeleteLibrary,
+      canDeleteCloudMsg: docItem.canDeleteCloudMsg,
+    });
+
+    if (docItem.noteText) {
+      setDocInlineText(docItem.noteText);
+      return;
+    }
+
+    const isTextLike =
+      docItem.mimeType.startsWith('text/') ||
+      docItem.mimeType === 'application/json' ||
+      /\.(txt|md|markdown|csv|json|xml|html?|ya?ml|py|tsx?|jsx?|css|sql|log)$/i.test(docItem.name);
+
+    if (isTextLike && docItem.localKeys[0]) {
+      try {
+        const blob = await resolveOriginalBlob(docItem.localKeys[0]);
+        if (blob && blob.size <= 512 * 1024) {
+          const text = await blob.text();
+          setDocInlineText(text.slice(0, 8000));
+        }
+      } catch {}
+    }
+  };
+
   const tabs: {
     id: TabType;
     label: string;
@@ -499,6 +1489,15 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
       icon: <Database className="w-3.5 h-3.5 shrink-0" />,
     },
     {
+      id: 'storage',
+      label: 'Storage',
+      title: isEn ? 'Storage, Documents & Media' : 'Storage, Dokumen & Media',
+      subtitle: isEn
+        ? 'Manage PDF/DOC documents, memory files, and uploaded images or videos.'
+        : 'Kelola file dokumen (PDF, DOC, dll), file memori, serta data upload gambar & video.',
+      icon: <HardDrive className="w-3.5 h-3.5 shrink-0" />,
+    },
+    {
       id: 'account',
       label: isEn ? 'Account' : 'Akun',
       title: isEn ? 'Account & Plan' : 'Akun & Langganan',
@@ -556,11 +1555,13 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
     VOICE_PERSONAS.find((p) => p.id === (settings.voicePersona || 'wanita')) || VOICE_PERSONAS[0];
 
   return (
-    <div
-      className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 ${
-        isDark ? 'bg-black/80 backdrop-blur-xs' : 'bg-slate-900/45 backdrop-blur-xs'
-      }`}
-    >
+    <>
+      <MediaLightboxModal media={lightboxMedia} onClose={() => setLightboxMedia(null)} />
+      <div
+        className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-5 ${
+          isDark ? 'bg-black/80 backdrop-blur-xs' : 'bg-slate-900/45 backdrop-blur-xs'
+        }`}
+      >
       <div
         className={`relative w-full max-w-4xl border rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] sm:max-h-[85vh] ${
           isDark
@@ -1785,9 +2786,18 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                             : `Setelan: ${storageStats.settingsLabel} • Memori: ${storageStats.memoryLabel} • Cache: ${storageStats.otherLabel}`)}
                       </div>
                     </div>
-                    <button type="button" onClick={handleClearCache} className={actionBtnCls}>
-                      {isEn ? 'Clear Cache' : 'Bersihkan'}
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('storage')}
+                        className={actionBtnCls}
+                      >
+                        {isEn ? 'Open Storage' : 'Buka Storage'}
+                      </button>
+                      <button type="button" onClick={handleClearCache} className={actionBtnCls}>
+                        {isEn ? 'Clear Cache' : 'Bersihkan'}
+                      </button>
+                    </div>
                   </div>
 
                   <div className="py-3.5 flex items-center justify-between gap-4">
@@ -1826,6 +2836,1316 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                   </div>
                 </div>
               )}
+
+              {/* TAB 8B: STORAGE (OVERVIEW -> 3-COL GRID BROWSER FOR DOCS, IMAGES, VIDEOS & MEMORY) */}
+              {activeTab === 'storage' && (() => {
+                const STORAGE_QUOTA_BYTES = 512 * 1024 * 1024; // 512 MB app storage quota
+                const totalUsedBytes =
+                  storageStats.memoryBytes + storageMediaTotals.totalMediaBytes;
+                const usedPct = Math.min(
+                  100,
+                  Math.max(totalUsedBytes > 0 ? 1.5 : 0, (totalUsedBytes / STORAGE_QUOTA_BYTES) * 100)
+                );
+
+                const searchLower = storageBrowserSearch.trim().toLowerCase();
+                const filteredMedia = unifiedMediaItems.filter((item) => {
+                  if (storageBrowserTab === 'document' && item.mediaType !== 'document') return false;
+                  if (storageBrowserTab === 'image' && item.mediaType !== 'image') return false;
+                  if (storageBrowserTab === 'video' && item.mediaType !== 'video') return false;
+                  if (storageBrowserTab === 'memory') return false;
+                  if (searchLower) {
+                    return (
+                      item.name.toLowerCase().includes(searchLower) ||
+                      item.sourceLabel.toLowerCase().includes(searchLower) ||
+                      item.mimeType.toLowerCase().includes(searchLower)
+                    );
+                  }
+                  return true;
+                });
+
+                const filteredMemories =
+                  storageBrowserTab === 'document' ||
+                  storageBrowserTab === 'image' ||
+                  storageBrowserTab === 'video'
+                    ? []
+                    : memories.filter((mem) => {
+                        if (!searchLower) return true;
+                        return (
+                          mem.text.toLowerCase().includes(searchLower) ||
+                          mem.category.toLowerCase().includes(searchLower)
+                        );
+                      });
+
+                const visibleSelectableKeys = [
+                  ...filteredMedia.map((m) => m.id),
+                  ...filteredMemories.map((m) => `mem:${m.id}`),
+                ];
+                const allVisibleSelected =
+                  visibleSelectableKeys.length > 0 &&
+                  visibleSelectableKeys.every((k) => selectedStorageIds.has(k));
+
+                return (
+                  <div className="py-3.5 relative min-h-[380px] flex flex-col">
+                    {/* Hidden Inputs for + Upload / Import */}
+                    <input
+                      ref={memoryFileInputRef}
+                      type="file"
+                      accept=".json,.txt,application/json,text/plain"
+                      onChange={handleImportMemoryFile}
+                      className="hidden"
+                    />
+                    <input
+                      ref={documentUploadInputRef}
+                      type="file"
+                      accept=".pdf,.doc,.docx,.txt,.md,.markdown,.csv,.json,.xls,.xlsx,.ppt,.pptx,.rtf,.odt,.ods,.odp,.zip,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/*"
+                      multiple
+                      onChange={handleUploadDocumentsToStorage}
+                      className="hidden"
+                    />
+                    <input
+                      ref={mediaUploadInputRef}
+                      type="file"
+                      accept="image/*,video/*"
+                      multiple
+                      onChange={handleUploadMediaToStorage}
+                      className="hidden"
+                    />
+
+                    {storageNotice && (
+                      <div
+                        className={`mb-3 px-3 py-2 rounded-xl text-xs font-medium border ${
+                          isDark
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        }`}
+                      >
+                        {storageNotice}
+                      </div>
+                    )}
+
+                    {/* LEVEL 1: PENYIMPANAN OVERVIEW */}
+                    {storageViewMode === 'overview' && (
+                      <div className="space-y-4">
+                        {/* Usage Progress Bar */}
+                        <div className="space-y-2.5 px-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-xs font-medium tabular-nums ${
+                                isDark ? 'text-neutral-200' : 'text-slate-700'
+                              }`}
+                            >
+                              {isEn
+                                ? `${formatBytes(totalUsedBytes)} of 512 MB used`
+                                : `${formatBytes(totalUsedBytes)} dari 512 MB telah digunakan`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setStorageRefreshTick((t) => t + 1)}
+                              className={`p-1.5 rounded-lg cursor-pointer ${
+                                isDark
+                                  ? 'text-neutral-400 hover:text-white hover:bg-[#1f2233]'
+                                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                              }`}
+                              title={isEn ? 'Refresh' : 'Segarkan'}
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${isLoadingLocalMedia ? 'animate-spin' : ''}`}
+                              />
+                            </button>
+                          </div>
+
+                          <div
+                            className={`h-2 w-full rounded-full overflow-hidden ${
+                              isDark ? 'bg-white/12' : 'bg-slate-200'
+                            }`}
+                          >
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                isDark ? 'bg-white' : ''
+                              }`}
+                              style={{
+                                width: `${usedPct}%`,
+                                ...(!isDark ? { backgroundColor: activeAccentHex } : {}),
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Category Breakdown Card (File Memory, Dokumen, Gambar, Video) */}
+                        <div
+                          className={`rounded-2xl border divide-y overflow-hidden ${
+                            isDark
+                              ? 'bg-[#1a1c25] border-[#292c3c] divide-[#252837]'
+                              : 'bg-slate-50/90 border-slate-200 divide-slate-200/80'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStorageBrowserTab('document');
+                              setStorageViewMode('browser');
+                            }}
+                            className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
+                              isDark ? 'hover:bg-[#212432]' : 'hover:bg-slate-100/80'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className={`text-[13px] font-medium ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                {isEn ? 'Documents (PDF, DOC, etc.)' : 'File Dokumen (PDF, DOC, dll)'}
+                              </div>
+                              <div className={`text-[11px] mt-0.5 tabular-nums ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                                {isEn
+                                  ? `${storageMediaTotals.documentCount} saved document files`
+                                  : `${storageMediaTotals.documentCount} file dokumen tersimpan`}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className={`text-xs font-mono tabular-nums ${isDark ? 'text-neutral-300' : 'text-slate-600'}`}>
+                                {formatBytes(storageMediaTotals.documentBytes)}
+                              </span>
+                              <ChevronRight className={`w-4 h-4 ${isDark ? 'text-neutral-500' : 'text-slate-400'}`} />
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStorageBrowserTab('memory');
+                              setStorageViewMode('browser');
+                            }}
+                            className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
+                              isDark ? 'hover:bg-[#212432]' : 'hover:bg-slate-100/80'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className={`text-[13px] font-medium ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                {isEn ? 'Memory Files' : 'File Memory'}
+                              </div>
+                              <div className={`text-[11px] mt-0.5 tabular-nums ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                                {isEn
+                                  ? `${memories.length} memory notes & summary`
+                                  : `${memories.length} file catatan memori & ringkasan`}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className={`text-xs font-mono tabular-nums ${isDark ? 'text-neutral-300' : 'text-slate-600'}`}>
+                                {formatBytes(storageStats.memoryBytes)}
+                              </span>
+                              <ChevronRight className={`w-4 h-4 ${isDark ? 'text-neutral-500' : 'text-slate-400'}`} />
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStorageBrowserTab('image');
+                              setStorageViewMode('browser');
+                            }}
+                            className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
+                              isDark ? 'hover:bg-[#212432]' : 'hover:bg-slate-100/80'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className={`text-[13px] font-medium ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                {isEn ? 'Images' : 'Gambar'}
+                              </div>
+                              <div className={`text-[11px] mt-0.5 tabular-nums ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                                {isEn
+                                  ? `${storageMediaTotals.imageCount} uploaded & saved images`
+                                  : `${storageMediaTotals.imageCount} data upload & pustaka gambar`}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className={`text-xs font-mono tabular-nums ${isDark ? 'text-neutral-300' : 'text-slate-600'}`}>
+                                {formatBytes(storageMediaTotals.imageBytes)}
+                              </span>
+                              <ChevronRight className={`w-4 h-4 ${isDark ? 'text-neutral-500' : 'text-slate-400'}`} />
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStorageBrowserTab('video');
+                              setStorageViewMode('browser');
+                            }}
+                            className={`w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors ${
+                              isDark ? 'hover:bg-[#212432]' : 'hover:bg-slate-100/80'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className={`text-[13px] font-medium ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                {isEn ? 'Videos' : 'Video'}
+                              </div>
+                              <div className={`text-[11px] mt-0.5 tabular-nums ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                                {isEn
+                                  ? `${storageMediaTotals.videoCount} uploaded video clips`
+                                  : `${storageMediaTotals.videoCount} data upload video`}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className={`text-xs font-mono tabular-nums ${isDark ? 'text-neutral-300' : 'text-slate-600'}`}>
+                                {formatBytes(storageMediaTotals.videoBytes)}
+                              </span>
+                              <ChevronRight className={`w-4 h-4 ${isDark ? 'text-neutral-500' : 'text-slate-400'}`} />
+                            </div>
+                          </button>
+                        </div>
+
+                        {/* Quick Browse All & Cloud Scan Bar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStorageBrowserTab('all');
+                              setStorageViewMode('browser');
+                            }}
+                            style={{ backgroundColor: activeAccentHex }}
+                            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                          >
+                            {isEn
+                              ? `Browse All (${memories.length + unifiedMediaItems.length})`
+                              : `Lihat Semua Item (${memories.length + unifiedMediaItems.length})`}
+                          </button>
+
+                          {user?.uid && conversations.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleScanCloudMedia}
+                              disabled={isScanningCloudMedia}
+                              className={`${actionBtnCls} inline-flex items-center gap-1.5 whitespace-nowrap`}
+                            >
+                              {isScanningCloudMedia ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Cloud className="w-3.5 h-3.5" />
+                              )}
+                              <span>
+                                {isScanningCloudMedia
+                                  ? isEn
+                                    ? 'Scanning...'
+                                    : 'Memindai...'
+                                  : hasScannedCloudMedia
+                                  ? isEn
+                                    ? 'Rescan Cloud'
+                                    : 'Pindai Ulang Cloud'
+                                  : isEn
+                                  ? 'Scan Cloud Chats'
+                                  : 'Pindai Cloud Chat'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* LEVEL 2: GRID BROWSER (SEMUA / DOKUMEN / GAMBAR / VIDEO / MEMORY) */}
+                    {storageViewMode === 'browser' && (
+                      <div className="flex-1 flex flex-col gap-3">
+                        {/* Browser Top Header */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isStorageSelectMode) {
+                                  exitStorageSelectMode();
+                                } else {
+                                  setStorageViewMode('overview');
+                                  setStorageBrowserSearch('');
+                                  setShowStoragePlusMenu(false);
+                                  setInspectedDocument(null);
+                                  setInspectedMemory(null);
+                                }
+                              }}
+                              className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer shrink-0 ${
+                                isDark
+                                  ? 'bg-[#1d202d] text-neutral-200 hover:bg-[#272b3c]'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                              title={isEn ? 'Back' : 'Kembali'}
+                            >
+                              <ArrowLeft className="w-4 h-4" />
+                            </button>
+                            <span
+                              className={`text-sm font-bold truncate ${
+                                isDark ? 'text-white' : 'text-slate-900'
+                              }`}
+                            >
+                              {isStorageSelectMode
+                                ? selectedStorageIds.size > 0
+                                  ? isEn
+                                    ? `${selectedStorageIds.size} selected`
+                                    : `Pilih item (${selectedStorageIds.size})`
+                                  : isEn
+                                  ? 'Select items'
+                                  : 'Pilih item'
+                                : isEn
+                                ? 'Storage Browser'
+                                : 'Penyimpanan'}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isStorageSelectMode ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (allVisibleSelected) {
+                                      setSelectedStorageIds(new Set());
+                                    } else {
+                                      setSelectedStorageIds(new Set(visibleSelectableKeys));
+                                    }
+                                  }}
+                                  className={actionBtnCls}
+                                >
+                                  {allVisibleSelected
+                                    ? isEn
+                                      ? 'Unselect'
+                                      : 'Batal Semua'
+                                    : isEn
+                                    ? 'Select All'
+                                    : 'Pilih Semua'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={exitStorageSelectMode}
+                                  className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
+                                    isDark
+                                      ? 'bg-[#1d202d] text-neutral-200 hover:bg-[#272b3c]'
+                                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                  }`}
+                                  title={isEn ? 'Cancel' : 'Tutup'}
+                                >
+                                  <X className="w-4 h-4" />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {user?.uid && conversations.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={handleScanCloudMedia}
+                                    disabled={isScanningCloudMedia}
+                                    className={`${actionBtnCls} inline-flex items-center gap-1 whitespace-nowrap`}
+                                    title={isEn ? 'Scan Cloud Chats' : 'Pindai Cloud Chat'}
+                                  >
+                                    {isScanningCloudMedia ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <Cloud className="w-3.5 h-3.5" />
+                                    )}
+                                    <span className="hidden sm:inline">
+                                      {isEn ? 'Cloud' : 'Cloud'}
+                                    </span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsStorageSelectMode(true);
+                                    setShowStoragePlusMenu(false);
+                                  }}
+                                  className={`${actionBtnCls} inline-flex items-center gap-1 whitespace-nowrap`}
+                                >
+                                  <CheckSquare className="w-3.5 h-3.5" />
+                                  <span>{isEn ? 'Select' : 'Pilih'}</span>
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Filter Pills: Semua | Dokumen | Gambar | Video | Memory */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+                          {(
+                            [
+                              { id: 'all', label: isEn ? 'All' : 'Semua' },
+                              { id: 'document', label: isEn ? 'Docs' : 'Dokumen' },
+                              { id: 'image', label: isEn ? 'Images' : 'Gambar' },
+                              { id: 'video', label: isEn ? 'Videos' : 'Video' },
+                              { id: 'memory', label: 'Memory' },
+                            ] as const
+                          ).map((tOpt) => {
+                            const active = storageBrowserTab === tOpt.id;
+                            return (
+                              <button
+                                key={tOpt.id}
+                                type="button"
+                                onClick={() => setStorageBrowserTab(tOpt.id)}
+                                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                                  active
+                                    ? isDark
+                                      ? 'bg-white/15 text-white'
+                                      : 'bg-slate-900 text-white'
+                                    : isDark
+                                    ? 'text-neutral-400 hover:text-white hover:bg-white/5'
+                                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                                }`}
+                              >
+                                {tOpt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* 3-Column Visual, Document & Memory Grid */}
+                        <div className="flex-1 min-h-[210px] max-h-[340px] overflow-y-auto pr-0.5">
+                          {isLoadingLocalMedia ? (
+                            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                              {[0, 1, 2, 3, 4, 5].map((i) => (
+                                <div
+                                  key={i}
+                                  className={`aspect-square rounded-2xl animate-pulse ${
+                                    isDark ? 'bg-[#1c1e2a]' : 'bg-slate-100'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                          ) : filteredMedia.length === 0 && filteredMemories.length === 0 ? (
+                            <div
+                              className={`py-10 px-4 rounded-2xl border text-center space-y-2 ${
+                                isDark
+                                  ? 'border-[#252738] bg-[#141620]'
+                                  : 'border-slate-200 bg-slate-50/70'
+                              }`}
+                            >
+                              <p
+                                className={`text-xs ${
+                                  isDark ? 'text-neutral-400' : 'text-slate-500'
+                                }`}
+                              >
+                                {isEn
+                                  ? 'No items found in this category.'
+                                  : 'Belum ada item pada kategori ini.'}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  storageBrowserTab === 'memory'
+                                    ? memoryFileInputRef.current?.click()
+                                    : storageBrowserTab === 'document'
+                                    ? documentUploadInputRef.current?.click()
+                                    : mediaUploadInputRef.current?.click()
+                                }
+                                className={actionBtnCls}
+                              >
+                                {storageBrowserTab === 'memory'
+                                  ? isEn
+                                    ? 'Import Memory File'
+                                    : 'Impor File Memory'
+                                  : storageBrowserTab === 'document'
+                                  ? isEn
+                                    ? 'Upload Document (PDF, DOC, etc.)'
+                                    : 'Upload Dokumen (PDF, DOC, dll)'
+                                  : isEn
+                                  ? 'Upload Image / Video'
+                                  : 'Upload Gambar / Video'}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                              {/* Media & Document Items */}
+                              {filteredMedia.map((item) => {
+                                const isSelected = selectedStorageIds.has(item.id);
+                                const docMeta =
+                                  item.mediaType === 'document'
+                                    ? getDocumentBadgeMeta(item.name, item.mimeType)
+                                    : null;
+
+                                return (
+                                  <div
+                                    key={item.id}
+                                    role="button"
+                                    tabIndex={0}
+                                    onPointerDown={() => {
+                                      if (longPressTimerRef.current) {
+                                        window.clearTimeout(longPressTimerRef.current);
+                                      }
+                                      longPressTimerRef.current = window.setTimeout(() => {
+                                        setIsStorageSelectMode(true);
+                                        setSelectedStorageIds((prev) => {
+                                          const next = new Set(prev);
+                                          next.add(item.id);
+                                          return next;
+                                        });
+                                      }, 450);
+                                    }}
+                                    onPointerUp={() => {
+                                      if (longPressTimerRef.current) {
+                                        window.clearTimeout(longPressTimerRef.current);
+                                        longPressTimerRef.current = null;
+                                      }
+                                    }}
+                                    onPointerCancel={() => {
+                                      if (longPressTimerRef.current) {
+                                        window.clearTimeout(longPressTimerRef.current);
+                                        longPressTimerRef.current = null;
+                                      }
+                                    }}
+                                    onClick={() => {
+                                      if (isStorageSelectMode) {
+                                        toggleStorageSelection(item.id);
+                                      } else if (item.mediaType === 'document') {
+                                        openDocumentInspector(item);
+                                      } else if (item.previewUrl) {
+                                        setLightboxMedia({
+                                          url: item.previewUrl,
+                                          type: item.mediaType,
+                                          name: item.name,
+                                          size: item.sizeBytes || undefined,
+                                        });
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        if (isStorageSelectMode) {
+                                          toggleStorageSelection(item.id);
+                                        } else if (item.mediaType === 'document') {
+                                          openDocumentInspector(item);
+                                        } else if (item.previewUrl) {
+                                          setLightboxMedia({
+                                            url: item.previewUrl,
+                                            type: item.mediaType,
+                                            name: item.name,
+                                            size: item.sizeBytes || undefined,
+                                          });
+                                        }
+                                      }
+                                    }}
+                                    style={
+                                      isSelected
+                                        ? { boxShadow: `0 0 0 2px ${activeAccentHex}` }
+                                        : undefined
+                                    }
+                                    className={`relative aspect-square rounded-2xl overflow-hidden cursor-pointer select-none group border ${
+                                      item.mediaType === 'document'
+                                        ? isDark
+                                          ? 'bg-[#1a1c25] border-[#272a3a] hover:bg-[#202330] p-2.5 flex flex-col justify-between text-left'
+                                          : 'bg-slate-50 border-slate-200 hover:bg-slate-100 p-2.5 flex flex-col justify-between text-left'
+                                        : isDark
+                                        ? 'bg-[#191b25] border-[#26293a]'
+                                        : 'bg-slate-100 border-slate-200'
+                                    }`}
+                                  >
+                                    {item.mediaType === 'document' && docMeta ? (
+                                      <>
+                                        <div className="space-y-1.5 pr-5 min-w-0">
+                                          <span
+                                            className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[9px] font-bold tracking-wide ${docMeta.badgeCls}`}
+                                          >
+                                            {docMeta.extLabel}
+                                          </span>
+                                          <div
+                                            className={`text-[11px] font-medium leading-snug line-clamp-2 break-words ${
+                                              isDark ? 'text-neutral-100' : 'text-slate-800'
+                                            }`}
+                                          >
+                                            {item.name}
+                                          </div>
+                                        </div>
+
+                                        <div className="flex items-center justify-between gap-1 pt-1">
+                                          <span
+                                            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                                              isDark
+                                                ? 'bg-white/10 text-neutral-200'
+                                                : 'bg-slate-200/80 text-slate-700'
+                                            }`}
+                                          >
+                                            <FileText className="w-3.5 h-3.5" />
+                                          </span>
+                                          <span
+                                            className={`text-[9.5px] font-mono tabular-nums truncate ${
+                                              isDark ? 'text-neutral-400' : 'text-slate-500'
+                                            }`}
+                                          >
+                                            {item.sizeLabel}
+                                          </span>
+                                        </div>
+                                      </>
+                                    ) : item.previewUrl ? (
+                                      item.mediaType === 'video' ? (
+                                        <>
+                                          <video
+                                            src={item.previewUrl}
+                                            muted
+                                            playsInline
+                                            preload="metadata"
+                                            className="w-full h-full object-cover"
+                                          />
+                                          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white text-[9.5px] font-semibold inline-flex items-center gap-1">
+                                            <Video className="w-2.5 h-2.5" />
+                                            <span>{item.sizeLabel}</span>
+                                          </span>
+                                        </>
+                                      ) : (
+                                        <img
+                                          src={item.previewUrl}
+                                          alt={item.name}
+                                          referrerPolicy="no-referrer"
+                                          className="w-full h-full object-cover"
+                                        />
+                                      )
+                                    ) : (
+                                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center gap-1">
+                                        {item.mediaType === 'video' ? (
+                                          <Video className="w-5 h-5 opacity-60" />
+                                        ) : (
+                                          <ImageIcon className="w-5 h-5 opacity-60" />
+                                        )}
+                                        <span className="text-[10px] truncate w-full opacity-70">
+                                          {item.name}
+                                        </span>
+                                      </div>
+                                    )}
+
+                                    {/* Selection Checkbox Circle (Top Right) */}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (!isStorageSelectMode) setIsStorageSelectMode(true);
+                                        toggleStorageSelection(item.id);
+                                      }}
+                                      aria-label={isEn ? 'Select item' : 'Pilih item'}
+                                      style={
+                                        isSelected
+                                          ? { backgroundColor: activeAccentHex, borderColor: activeAccentHex }
+                                          : undefined
+                                      }
+                                      className={`absolute top-2 right-2 w-5 h-5 rounded-full border flex items-center justify-center transition-opacity cursor-pointer ${
+                                        isSelected
+                                          ? 'text-white opacity-100 shadow-xs'
+                                          : isStorageSelectMode
+                                          ? item.mediaType === 'document'
+                                            ? isDark
+                                              ? 'border-white/50 bg-black/30 opacity-100'
+                                              : 'border-slate-400 bg-white opacity-100'
+                                            : 'border-white/80 bg-black/35 opacity-100'
+                                          : item.mediaType === 'document'
+                                          ? isDark
+                                            ? 'border-white/40 bg-black/25 opacity-0 group-hover:opacity-100'
+                                            : 'border-slate-400 bg-white opacity-0 group-hover:opacity-100'
+                                          : 'border-white/75 bg-black/30 opacity-0 group-hover:opacity-100'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                                    </button>
+                                  </div>
+                                );
+                              })}
+
+                              {/* File Memory Cards */}
+                              {filteredMemories.map((mem) => {
+                                const keyId = `mem:${mem.id}`;
+                                const isSelected = selectedStorageIds.has(keyId);
+                                const memSize = new Blob([JSON.stringify(mem)]).size;
+                                return (
+                                  <div
+                                    key={keyId}
+                                    role="button"
+                                    tabIndex={0}
+                                    onPointerDown={() => {
+                                      if (longPressTimerRef.current) {
+                                        window.clearTimeout(longPressTimerRef.current);
+                                      }
+                                      longPressTimerRef.current = window.setTimeout(() => {
+                                        setIsStorageSelectMode(true);
+                                        setSelectedStorageIds((prev) => {
+                                          const next = new Set(prev);
+                                          next.add(keyId);
+                                          return next;
+                                        });
+                                      }, 450);
+                                    }}
+                                    onPointerUp={() => {
+                                      if (longPressTimerRef.current) {
+                                        window.clearTimeout(longPressTimerRef.current);
+                                        longPressTimerRef.current = null;
+                                      }
+                                    }}
+                                    onPointerCancel={() => {
+                                      if (longPressTimerRef.current) {
+                                        window.clearTimeout(longPressTimerRef.current);
+                                        longPressTimerRef.current = null;
+                                      }
+                                    }}
+                                    onClick={() => {
+                                      if (isStorageSelectMode) {
+                                        toggleStorageSelection(keyId);
+                                      } else {
+                                        setInspectedDocument(null);
+                                        setInspectedMemory(mem);
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        if (isStorageSelectMode) {
+                                          toggleStorageSelection(keyId);
+                                        } else {
+                                          setInspectedDocument(null);
+                                          setInspectedMemory(mem);
+                                        }
+                                      }
+                                    }}
+                                    style={
+                                      isSelected
+                                        ? { boxShadow: `0 0 0 2px ${activeAccentHex}` }
+                                        : undefined
+                                    }
+                                    className={`relative aspect-square rounded-2xl p-2.5 flex flex-col justify-between text-left cursor-pointer select-none group border ${
+                                      isDark
+                                        ? 'bg-[#1a1c25] border-[#272a3a] hover:bg-[#202330]'
+                                        : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    <div className="pr-5 min-w-0 space-y-1">
+                                      <span
+                                        className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[9px] font-bold uppercase tracking-wide ${
+                                          isDark
+                                            ? 'bg-white/10 text-neutral-300 border-white/15'
+                                            : 'bg-slate-200/80 text-slate-600 border-slate-300/70'
+                                        }`}
+                                      >
+                                        MEM
+                                      </span>
+                                      <div
+                                        className={`text-[11px] font-medium leading-snug line-clamp-2 break-words ${
+                                          isDark ? 'text-neutral-100' : 'text-slate-800'
+                                        }`}
+                                      >
+                                        {mem.text}
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center justify-between gap-1 pt-1">
+                                      <span
+                                        className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                                          isDark
+                                            ? 'bg-white/10 text-neutral-200'
+                                            : 'bg-slate-200/80 text-slate-700'
+                                        }`}
+                                      >
+                                        <Brain className="w-3.5 h-3.5" />
+                                      </span>
+                                      <span
+                                        className={`text-[9.5px] font-mono tabular-nums truncate ${
+                                          isDark ? 'text-neutral-400' : 'text-slate-500'
+                                        }`}
+                                      >
+                                        {formatBytes(memSize)}
+                                      </span>
+                                    </div>
+
+                                    {/* Selection Checkbox Circle */}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (!isStorageSelectMode) setIsStorageSelectMode(true);
+                                        toggleStorageSelection(keyId);
+                                      }}
+                                      aria-label={isEn ? 'Select file' : 'Pilih file'}
+                                      style={
+                                        isSelected
+                                          ? { backgroundColor: activeAccentHex, borderColor: activeAccentHex }
+                                          : undefined
+                                      }
+                                      className={`absolute top-2 right-2 w-5 h-5 rounded-full border flex items-center justify-center transition-opacity cursor-pointer ${
+                                        isSelected
+                                          ? 'text-white opacity-100 shadow-xs'
+                                          : isStorageSelectMode
+                                          ? isDark
+                                            ? 'border-white/50 bg-black/30 opacity-100'
+                                            : 'border-slate-400 bg-white opacity-100'
+                                          : isDark
+                                          ? 'border-white/40 bg-black/25 opacity-0 group-hover:opacity-100'
+                                          : 'border-slate-400 bg-white opacity-0 group-hover:opacity-100'
+                                      }`}
+                                    >
+                                      {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Inspected Document (PDF, DOC, TXT, etc.) Inline Detail Drawer */}
+                        {inspectedDocument && (
+                          <div
+                            className={`p-3 rounded-2xl border space-y-2.5 ${
+                              isDark
+                                ? 'bg-[#171924] border-[#2b2e40]'
+                                : 'bg-slate-50 border-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className={`text-xs font-semibold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                  {inspectedDocument.name}
+                                </div>
+                                <div className={`text-[10.5px] tabular-nums mt-0.5 ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                                  {inspectedDocument.sourceLabel} · {inspectedDocument.sizeLabel} · {inspectedDocument.dateLabel}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setInspectedDocument(null);
+                                  setShowDocInlinePreview(false);
+                                  setDocInlineText(null);
+                                }}
+                                className={`p-1 rounded-lg cursor-pointer shrink-0 ${
+                                  isDark ? 'text-neutral-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                                }`}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            {showDocInlinePreview && (
+                              <div
+                                className={`rounded-xl border overflow-hidden ${
+                                  isDark ? 'border-[#2b2e40] bg-[#10121a]' : 'border-slate-200 bg-white'
+                                }`}
+                              >
+                                {docInlineText ? (
+                                  <pre className={`p-2.5 text-[11px] font-mono whitespace-pre-wrap break-words max-h-40 overflow-y-auto ${isDark ? 'text-neutral-200' : 'text-slate-800'}`}>
+                                    {docInlineText}
+                                  </pre>
+                                ) : inspectedDocument.previewUrl &&
+                                  (inspectedDocument.mimeType === 'application/pdf' ||
+                                    inspectedDocument.name.toLowerCase().endsWith('.pdf')) ? (
+                                  <iframe
+                                    src={inspectedDocument.previewUrl}
+                                    title={inspectedDocument.name}
+                                    className="w-full h-48 border-0"
+                                  />
+                                ) : (
+                                  <div className={`p-3 text-[11px] text-center ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                                    {isEn
+                                      ? 'Inline browser preview is unavailable for this format. Use Download or Chat with Maria to read it.'
+                                      : 'Pratinjau langsung browser tidak tersedia untuk format ini. Gunakan Unduh atau kirim ke Chat agar dibaca Maria.'}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {(inspectedDocument.previewUrl || docInlineText) && (
+                                <button
+                                  type="button"
+                                  onClick={() => setShowDocInlinePreview((v) => !v)}
+                                  className={`${actionBtnCls} inline-flex items-center gap-1`}
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>
+                                    {showDocInlinePreview
+                                      ? isEn
+                                        ? 'Hide Preview'
+                                        : 'Tutup Pratinjau'
+                                      : isEn
+                                      ? 'Preview'
+                                      : 'Pratinjau'}
+                                  </span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (triggerDownloadSingleItem(inspectedDocument)) {
+                                    showStorageToast(
+                                      isEn ? 'Downloading document...' : 'Mengunduh dokumen...'
+                                    );
+                                  }
+                                }}
+                                className={`${actionBtnCls} inline-flex items-center gap-1`}
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>{isEn ? 'Download' : 'Unduh'}</span>
+                              </button>
+                              {onSendStorageItemsToChat && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const targetDoc = inspectedDocument;
+                                    setInspectedDocument(null);
+                                    onSendStorageItemsToChat({
+                                      mediaItems: [
+                                        {
+                                          name: targetDoc.name,
+                                          mediaType: 'document',
+                                          mimeType: targetDoc.mimeType,
+                                          sizeBytes: targetDoc.sizeBytes,
+                                          previewUrl: targetDoc.previewUrl,
+                                          localKeys: targetDoc.localKeys,
+                                          noteText: targetDoc.noteText,
+                                        },
+                                      ],
+                                      memoryTexts: [],
+                                    });
+                                  }}
+                                  style={{ backgroundColor: activeAccentHex }}
+                                  className="px-3 py-1.5 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>Chat</span>
+                                </button>
+                              )}
+                              {(inspectedDocument.canDeleteLocal ||
+                                inspectedDocument.canDeleteLibrary ||
+                                inspectedDocument.canDeleteCloudMsg) && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const docToDel = inspectedDocument;
+                                    if (docToDel.localKeys.length > 0) {
+                                      await deleteStoredMediaKeys(docToDel.localKeys);
+                                    }
+                                    if (docToDel.canDeleteLibrary && docToDel.libraryItemId && onDeleteLibraryItem) {
+                                      await onDeleteLibraryItem(docToDel.libraryItemId);
+                                    } else if (
+                                      !docToDel.canDeleteLocal &&
+                                      !docToDel.canDeleteLibrary &&
+                                      docToDel.canDeleteCloudMsg &&
+                                      docToDel.cloudConvId &&
+                                      docToDel.cloudMessageId
+                                    ) {
+                                      await deleteMessage(docToDel.cloudConvId, docToDel.cloudMessageId);
+                                      setCloudScannedMedia((prev) =>
+                                        prev.filter((cm) => cm.messageId !== docToDel.cloudMessageId)
+                                      );
+                                    }
+                                    setInspectedDocument(null);
+                                    setStorageRefreshTick((t) => t + 1);
+                                    showStorageToast(isEn ? 'Document deleted.' : 'Dokumen dihapus.');
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 inline-flex items-center gap-1 cursor-pointer ml-auto"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>{isEn ? 'Delete' : 'Hapus'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Inspected File Memory Inline Detail Drawer */}
+                        {inspectedMemory && (
+                          <div
+                            className={`p-3 rounded-2xl border space-y-2.5 ${
+                              isDark
+                                ? 'bg-[#171924] border-[#2b2e40]'
+                                : 'bg-slate-50 border-slate-200'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className={`text-xs font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                  {isEn ? 'Memory File Detail' : 'Detail File Memory'}
+                                </div>
+                                <div className={`text-[10.5px] tabular-nums ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                                  {inspectedMemory.category} · {inspectedMemory.source === 'auto' ? 'Auto' : 'Manual'} · {formatBytes(new Blob([JSON.stringify(inspectedMemory)]).size)}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setInspectedMemory(null)}
+                                className={`p-1 rounded-lg cursor-pointer ${
+                                  isDark ? 'text-neutral-400 hover:text-white' : 'text-slate-500 hover:text-slate-900'
+                                }`}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <p className={`text-xs leading-relaxed ${isDark ? 'text-neutral-200' : 'text-slate-700'}`}>
+                              {inspectedMemory.text}
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(inspectedMemory.text).catch(() => {});
+                                  showStorageToast(isEn ? 'Copied to clipboard.' : 'Teks memori disalin.');
+                                }}
+                                className={`${actionBtnCls} inline-flex items-center gap-1`}
+                              >
+                                <Copy className="w-3 h-3" />
+                                <span>{isEn ? 'Copy' : 'Salin'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleExportMemoryFile}
+                                className={`${actionBtnCls} inline-flex items-center gap-1`}
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>{isEn ? 'Export JSON' : 'Ekspor JSON'}</span>
+                              </button>
+                              {onSendStorageItemsToChat && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const txt = `[${inspectedMemory.category}] ${inspectedMemory.text}`;
+                                    setInspectedMemory(null);
+                                    onSendStorageItemsToChat({ mediaItems: [], memoryTexts: [txt] });
+                                  }}
+                                  style={{ backgroundColor: activeAccentHex }}
+                                  className="px-3 py-1.5 rounded-xl text-xs font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>Chat</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  userMemoryService.removeMemory(inspectedMemory.id);
+                                  setInspectedMemory(null);
+                                  setStorageRefreshTick((t) => t + 1);
+                                  showStorageToast(isEn ? 'Memory entry deleted.' : 'Catatan memori dihapus.');
+                                }}
+                                className="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 inline-flex items-center gap-1 cursor-pointer ml-auto"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>{isEn ? 'Delete' : 'Hapus'}</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* BOTTOM BAR: SELECTION MODE vs BROWSE MODE */}
+                        <div className="pt-1 relative">
+                          {isStorageSelectMode ? (
+                            <div className="flex items-center justify-between gap-2">
+                              {/* Left Capsule: Delete + Download */}
+                              <div
+                                className={`inline-flex items-center gap-1 p-1 rounded-full border ${
+                                  isDark
+                                    ? 'bg-[#1c1e28] border-[#2d3042]'
+                                    : 'bg-slate-100 border-slate-200'
+                                }`}
+                              >
+                                {confirmBatchDelete ? (
+                                  <div className="flex items-center gap-1 px-1">
+                                    <button
+                                      type="button"
+                                      onClick={handleBatchDeleteSelected}
+                                      className="px-2.5 py-1 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                    >
+                                      {isEn
+                                        ? `Delete (${selectedStorageIds.size})`
+                                        : `Hapus (${selectedStorageIds.size})`}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmBatchDelete(false)}
+                                      className={`px-2 py-1 rounded-full text-[11px] font-medium cursor-pointer ${
+                                        isDark ? 'text-neutral-300' : 'text-slate-600'
+                                      }`}
+                                    >
+                                      {isEn ? 'Cancel' : 'Batal'}
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={selectedStorageIds.size === 0}
+                                      onClick={() => setConfirmBatchDelete(true)}
+                                      title={isEn ? 'Delete selected' : 'Hapus item dipilih'}
+                                      className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-40 ${
+                                        isDark
+                                          ? 'text-neutral-200 hover:bg-rose-500/20 hover:text-rose-400'
+                                          : 'text-slate-700 hover:bg-rose-100 hover:text-rose-600'
+                                      }`}
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={selectedStorageIds.size === 0}
+                                      onClick={handleBatchDownloadSelected}
+                                      title={isEn ? 'Download selected' : 'Unduh item dipilih'}
+                                      className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-40 ${
+                                        isDark
+                                          ? 'text-neutral-200 hover:bg-white/10'
+                                          : 'text-slate-700 hover:bg-slate-200/80'
+                                      }`}
+                                    >
+                                      <Download className="w-4 h-4" />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+
+                              {/* Right Capsule: Chat */}
+                              <button
+                                type="button"
+                                disabled={
+                                  selectedStorageIds.size === 0 ||
+                                  isSendingToChat ||
+                                  !onSendStorageItemsToChat
+                                }
+                                onClick={handleSendSelectedToChat}
+                                className={`h-11 px-4 rounded-full border inline-flex items-center gap-2 text-xs font-semibold cursor-pointer disabled:opacity-40 transition-colors ${
+                                  isDark
+                                    ? 'bg-[#1c1e28] border-[#2d3042] text-white hover:bg-[#252836]'
+                                    : 'bg-slate-900 border-slate-900 text-white hover:bg-slate-800'
+                                }`}
+                              >
+                                {isSendingToChat ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <MessageSquare className="w-4 h-4" />
+                                )}
+                                <span>Chat</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              {/* Bottom Search Input */}
+                              <div className="relative flex-1">
+                                <Search
+                                  className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${
+                                    isDark ? 'text-neutral-400' : 'text-slate-400'
+                                  }`}
+                                />
+                                <input
+                                  type="text"
+                                  value={storageBrowserSearch}
+                                  onChange={(e) => setStorageBrowserSearch(e.target.value)}
+                                  placeholder={isEn ? 'Search files...' : 'Cari file...'}
+                                  className={`w-full h-10 pl-10 pr-8 rounded-full border text-xs focus:outline-none ${
+                                    isDark
+                                      ? 'bg-[#1b1d27] border-[#2c2f40] text-white placeholder-neutral-400'
+                                      : 'bg-slate-100 border-slate-200 text-slate-900 placeholder-slate-400'
+                                  }`}
+                                />
+                                {storageBrowserSearch && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setStorageBrowserSearch('')}
+                                    className={`absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer ${
+                                      isDark
+                                        ? 'text-neutral-400 hover:text-white'
+                                        : 'text-slate-400 hover:text-slate-700'
+                                    }`}
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+
+                              {/* Bottom + Add Button */}
+                              <div className="relative shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setShowStoragePlusMenu((v) => !v)}
+                                  title={isEn ? 'Add or import' : 'Tambah atau impor'}
+                                  className={`w-10 h-10 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                                    isDark
+                                      ? 'bg-[#1b1d27] border-[#2c2f40] text-white hover:bg-[#262938]'
+                                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                                  }`}
+                                >
+                                  <Plus className="w-4 h-4" />
+                                </button>
+
+                                {showStoragePlusMenu && (
+                                  <div
+                                    className={`absolute right-0 bottom-12 w-56 rounded-2xl border shadow-2xl p-1.5 z-30 ${
+                                      isDark
+                                        ? 'bg-[#1a1c26] border-[#2d3042]'
+                                        : 'bg-white border-slate-200'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowStoragePlusMenu(false);
+                                        documentUploadInputRef.current?.click();
+                                      }}
+                                      className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                                        isDark
+                                          ? 'text-neutral-100 hover:bg-[#242736]'
+                                          : 'text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                                      <span>
+                                        {isEn ? 'Upload Document (PDF, DOC)' : 'Upload Dokumen (PDF, DOC, dll)'}
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowStoragePlusMenu(false);
+                                        mediaUploadInputRef.current?.click();
+                                      }}
+                                      className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                                        isDark
+                                          ? 'text-neutral-100 hover:bg-[#242736]'
+                                          : 'text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                                      <span>
+                                        {isEn ? 'Upload Image / Video' : 'Upload Image / Video'}
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowStoragePlusMenu(false);
+                                        memoryFileInputRef.current?.click();
+                                      }}
+                                      className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                                        isDark
+                                          ? 'text-neutral-100 hover:bg-[#242736]'
+                                          : 'text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      <Upload className="w-3.5 h-3.5 shrink-0" />
+                                      <span>
+                                        {isEn ? 'Import File Memory' : 'Impor File Memory'}
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShowStoragePlusMenu(false);
+                                        handleExportMemoryFile();
+                                      }}
+                                      className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                                        isDark
+                                          ? 'text-neutral-100 hover:bg-[#242736]'
+                                          : 'text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      <Download className="w-3.5 h-3.5 shrink-0" />
+                                      <span>
+                                        {isEn ? 'Export Memory JSON' : 'Ekspor Memory JSON'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* TAB 9: ACCOUNT */}
               {activeTab === 'account' && (
@@ -2028,5 +4348,6 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
         </div>
       </div>
     </div>
+    </>
   );
 });

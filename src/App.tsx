@@ -34,6 +34,9 @@ import {
   getMediaFileUri,
   storeMediaFileUri,
   resolveOriginalBlob,
+  resolveMediaBase64,
+  readFileAsDataUrl,
+  extractBase64,
   uploadMediaToGemini,
 } from './lib/mediaUtils.ts';
 import {
@@ -2164,7 +2167,7 @@ function AppContent() {
         }}
       />
 
-      {/* 7-Tab Settings Dashboard */}
+      {/* Settings Dashboard */}
       <SettingsDashboard
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
@@ -2174,6 +2177,127 @@ function AppContent() {
         onOpenPlusModal={() => setIsPlusModalOpen(true)}
         onOpenPluginsDirectory={() => setActiveView('plugins')}
         conversations={conversations}
+        messages={messages}
+        libraryItems={libraryItems}
+        onDeleteLibraryItem={handleDeleteLibraryItem}
+        onSendStorageItemsToChat={async (payload) => {
+          setIsSettingsOpen(false);
+          setActiveView('chat');
+          const builtAttachments: MediaAttachment[] = [];
+
+          for (const media of payload.mediaItems) {
+            const keyCandidate = media.localKeys[0] || media.name;
+            let fileUri = getMediaFileUri(keyCandidate) || getMediaFileUri(media.name);
+            let base64Data = '';
+
+            if (media.mediaType === 'video') {
+              if (!fileUri) {
+                const blob =
+                  (await resolveOriginalBlob(keyCandidate)) ||
+                  (await resolveOriginalBlob(media.name));
+                if (blob) {
+                  try {
+                    const up = await uploadMediaToGemini(blob, media.name, media.mimeType);
+                    fileUri = up.fileUri;
+                    storeMediaFileUri(keyCandidate, fileUri);
+                  } catch {
+                    if (blob.size <= 10 * 1024 * 1024) {
+                      const dataUrl = await readFileAsDataUrl(blob as File);
+                      base64Data = extractBase64(dataUrl);
+                    }
+                  }
+                }
+              }
+            } else if (media.mediaType === 'document') {
+              const blob =
+                (await resolveOriginalBlob(keyCandidate)) ||
+                (await resolveOriginalBlob(media.name));
+              if (blob && blob.size > 6 * 1024 * 1024) {
+                if (!fileUri) {
+                  try {
+                    const up = await uploadMediaToGemini(blob, media.name, media.mimeType);
+                    fileUri = up.fileUri;
+                    storeMediaFileUri(keyCandidate, fileUri);
+                  } catch {
+                    if (blob.size <= 10 * 1024 * 1024) {
+                      const dataUrl = await readFileAsDataUrl(blob as File);
+                      base64Data = extractBase64(dataUrl);
+                    }
+                  }
+                }
+              } else {
+                base64Data =
+                  (await resolveMediaBase64(keyCandidate)) ||
+                  (await resolveMediaBase64(media.name)) ||
+                  '';
+                if (!base64Data && blob) {
+                  const dataUrl = await readFileAsDataUrl(blob as File);
+                  base64Data = extractBase64(dataUrl);
+                }
+                if (!base64Data && media.previewUrl?.startsWith('data:')) {
+                  base64Data = extractBase64(media.previewUrl);
+                }
+                if (!base64Data && media.noteText) {
+                  try {
+                    const utf8Bytes = new TextEncoder().encode(media.noteText);
+                    let bin = '';
+                    utf8Bytes.forEach((b) => {
+                      bin += String.fromCharCode(b);
+                    });
+                    base64Data = btoa(bin);
+                  } catch {}
+                }
+              }
+            } else {
+              base64Data =
+                (await resolveMediaBase64(keyCandidate)) ||
+                (await resolveMediaBase64(media.name)) ||
+                '';
+              if (!base64Data && media.previewUrl?.startsWith('data:')) {
+                base64Data = extractBase64(media.previewUrl);
+              }
+            }
+
+            builtAttachments.push({
+              id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              name: media.name,
+              size: media.sizeBytes,
+              mimeType: media.mimeType,
+              type: media.mediaType === 'document' ? 'file' : media.mediaType,
+              previewUrl: media.previewUrl,
+              originalUrl: media.previewUrl,
+              base64Data,
+              fileUri,
+            });
+          }
+
+          const promptParts: string[] = [];
+          if (payload.memoryTexts.length > 0) {
+            promptParts.push(
+              settings.language === 'English'
+                ? `Please review and use these memory notes:\n${payload.memoryTexts.map((t) => `- ${t}`).join('\n')}`
+                : `Tolong bahas dan gunakan catatan file memory berikut:\n${payload.memoryTexts.map((t) => `- ${t}`).join('\n')}`
+            );
+          }
+          if (builtAttachments.length > 0 && promptParts.length === 0) {
+            const hasDoc = builtAttachments.some((a) => a.type === 'file');
+            promptParts.push(
+              settings.language === 'English'
+                ? `Analyze ${builtAttachments.length > 1 ? 'these files' : builtAttachments[0].name} from Storage.`
+                : hasDoc
+                ? `Tolong baca dan analisis ${builtAttachments.length > 1 ? `${builtAttachments.length} file dari Storage` : `dokumen ${builtAttachments[0].name}`} ini.`
+                : `Tolong analisis ${builtAttachments.length > 1 ? `${builtAttachments.length} media` : builtAttachments[0].name} dari Storage ini.`
+            );
+          }
+
+          await handleSendMessage(
+            promptParts.join('\n\n'),
+            'general',
+            undefined,
+            builtAttachments.length > 0 ? builtAttachments : undefined,
+            true
+          );
+        }}
       />
 
       {/* 2FA Security Modal for Purging History */}

@@ -301,6 +301,258 @@ export async function getOriginalMediaBlob(key: string): Promise<string | null> 
   }
 }
 
+export interface StoredMediaEntry {
+  id: string;
+  keys: string[];
+  name: string;
+  mediaType: 'image' | 'video' | 'document';
+  mimeType: string;
+  sizeBytes: number;
+  previewUrl: string;
+  isObjectUrl: boolean;
+  source: 'upload' | 'library' | 'archive';
+  lastModified?: number;
+}
+
+function inferDocumentMimeFromName(name: string): string {
+  const lower = (name || '').toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.doc')) return 'application/msword';
+  if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  if (lower.endsWith('.xls')) return 'application/vnd.ms-excel';
+  if (lower.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (lower.endsWith('.ppt')) return 'application/vnd.ms-powerpoint';
+  if (lower.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  if (lower.endsWith('.txt') || lower.endsWith('.log')) return 'text/plain';
+  if (lower.endsWith('.md') || lower.endsWith('.markdown')) return 'text/markdown';
+  if (lower.endsWith('.csv')) return 'text/csv';
+  if (lower.endsWith('.json')) return 'application/json';
+  if (lower.endsWith('.rtf')) return 'application/rtf';
+  if (lower.endsWith('.zip')) return 'application/zip';
+  if (lower.endsWith('.html') || lower.endsWith('.htm')) return 'text/html';
+  if (lower.endsWith('.xml')) return 'application/xml';
+  return 'application/octet-stream';
+}
+
+function inferMediaKindFromKeyOrMime(key: string, mime: string): 'image' | 'video' | 'document' | null {
+  const lowerMime = (mime || '').toLowerCase();
+  if (lowerMime.startsWith('image/')) return 'image';
+  if (lowerMime.startsWith('video/')) return 'video';
+  if (lowerMime.startsWith('audio/')) return null;
+
+  const lowerKey = (key || '').toLowerCase();
+  if (/\.(png|jpe?g|webp|gif|bmp|svg|heic|avif)(\?|$)/i.test(lowerKey) || lowerKey.startsWith('lib_media_') || lowerKey.startsWith('lib_arch_img_')) {
+    return 'image';
+  }
+  if (/\.(mp4|webm|mov|avi|mkv|3gp|m4v)(\?|$)/i.test(lowerKey) || lowerKey.startsWith('vid-')) {
+    return 'video';
+  }
+  if (/\.(mp3|wav|ogg|m4a|aac|flac|opus)(\?|$)/i.test(lowerKey) || lowerKey.startsWith('voice_')) {
+    return null;
+  }
+
+  if (
+    lowerMime === 'application/pdf' ||
+    lowerMime.includes('word') ||
+    lowerMime.includes('document') ||
+    lowerMime.includes('spreadsheet') ||
+    lowerMime.includes('excel') ||
+    lowerMime.includes('presentation') ||
+    lowerMime.includes('powerpoint') ||
+    lowerMime.startsWith('text/') ||
+    lowerMime === 'application/json' ||
+    lowerMime === 'application/rtf' ||
+    lowerMime === 'application/zip' ||
+    lowerMime === 'application/x-zip-compressed' ||
+    lowerMime === 'application/xml'
+  ) {
+    return 'document';
+  }
+
+  if (
+    /\.(pdf|docx?|xlsx?|pptx?|txt|md|markdown|csv|json|rtf|odt|ods|odp|zip|rar|7z|html?|xml|ya?ml|py|tsx?|jsx?|css|sql|log)(\?|$)/i.test(lowerKey) ||
+    lowerKey.startsWith('doc_')
+  ) {
+    return 'document';
+  }
+
+  return null;
+}
+
+export async function listStoredMediaUploads(): Promise<StoredMediaEntry[]> {
+  try {
+    const db = await getMediaDB();
+    if (!db) return [];
+    return await new Promise((resolve) => {
+      const entriesBySig = new Map<string, StoredMediaEntry>();
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.openCursor();
+
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) {
+          const list = Array.from(entriesBySig.values()).sort((a, b) => {
+            const timeDiff = (b.lastModified || 0) - (a.lastModified || 0);
+            if (timeDiff !== 0) return timeDiff;
+            return b.sizeBytes - a.sizeBytes;
+          });
+          resolve(list);
+          return;
+        }
+
+        const keyStr = String(cursor.key || '');
+        const val = cursor.value;
+
+        let mediaType: 'image' | 'video' | 'document' | null = null;
+        let mimeType = '';
+        let sizeBytes = 0;
+        let previewUrl = '';
+        let isObjectUrl = false;
+        let name = keyStr;
+        let lastModified: number | undefined;
+
+        if (val instanceof Blob) {
+          mimeType = val.type || '';
+          const fileName = val instanceof File && val.name ? val.name : keyStr;
+          mediaType = inferMediaKindFromKeyOrMime(fileName, mimeType);
+          // Any non-image/video/audio File uploaded by the user is a document/file
+          if (!mediaType && val instanceof File && !mimeType.toLowerCase().startsWith('audio/')) {
+            mediaType = 'document';
+          }
+          if (mediaType) {
+            sizeBytes = val.size;
+            name = fileName;
+            lastModified = val instanceof File && val.lastModified ? val.lastModified : undefined;
+            previewUrl = URL.createObjectURL(val);
+            isObjectUrl = true;
+            if (!mimeType || mimeType === 'application/octet-stream') {
+              mimeType =
+                mediaType === 'video'
+                  ? 'video/mp4'
+                  : mediaType === 'image'
+                  ? 'image/jpeg'
+                  : inferDocumentMimeFromName(fileName);
+            }
+          }
+        } else if (typeof val === 'string') {
+          if (val.startsWith('data:image/')) {
+            mediaType = 'image';
+            mimeType = val.slice(5, val.indexOf(';') > 5 ? val.indexOf(';') : 15) || 'image/jpeg';
+          } else if (val.startsWith('data:video/')) {
+            mediaType = 'video';
+            mimeType = val.slice(5, val.indexOf(';') > 5 ? val.indexOf(';') : 15) || 'video/mp4';
+          } else if (
+            val.startsWith('data:application/') ||
+            val.startsWith('data:text/')
+          ) {
+            mediaType = 'document';
+            const semiIdx = val.indexOf(';');
+            mimeType = semiIdx > 5 ? val.slice(5, semiIdx) : inferDocumentMimeFromName(keyStr);
+          }
+          if (mediaType) {
+            sizeBytes = Math.round((val.length * 3) / 4);
+            previewUrl = val;
+            isObjectUrl = false;
+          }
+        }
+
+        if (mediaType) {
+          const source: StoredMediaEntry['source'] = keyStr.startsWith('lib_media_')
+            ? 'library'
+            : keyStr.startsWith('lib_arch_')
+            ? 'archive'
+            : 'upload';
+
+          // Group twin keys (e.g., `att_123` + `document.pdf` pointing to the same uploaded File)
+          const sig =
+            val instanceof File
+              ? `file::${val.name}::${val.size}::${val.lastModified}::${mimeType}`
+              : `key::${keyStr}`;
+
+          const existing = entriesBySig.get(sig);
+          if (existing) {
+            if (!existing.keys.includes(keyStr)) existing.keys.push(keyStr);
+            if (isObjectUrl && previewUrl) URL.revokeObjectURL(previewUrl);
+            if (existing.source === 'upload' && source !== 'upload') {
+              existing.source = source;
+            }
+          } else {
+            entriesBySig.set(sig, {
+              id: keyStr,
+              keys: [keyStr],
+              name,
+              mediaType,
+              mimeType,
+              sizeBytes,
+              previewUrl,
+              isObjectUrl,
+              source,
+              lastModified,
+            });
+          }
+        }
+
+        cursor.continue();
+      };
+
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteStoredMediaKeys(keys: string[]): Promise<void> {
+  if (!keys || keys.length === 0) return;
+  for (const k of keys) {
+    const cachedUrl = originalMediaCache.get(k);
+    if (cachedUrl && cachedUrl.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(cachedUrl);
+      } catch {}
+    }
+    originalMediaCache.delete(k);
+    base64MediaCache.delete(k);
+    originalFileCache.delete(k);
+    mediaFileUriCache.delete(k);
+  }
+  try {
+    const db = await getMediaDB();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      for (const k of keys) {
+        try {
+          store.delete(k);
+        } catch {}
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+}
+
+export async function clearStoredMediaUploads(
+  filter: 'all' | 'image' | 'video' | 'document' = 'all'
+): Promise<number> {
+  const entries = await listStoredMediaUploads();
+  const targets =
+    filter === 'all' ? entries : entries.filter((e) => e.mediaType === filter);
+  const allKeys: string[] = [];
+  for (const entry of targets) {
+    if (entry.isObjectUrl && entry.previewUrl) {
+      try {
+        URL.revokeObjectURL(entry.previewUrl);
+      } catch {}
+    }
+    allKeys.push(...entry.keys);
+  }
+  await deleteStoredMediaKeys(allKeys);
+  return targets.length;
+}
+
 // Generate crystal-sharp high-fidelity thumbnail for image preview (up to 480px with clean quality, safe for Firestore)
 export function generateImageThumbnail(file: File, maxDimension: number = 480, quality: number = 0.72): Promise<string> {
   return new Promise((resolve) => {
