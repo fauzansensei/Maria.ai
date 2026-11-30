@@ -32,6 +32,11 @@ export type VoicePersonaGender =
   | 'remaja-perempuan'
   | 'remaja-laki';
 
+export interface MemorySummarySection {
+  title: string;
+  body: string;
+}
+
 export interface UserSettings {
   username: string;
   tone: MariaTone;
@@ -53,6 +58,8 @@ export interface UserSettings {
   personalityEnthusiasm?: boolean;
   personalityStructured?: boolean;
   memorySummary?: string;
+  memorySummaryUpdatedAt?: string;
+  memorySummarySections?: MemorySummarySection[];
   temporaryChat?: boolean;
   reduceSensitiveContent?: boolean;
   voiceResponses?: boolean;

@@ -2,7 +2,7 @@
 // Allows Maria to remember personal facts, preferences, background, and work details
 // Supports manual entry, auto-extraction from chat, and persistent local/cloud storage.
 
-import { UserMemory } from '../types.ts';
+import { UserMemory, MemorySummarySection } from '../types.ts';
 
 const MEMORY_STORAGE_KEY = 'maria_user_memories';
 
@@ -107,6 +107,21 @@ class UserMemoryService {
     return newMem;
   }
 
+  public updateMemory(
+    id: string,
+    text: string,
+    category?: UserMemory['category']
+  ): void {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    this.memories = this.memories.map((m) =>
+      m.id === id
+        ? { ...m, text: trimmed, category: category || m.category, timestamp: new Date().toISOString() }
+        : m
+    );
+    this.notify();
+  }
+
   public removeMemory(id: string): void {
     this.memories = this.memories.filter((m) => m.id !== id);
     this.notify();
@@ -130,7 +145,7 @@ class UserMemoryService {
       lines.push(`- Nama Pengguna: ${userName.trim()}`);
     }
 
-    this.memories.forEach((m, idx) => {
+    this.memories.forEach((m) => {
       lines.push(`- [${m.category.toUpperCase()}] ${m.text}`);
     });
 
@@ -190,6 +205,128 @@ Gunakan informasi di atas secara natural saat berbincang dengan pengguna. Anda m
 
     return extracted;
   }
+}
+
+export function buildStructuredMemorySummary(
+  memories: UserMemory[],
+  userName?: string,
+  isEn: boolean = false
+): MemorySummarySection[] {
+  if (memories.length === 0) {
+    return [
+      {
+        title: 'Overview',
+        body: isEn
+          ? `${userName ? `Hi ${userName}, ` : ''}Maria AI has not recorded any specific long-term memory notes yet. As you chat or add facts manually, Maria will automatically organize your preferences, projects, and recurring goals here.`
+          : `${userName ? `Halo ${userName}, ` : ''}Maria AI belum mencatat detail memori jangka panjang yang spesifik. Seiring percakapan berlangsung atau saat kamu menambahkan catatan baru, Maria akan merangkum profil, preferensi, dan fokus proyekmu di halaman ini.`,
+      },
+    ];
+  }
+
+  const byCat: Record<UserMemory['category'], string[]> = {
+    personal: [],
+    preferences: [],
+    work: [],
+    goals: [],
+    other: [],
+  };
+
+  for (const m of memories) {
+    const clean = m.text.trim().replace(/\.*$/, '');
+    if (clean) byCat[m.category || 'personal'].push(clean);
+  }
+
+  const joinSentences = (items: string[]) =>
+    items.map((item) => (item.endsWith('.') ? item : `${item}.`)).join(' ');
+
+  const overviewPieces: string[] = [];
+  if (userName?.trim()) {
+    overviewPieces.push(
+      isEn
+        ? `Maria remembers context about ${userName.trim()} to keep responses personal and consistent.`
+        : `Maria menyimpan konteks utama mengenai ${userName.trim()} agar setiap jawaban tetap relevan, personal, dan tidak perlu diulang dari awal.`
+    );
+  }
+  const topHighlights = memories
+    .slice(0, 4)
+    .map((m) => m.text.trim().replace(/\.*$/, ''))
+    .join('. ');
+  if (topHighlights) {
+    overviewPieces.push(`${topHighlights}.`);
+  }
+
+  const sections: MemorySummarySection[] = [
+    {
+      title: 'Overview',
+      body: overviewPieces.join(' ').trim(),
+    },
+  ];
+
+  if (byCat.personal.length > 0) {
+    sections.push({
+      title: isEn ? 'Profile & Identity' : 'Profil & Identitas',
+      body: joinSentences(byCat.personal),
+    });
+  }
+  if (byCat.preferences.length > 0) {
+    sections.push({
+      title: isEn ? 'Communication & Preferences' : 'Preferensi & Gaya Respon',
+      body: joinSentences(byCat.preferences),
+    });
+  }
+  if (byCat.work.length > 0) {
+    sections.push({
+      title: isEn ? 'Projects & Work' : 'Proyek & Pekerjaan',
+      body: joinSentences(byCat.work),
+    });
+  }
+  if (byCat.goals.length > 0) {
+    sections.push({
+      title: isEn ? 'Goals & Focus' : 'Target & Fokus',
+      body: joinSentences(byCat.goals),
+    });
+  }
+  if (byCat.other.length > 0) {
+    sections.push({
+      title: isEn ? 'Additional Notes' : 'Catatan Tambahan',
+      body: joinSentences(byCat.other),
+    });
+  }
+
+  return sections;
+}
+
+export function formatRelativeMemoryTime(iso?: string, isEn: boolean = false): string {
+  if (!iso) {
+    return isEn ? 'Updated recently' : 'Diperbarui baru saja';
+  }
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) {
+    return isEn ? 'Updated recently' : 'Diperbarui baru saja';
+  }
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) {
+    return isEn ? 'Updated just now' : 'Diperbarui baru saja';
+  }
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) {
+    return isEn ? `Updated ${diffMin}m ago` : `Diperbarui ${diffMin} menit lalu`;
+  }
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) {
+    return isEn
+      ? `Updated ${diffHours} hour${diffHours > 1 ? 's' : ''} ago`
+      : `Diperbarui ${diffHours} jam lalu`;
+  }
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 30) {
+    return isEn
+      ? `Updated ${diffDays} day${diffDays > 1 ? 's' : ''} ago`
+      : `Diperbarui ${diffDays} hari lalu`;
+  }
+  return isEn
+    ? `Updated ${new Date(ts).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' })}`
+    : `Diperbarui ${new Date(ts).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}`;
 }
 
 export const userMemoryService = new UserMemoryService();

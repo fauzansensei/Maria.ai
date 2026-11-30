@@ -1971,4 +1971,110 @@ MODE MARIA LIVE (SUARA & VISUAL LANGSUNG):
   };
 }
 
+export async function generateMemorySummarySections(options: {
+  memories: Array<{ text: string; category?: string }>;
+  userName?: string;
+  conversationTitles?: string[];
+  recentExcerpts?: string[];
+  language?: 'Indonesia' | 'English';
+}): Promise<{ sections: Array<{ title: string; body: string }>; summaryText: string }> {
+  const ai = getGeminiClient();
+  const isEn = options.language === 'English';
+
+  const memLines = (options.memories || [])
+    .slice(0, 60)
+    .map((m) => `- [${(m.category || 'personal').toUpperCase()}] ${m.text}`)
+    .join('\n');
+  const titleLines = (options.conversationTitles || []).slice(0, 20).map((t) => `- ${t}`).join('\n');
+  const excerptLines = (options.recentExcerpts || []).slice(0, 12).map((e) => `- ${e.slice(0, 260)}`).join('\n');
+
+  const prompt = isEn
+    ? `Create a clean, well-written Memory Summary ("Ringkasan memori") for the user based STRICTLY on the facts below (do NOT invent any projects, names, URLs, or facts not present in the input).
+
+User Name: ${options.userName || 'User'}
+Saved Memories:
+${memLines || '(none yet)'}
+
+Recent Chat Topics:
+${titleLines || '(none)'}
+
+Recent Chat Excerpts:
+${excerptLines || '(none)'}
+
+Requirements:
+1. Write naturally in second person ("You...").
+2. Start with a section titled "Overview" giving a concise, cohesive narrative summary of the user, their preferences, and active focus.
+3. Add 1 to 4 additional topic sections (for example "Profile & Preferences", "Projects & Workflow", "Goals & Interests") ONLY when there is supporting data in the input.
+4. Keep each section as fluent prose paragraphs (no bullet lists or markdown symbols inside body text).`
+    : `Susun "Ringkasan memori" yang rapi, mengalir, dan informatif untuk pengguna HANYA berdasarkan fakta di bawah ini (DILARANG mengarang proyek, nama, tautan, atau fakta yang tidak ada pada data).
+
+Nama Pengguna: ${options.userName || 'Pengguna'}
+Catatan Memori Tersimpan:
+${memLines || '(belum ada catatan)'}
+
+Judul Obrolan Terbaru:
+${titleLines || '(tidak ada)'}
+
+Cuplikan Konteks Obrolan Terbaru:
+${excerptLines || '(tidak ada)'}
+
+Aturan Penulisan:
+1. Tulis secara natural memakai sudut pandang orang kedua ("Kamu...").
+2. Selalu awali dengan bagian berjudul "Overview" yang merangkum gambaran utuh tentang pengguna, preferensi komunikasi, serta fokus atau proyek yang sedang dikerjakan (jika ada).
+3. Tambahkan 1 hingga 4 bagian topik tambahan yang relevan (misalnya nama proyek spesifik jika muncul di data, "Profil & Preferensi", "Pekerjaan & Proyek", atau "Target & Kebiasaan") HANYA sesuai fakta yang benar-benar ada di data.
+4. Tulis isi setiap bagian dalam bentuk paragraf narasi yang mengalir rapi seperti artikel profil pribadi (tanpa bullet point atau simbol markdown di dalam isi paragraf).`;
+
+  const modelsToTry = orderAvailableCandidates(['gemini-3.1-flash-lite', 'gemini-4-hydrogen']);
+  for (const modelName of modelsToTry) {
+    try {
+      const response = await ai.models.generateContent({
+        model: modelName,
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        config: {
+          temperature: 0.35,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              sections: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    body: { type: Type.STRING },
+                  },
+                  required: ['title', 'body'],
+                },
+              },
+            },
+            required: ['sections'],
+          },
+        },
+      });
+      chatModelCooldowns.delete(modelName);
+      const parsed = JSON.parse((response.text || '{}').trim());
+      const sections = Array.isArray(parsed?.sections)
+        ? parsed.sections
+            .filter((s: any) => s && typeof s.title === 'string' && typeof s.body === 'string' && s.body.trim())
+            .map((s: any) => ({
+              title: sanitizeModelText(s.title.trim()),
+              body: sanitizeModelText(s.body.trim()),
+            }))
+        : [];
+      if (sections.length > 0) {
+        return {
+          sections,
+          summaryText: sections.map((s: { title: string; body: string }) => `${s.title}: ${s.body}`).join('\n\n'),
+        };
+      }
+    } catch (err: any) {
+      if (isChatQuotaOrRateError(err)) {
+        recordChatModelCooldown(modelName, err);
+      }
+    }
+  }
+
+  throw new Error('Tidak dapat memuat ulang ringkasan memori saat ini.');
+}
 

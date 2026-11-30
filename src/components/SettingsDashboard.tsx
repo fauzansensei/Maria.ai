@@ -38,11 +38,13 @@ import {
   CheckSquare,
   MessageSquare,
   Copy,
+  MoreVertical,
+  RotateCw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
-import { UserSettings, UserMemory, Conversation, Message } from '../types/index.ts';
+import { UserSettings, UserMemory, Conversation, Message, MemorySummarySection } from '../types/index.ts';
 import {
   DEFAULT_SETTINGS,
   TONE_OPTIONS,
@@ -51,7 +53,11 @@ import {
   MARIA_PLUGINS,
 } from '../constants.ts';
 import { speechService, SpeechState } from '../lib/speechService.ts';
-import { userMemoryService } from '../lib/userMemoryService.ts';
+import {
+  userMemoryService,
+  buildStructuredMemorySummary,
+  formatRelativeMemoryTime,
+} from '../lib/userMemoryService.ts';
 import {
   updateUserProfile,
   getConversationMessages,
@@ -214,6 +220,11 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
   const [memories, setMemories] = useState<UserMemory[]>(() => userMemoryService.getMemories());
   const [newMemoryText, setNewMemoryText] = useState('');
   const [newMemoryCategory, setNewMemoryCategory] = useState<UserMemory['category']>('personal');
+  const [memorySubView, setMemorySubView] = useState<'summary' | 'about' | 'notes'>('summary');
+  const [showMemoryMenu, setShowMemoryMenu] = useState(false);
+  const [isReloadingMemorySummary, setIsReloadingMemorySummary] = useState(false);
+  const [memoryNotice, setMemoryNotice] = useState<string | null>(null);
+  const memoryMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [dictTerm, setDictTerm] = useState('');
   const [dictPronunciation, setDictPronunciation] = useState('');
@@ -293,8 +304,25 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
       setInspectedDocument(null);
       setShowDocInlinePreview(false);
       setDocInlineText(null);
+      setMemorySubView('summary');
+      setShowMemoryMenu(false);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!showMemoryMenu) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (memoryMenuRef.current && !memoryMenuRef.current.contains(e.target as Node)) {
+        setShowMemoryMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+    };
+  }, [showMemoryMenu]);
 
   useEffect(() => {
     return userMemoryService.subscribe((updated) => setMemories(updated));
@@ -1899,15 +1927,214 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                 : 'bg-white border-slate-200/90 shadow-xs'
             }`}
           >
-            {/* Panel Header */}
-            <div className={`px-5 py-4 border-b shrink-0 ${rowBorder}`}>
-              <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                {currentTabMeta.title}
-              </h3>
-              <p className={`text-xs mt-0.5 ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
-                {currentTabMeta.subtitle}
-              </p>
-            </div>
+            {/* Panel Header (Custom Ringkasan memori top bar for Memory tab; Standard header for other tabs) */}
+            {activeTab === 'memory' ? (
+              <div
+                ref={memoryMenuRef}
+                className={`relative px-4 sm:px-5 py-3.5 border-b shrink-0 flex items-center justify-between gap-3 ${rowBorder}`}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMemoryMenu(false);
+                    if (memorySubView !== 'summary') {
+                      setMemorySubView('summary');
+                    } else {
+                      setActiveTab('general');
+                    }
+                  }}
+                  aria-label={isEn ? 'Back' : 'Kembali'}
+                  className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer shrink-0 transition-colors ${
+                    isDark
+                      ? 'bg-[#1d1f2b] border-[#2d3042] text-neutral-100 hover:bg-[#262938]'
+                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                </button>
+
+                <div className="min-w-0 text-center flex-1">
+                  <h3 className={`text-sm sm:text-base font-bold tracking-tight truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    {memorySubView === 'about'
+                      ? isEn
+                        ? 'About memory'
+                        : 'Tentang memori'
+                      : memorySubView === 'notes'
+                      ? isEn
+                        ? `Saved Notes (${memories.length})`
+                        : `Catatan Memori (${memories.length})`
+                      : isEn
+                      ? 'Memory summary'
+                      : 'Ringkasan memori'}
+                  </h3>
+                  <p className={`text-[11px] truncate mt-0.5 ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                    {isReloadingMemorySummary
+                      ? isEn
+                        ? 'Updating summary...'
+                        : 'Memperbarui ringkasan...'
+                      : formatRelativeMemoryTime(settings.memorySummaryUpdatedAt, isEn)}
+                  </p>
+                </div>
+
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowMemoryMenu((v) => !v)}
+                    aria-label={isEn ? 'Memory options' : 'Opsi memori'}
+                    className={`w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                      isDark
+                        ? 'bg-[#1d1f2b] border-[#2d3042] text-neutral-100 hover:bg-[#262938]'
+                        : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    <MoreVertical className="w-4 h-4" />
+                  </button>
+
+                  {showMemoryMenu && (
+                    <div
+                      className={`absolute right-0 top-11 w-60 rounded-2xl border shadow-2xl p-1.5 z-40 ${
+                        isDark
+                          ? 'bg-[#1c1d24] border-[#2f313e]'
+                          : 'bg-white border-slate-200'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMemoryMenu(false);
+                          setMemorySubView((prev) => (prev === 'about' ? 'summary' : 'about'));
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-left text-xs font-medium flex items-center gap-3 cursor-pointer ${
+                          isDark
+                            ? 'text-neutral-100 hover:bg-white/8'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Info className="w-4 h-4 shrink-0" />
+                        <span>{isEn ? 'About memory' : 'Tentang memori'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isReloadingMemorySummary}
+                        onClick={async () => {
+                          setShowMemoryMenu(false);
+                          setIsReloadingMemorySummary(true);
+                          setMemoryNotice(null);
+                          try {
+                            const activeName = settings.username || user?.displayName || '';
+                            const res = await fetch('/api/memory-summary', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({
+                                memories: memories.map((m) => ({ text: m.text, category: m.category })),
+                                userName: activeName,
+                                conversationTitles: conversations.slice(0, 12).map((c) => c.title),
+                                recentExcerpts: messages
+                                  .filter((m) => m.content && m.content.trim())
+                                  .slice(-10)
+                                  .map((m) => `${m.role === 'user' ? 'User' : 'Maria'}: ${m.content.slice(0, 220)}`),
+                                language: settings.language || (isEn ? 'English' : 'Indonesia'),
+                              }),
+                            });
+                            if (!res.ok) throw new Error('API fallback');
+                            const data = await res.json();
+                            const sections: MemorySummarySection[] =
+                              Array.isArray(data?.sections) && data.sections.length > 0
+                                ? data.sections
+                                : buildStructuredMemorySummary(memories, activeName, isEn);
+                            const nowIso = new Date().toISOString();
+                            handleUpdate({
+                              memorySummarySections: sections,
+                              memorySummary:
+                                typeof data?.summaryText === 'string' && data.summaryText.trim()
+                                  ? data.summaryText.trim()
+                                  : sections.map((s) => `${s.title}: ${s.body}`).join('\n\n'),
+                              memorySummaryUpdatedAt: nowIso,
+                            });
+                            setMemoryNotice(
+                              isEn ? 'Memory summary refreshed.' : 'Ringkasan memori diperbarui.'
+                            );
+                          } catch {
+                            const activeName = settings.username || user?.displayName || '';
+                            const fallbackSections = buildStructuredMemorySummary(memories, activeName, isEn);
+                            handleUpdate({
+                              memorySummarySections: fallbackSections,
+                              memorySummary: fallbackSections.map((s) => `${s.title}: ${s.body}`).join('\n\n'),
+                              memorySummaryUpdatedAt: new Date().toISOString(),
+                            });
+                            setMemoryNotice(
+                              isEn ? 'Memory summary refreshed.' : 'Ringkasan memori diperbarui.'
+                            );
+                          } finally {
+                            setIsReloadingMemorySummary(false);
+                            setMemorySubView('summary');
+                            window.setTimeout(() => setMemoryNotice(null), 2600);
+                          }
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-left text-xs font-medium flex items-center gap-3 cursor-pointer disabled:opacity-50 ${
+                          isDark
+                            ? 'text-neutral-100 hover:bg-white/8'
+                            : 'text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <RotateCw className={`w-4 h-4 shrink-0 ${isReloadingMemorySummary ? 'animate-spin' : ''}`} />
+                        <span>{isEn ? 'Reload summary' : 'Muat ulang ringkasan'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowMemoryMenu(false);
+                          const nextEnabled = settings.memoryEnabled === false;
+                          handleUpdate('memoryEnabled', nextEnabled);
+                          setMemoryNotice(
+                            nextEnabled
+                              ? isEn
+                                ? 'Memory enabled.'
+                                : 'Memori diaktifkan.'
+                              : isEn
+                              ? 'Memory disabled.'
+                              : 'Memori dinonaktifkan.'
+                          );
+                          window.setTimeout(() => setMemoryNotice(null), 2600);
+                        }}
+                        className={`w-full px-3 py-2.5 rounded-xl text-left text-xs font-medium flex items-center gap-3 cursor-pointer ${
+                          settings.memoryEnabled === false
+                            ? isDark
+                              ? 'text-emerald-400 hover:bg-emerald-500/10'
+                              : 'text-emerald-600 hover:bg-emerald-50'
+                            : isDark
+                            ? 'text-rose-500 hover:bg-rose-500/10'
+                            : 'text-rose-600 hover:bg-rose-50'
+                        }`}
+                      >
+                        {settings.memoryEnabled === false ? (
+                          <>
+                            <Check className="w-4 h-4 shrink-0" />
+                            <span>{isEn ? 'Enable memory' : 'Aktifkan memori'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Trash2 className="w-4 h-4 shrink-0" />
+                            <span>{isEn ? 'Disable memory' : 'Nonaktifkan memori'}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className={`px-5 py-4 border-b shrink-0 ${rowBorder}`}>
+                <h3 className={`text-base sm:text-lg font-bold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  {currentTabMeta.title}
+                </h3>
+                <p className={`text-xs mt-0.5 ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                  {currentTabMeta.subtitle}
+                </p>
+              </div>
+            )}
 
             {/* Clean Divider-Separated Settings Rows */}
             <div className="flex-1 overflow-y-auto px-5 py-1 divide-y divide-transparent">
@@ -2166,135 +2393,287 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                 </div>
               )}
 
-              {/* TAB 3: MEMORY */}
-              {activeTab === 'memory' && (
-                <div className={`divide-y ${isDark ? 'divide-[#212333]' : 'divide-slate-100'}`}>
-                  <div className="py-3.5 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <div className={titleCls}>{isEn ? 'AI Memory' : 'Memori Konteks Otomatis'}</div>
-                      <div className={descCls}>{isEn ? 'Allow Maria to remember useful context across chats.' : 'Izinkan Maria mengingat preferensi penting antar chat.'}</div>
-                    </div>
-                    {renderToggle(
-                      settings.memoryEnabled !== false,
-                      (v) => handleUpdate('memoryEnabled', v),
-                      'AI Memory'
-                    )}
-                  </div>
+              {/* TAB 3: MEMORY (EDITORIAL RINGKASAN MEMORI + ABOUT + NOTES MANAGER) */}
+              {activeTab === 'memory' && (() => {
+                const activeName = settings.username || user?.displayName || '';
+                const sections: MemorySummarySection[] =
+                  Array.isArray(settings.memorySummarySections) && settings.memorySummarySections.length > 0
+                    ? settings.memorySummarySections
+                    : buildStructuredMemorySummary(memories, activeName, isEn);
 
-                  <div className="py-3.5 flex items-center justify-between gap-4">
-                    <div className="min-w-0 flex-1">
-                      <div className={titleCls}>{isEn ? 'Memory Summary' : 'Ringkasan Memori Aktif'}</div>
-                      <div className={`${descCls} line-clamp-2`}>
-                        {settings.memorySummary || computedMemorySummary}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdate('memorySummary', computedMemorySummary)}
-                      className={actionBtnCls}
-                    >
-                      {isEn ? 'Refresh' : 'Perbarui'}
-                    </button>
-                  </div>
-
-                  <div className="py-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <div className={titleCls}>
-                          {isEn ? `Saved Notes (${memories.length})` : `Catatan Memori (${memories.length})`}
-                        </div>
-                        <div className={descCls}>{isEn ? 'Facts Maria uses to personalize answers.' : 'Fakta pribadi yang digunakan Maria saat menjawab.'}</div>
-                      </div>
-                      {memories.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => userMemoryService.clearMemories()}
-                          className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer shrink-0"
-                        >
-                          {isEn ? 'Clear All' : 'Hapus Semua'}
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        value={newMemoryText}
-                        onChange={(e) => setNewMemoryText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && newMemoryText.trim()) {
-                            userMemoryService.addMemory(newMemoryText, newMemoryCategory, 'manual');
-                            setNewMemoryText('');
-                          }
-                        }}
-                        placeholder={isEn ? 'Add a memory note...' : 'Tambah fakta baru (misal: Saya suka TypeScript)...'}
-                        className={`flex-1 px-3 py-1.5 border rounded-xl text-xs focus:outline-none ${
-                          isDark ? 'bg-[#181a25] border-[#2b2e40] text-white placeholder-neutral-500' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
+                return (
+                  <div className="py-4 space-y-5">
+                    {memoryNotice && (
+                      <div
+                        className={`px-3.5 py-2 rounded-xl text-xs font-medium border ${
+                          isDark
+                            ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-700'
                         }`}
-                      />
-                      <div className="flex gap-1.5 shrink-0">
-                        <select
-                          value={newMemoryCategory}
-                          onChange={(e) => setNewMemoryCategory(e.target.value as any)}
-                          className={selectCls}
-                        >
-                          <option value="personal">{isEn ? 'Personal' : 'Personal'}</option>
-                          <option value="preferences">{isEn ? 'Preferences' : 'Preferensi'}</option>
-                          <option value="work">{isEn ? 'Work' : 'Pekerjaan'}</option>
-                          <option value="goals">{isEn ? 'Goals' : 'Target'}</option>
-                        </select>
+                      >
+                        {memoryNotice}
+                      </div>
+                    )}
+
+                    {settings.memoryEnabled === false && (
+                      <div
+                        className={`px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 ${
+                          isDark
+                            ? 'bg-rose-500/10 border-rose-500/25 text-rose-200'
+                            : 'bg-rose-50 border-rose-200 text-rose-700'
+                        }`}
+                      >
+                        <span className="text-xs leading-snug">
+                          {isEn
+                            ? 'Memory is currently disabled. Maria will not record new preferences.'
+                            : 'Memori sedang dinonaktifkan. Maria tidak menyimpan catatan konteks baru.'}
+                        </span>
                         <button
                           type="button"
-                          onClick={() => {
-                            if (newMemoryText.trim()) {
-                              userMemoryService.addMemory(newMemoryText, newMemoryCategory, 'manual');
-                              setNewMemoryText('');
-                            }
-                          }}
+                          onClick={() => handleUpdate('memoryEnabled', true)}
                           style={{ backgroundColor: activeAccentHex }}
-                          className="px-3 py-1.5 rounded-xl text-xs font-semibold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                          className="px-3 py-1 rounded-xl text-[11px] font-semibold text-white shrink-0 cursor-pointer"
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>{isEn ? 'Add' : 'Tambah'}</span>
+                          {isEn ? 'Enable' : 'Aktifkan'}
                         </button>
                       </div>
-                    </div>
+                    )}
 
-                    {memories.length > 0 && (
-                      <div className={`divide-y max-h-44 overflow-y-auto rounded-xl border ${isDark ? 'border-[#252738] divide-[#212333] bg-[#12141c]' : 'border-slate-200 divide-slate-100 bg-slate-50/70'}`}>
-                        {memories.map((m) => (
-                          <div key={m.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                            <div className="min-w-0 flex items-center gap-2">
-                              <span
-                                className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                                  m.category === 'personal'
-                                    ? 'bg-blue-500/15 text-blue-500'
-                                    : m.category === 'preferences'
-                                    ? 'bg-purple-500/15 text-purple-500'
-                                    : m.category === 'work'
-                                    ? 'bg-amber-500/15 text-amber-500'
-                                    : 'bg-emerald-500/15 text-emerald-500'
-                                }`}
-                              >
-                                {m.category}
-                              </span>
-                              <span className={`truncate ${isDark ? 'text-neutral-200' : 'text-slate-700'}`}>{m.text}</span>
+                    {/* SUBVIEW 1: EDITORIAL RINGKASAN MEMORI (SCREENSHOT 1 STYLE) */}
+                    {memorySubView === 'summary' && (
+                      <div className="space-y-6">
+                        {isReloadingMemorySummary ? (
+                          <div className="space-y-5 py-2">
+                            {[0, 1, 2].map((idx) => (
+                              <div key={idx} className="space-y-2 animate-pulse">
+                                <div className={`h-4 w-28 rounded-lg ${isDark ? 'bg-white/10' : 'bg-slate-200'}`} />
+                                <div className={`h-3.5 w-full rounded-lg ${isDark ? 'bg-white/6' : 'bg-slate-100'}`} />
+                                <div className={`h-3.5 w-11/12 rounded-lg ${isDark ? 'bg-white/6' : 'bg-slate-100'}`} />
+                                <div className={`h-3.5 w-4/5 rounded-lg ${isDark ? 'bg-white/6' : 'bg-slate-100'}`} />
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="space-y-6">
+                            {sections.map((sec, idx) => (
+                              <section key={`${sec.title}-${idx}`} className="space-y-2">
+                                <h4
+                                  className={`text-[15px] sm:text-base font-bold tracking-tight ${
+                                    isDark ? 'text-white' : 'text-slate-900'
+                                  }`}
+                                >
+                                  {sec.title}
+                                </h4>
+                                <p
+                                  className={`text-[13.5px] leading-[1.7] whitespace-pre-line break-words ${
+                                    isDark ? 'text-neutral-300' : 'text-slate-600'
+                                  }`}
+                                >
+                                  {sec.body}
+                                </p>
+                              </section>
+                            ))}
+                          </div>
+                        )}
+
+                        <div
+                          className={`pt-4 border-t flex flex-wrap items-center justify-between gap-2 ${rowBorder}`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setMemorySubView('notes')}
+                            className={`text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                              isDark
+                                ? 'text-neutral-400 hover:text-white'
+                                : 'text-slate-500 hover:text-slate-900'
+                            }`}
+                          >
+                            <span>
+                              {isEn
+                                ? `Manage saved notes (${memories.length})`
+                                : `Kelola catatan memori (${memories.length})`}
+                            </span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setMemorySubView('about')}
+                            className={`text-xs font-medium cursor-pointer ${
+                              isDark
+                                ? 'text-neutral-400 hover:text-white'
+                                : 'text-slate-500 hover:text-slate-900'
+                            }`}
+                          >
+                            {isEn ? 'About memory' : 'Tentang memori'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUBVIEW 2: TENTANG MEMORI */}
+                    {memorySubView === 'about' && (
+                      <div className="space-y-4">
+                        <div className="space-y-2">
+                          <h4 className={`text-[15px] font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            {isEn ? 'How Maria Memory Works' : 'Bagaimana Memori Maria Bekerja'}
+                          </h4>
+                          <p className={`text-[13.5px] leading-[1.68] ${isDark ? 'text-neutral-300' : 'text-slate-600'}`}>
+                            {isEn
+                              ? 'Maria automatically remembers helpful preferences, identity details, projects, and recurring workflows so you do not have to repeat yourself in new conversations.'
+                              : 'Maria secara otomatis mengingat preferensi komunikasi, identitas, proyek yang sedang kamu kerjakan, serta kebiasaan kerjamu agar kamu tidak perlu mengulang konteks di setiap obrolan baru.'}
+                          </p>
+                        </div>
+
+                        <div className="space-y-2">
+                          <h4 className={`text-[15px] font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            {isEn ? 'Control & Privacy' : 'Kontrol & Privasi Penuh'}
+                          </h4>
+                          <p className={`text-[13.5px] leading-[1.68] ${isDark ? 'text-neutral-300' : 'text-slate-600'}`}>
+                            {isEn
+                              ? 'You can reload this summary anytime from the top-right menu, edit or remove individual memory notes, or disable memory completely. Temporary chats never write to your saved memory.'
+                              : 'Kamu dapat memuat ulang ringkasan kapan saja lewat menu titik tiga, menambah atau menghapus catatan memori satuan, maupun menonaktifkan memori sepenuhnya. Mode Obrolan Sementara tidak pernah menyimpan data ke memori.'}
+                          </p>
+                        </div>
+
+                        <div className="pt-2 flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setMemorySubView('notes')}
+                            style={{ backgroundColor: activeAccentHex }}
+                            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white cursor-pointer"
+                          >
+                            {isEn
+                              ? `Manage Notes (${memories.length})`
+                              : `Kelola Catatan (${memories.length})`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMemorySubView('summary')}
+                            className={actionBtnCls}
+                          >
+                            {isEn ? 'Back to Summary' : 'Kembali ke Ringkasan'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* SUBVIEW 3: CATATAN MEMORI TERSIMPAN (EDIT / TAMBAH / HAPUS) */}
+                    {memorySubView === 'notes' && (
+                      <div className="space-y-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className={titleCls}>
+                              {isEn ? `Saved Notes (${memories.length})` : `Catatan Memori (${memories.length})`}
                             </div>
+                            <div className={descCls}>
+                              {isEn
+                                ? 'Individual facts used to build your memory summary.'
+                                : 'Fakta pribadi yang dipakai untuk menyusun ringkasan memori.'}
+                            </div>
+                          </div>
+                          {memories.length > 0 && (
                             <button
                               type="button"
-                              onClick={() => userMemoryService.removeMemory(m.id)}
-                              className="p-1 text-neutral-400 hover:text-rose-500 cursor-pointer shrink-0"
-                              title={isEn ? 'Delete' : 'Hapus'}
+                              onClick={() => userMemoryService.clearMemories()}
+                              className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer shrink-0"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              {isEn ? 'Clear All' : 'Hapus Semua'}
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            value={newMemoryText}
+                            onChange={(e) => setNewMemoryText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && newMemoryText.trim()) {
+                                userMemoryService.addMemory(newMemoryText, newMemoryCategory, 'manual');
+                                setNewMemoryText('');
+                              }
+                            }}
+                            placeholder={isEn ? 'Add a memory note...' : 'Tambah fakta baru (misal: Saya suka TypeScript)...'}
+                            className={`flex-1 px-3 py-1.5 border rounded-xl text-xs focus:outline-none ${
+                              isDark ? 'bg-[#181a25] border-[#2b2e40] text-white placeholder-neutral-500' : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400'
+                            }`}
+                          />
+                          <div className="flex gap-1.5 shrink-0">
+                            <select
+                              value={newMemoryCategory}
+                              onChange={(e) => setNewMemoryCategory(e.target.value as any)}
+                              className={selectCls}
+                            >
+                              <option value="personal">Personal</option>
+                              <option value="preferences">{isEn ? 'Preferences' : 'Preferensi'}</option>
+                              <option value="work">{isEn ? 'Work' : 'Pekerjaan'}</option>
+                              <option value="goals">{isEn ? 'Goals' : 'Target'}</option>
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (newMemoryText.trim()) {
+                                  userMemoryService.addMemory(newMemoryText, newMemoryCategory, 'manual');
+                                  setNewMemoryText('');
+                                }
+                              }}
+                              style={{ backgroundColor: activeAccentHex }}
+                              className="px-3 py-1.5 rounded-xl text-xs font-semibold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>{isEn ? 'Add' : 'Tambah'}</span>
                             </button>
                           </div>
-                        ))}
+                        </div>
+
+                        {memories.length > 0 && (
+                          <div className={`divide-y max-h-60 overflow-y-auto rounded-2xl border ${isDark ? 'border-[#252738] divide-[#212333] bg-[#12141c]' : 'border-slate-200 divide-slate-100 bg-slate-50/70'}`}>
+                            {memories.map((m) => (
+                              <div key={m.id} className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+                                <div className="min-w-0 flex items-center gap-2">
+                                  <span
+                                    className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                      m.category === 'personal'
+                                        ? 'bg-blue-500/15 text-blue-500'
+                                        : m.category === 'preferences'
+                                        ? 'bg-purple-500/15 text-purple-500'
+                                        : m.category === 'work'
+                                        ? 'bg-amber-500/15 text-amber-500'
+                                        : 'bg-emerald-500/15 text-emerald-500'
+                                    }`}
+                                  >
+                                    {m.category}
+                                  </span>
+                                  <span className={`break-words ${isDark ? 'text-neutral-200' : 'text-slate-700'}`}>{m.text}</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => userMemoryService.removeMemory(m.id)}
+                                  className="p-1 text-neutral-400 hover:text-rose-500 cursor-pointer shrink-0"
+                                  title={isEn ? 'Delete' : 'Hapus'}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="pt-1 flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setMemorySubView('summary')}
+                            className={actionBtnCls}
+                          >
+                            {isEn ? 'Back to Summary' : 'Lihat Ringkasan'}
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* TAB 4: CONNECTORS */}
               {activeTab === 'connectors' && (

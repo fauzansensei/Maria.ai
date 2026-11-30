@@ -9,6 +9,7 @@ import {
   generateSpeechAudio,
   uploadMediaFileToGemini,
   generateLiveTurnResponse,
+  generateMemorySummarySections,
 } from './gemini.ts';
 import { testAndDiscoverConnector } from './connectorsEngine.ts';
 import { fetchProxiedImage, searchInformationalVisual } from './visualSearch.ts';
@@ -576,6 +577,34 @@ apiRouter.get('/science/lookup', async (req: Request, res: Response) => {
   } catch (error: any) {
     console.error('Science lookup error:', error);
     sendJson(res, 500, { error: error.message || 'Gagal mencari data sains.' });
+  }
+});
+
+// Synthesize Structured Memory Summary ("Ringkasan memori")
+apiRouter.post('/memory-summary', async (req: Request, res: Response) => {
+  try {
+    const {
+      memories = [],
+      userName = '',
+      conversationTitles = [],
+      recentExcerpts = [],
+      language = 'Indonesia',
+    } = req.body || {};
+
+    const result = await generateMemorySummarySections({
+      memories: Array.isArray(memories) ? memories : [],
+      userName: typeof userName === 'string' ? userName : '',
+      conversationTitles: Array.isArray(conversationTitles) ? conversationTitles : [],
+      recentExcerpts: Array.isArray(recentExcerpts) ? recentExcerpts : [],
+      language: language === 'English' ? 'English' : 'Indonesia',
+    });
+
+    sendJson(res, 200, result);
+  } catch (error: any) {
+    console.error('Memory summary error:', error);
+    sendJson(res, 500, {
+      error: error?.message || 'Gagal menyusun ringkasan memori.',
+    });
   }
 });
 
