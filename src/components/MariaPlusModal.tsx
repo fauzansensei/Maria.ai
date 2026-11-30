@@ -229,35 +229,35 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
                       <div className="w-5 h-5 rounded-full bg-[#1c1d25] border border-white/10 flex items-center justify-center shrink-0">
                         <Check className="w-3 h-3 text-white" />
                       </div>
-                      <span className="text-neutral-300">Send up to 50 transfers per day</span>
+                      <span className="text-neutral-300">Chat</span>
                     </div>
 
                     <div className="flex items-center gap-3">
                       <div className="w-5 h-5 rounded-full bg-[#1c1d25] border border-white/10 flex items-center justify-center shrink-0">
                         <Check className="w-3 h-3 text-white" />
                       </div>
-                      <span className="text-neutral-300">Basic transaction history</span>
+                      <span className="text-neutral-300">Memory standar terbatas</span>
                     </div>
 
                     <div className="flex items-center gap-3">
                       <div className="w-5 h-5 rounded-full bg-[#1c1d25] border border-white/10 flex items-center justify-center shrink-0">
                         <Check className="w-3 h-3 text-white" />
                       </div>
-                      <span className="text-neutral-300">Email support</span>
+                      <span className="text-neutral-300">Upload gambar, video, doc, pdf, dll</span>
                     </div>
 
                     <div className="flex items-center gap-3">
                       <div className="w-5 h-5 rounded-full bg-[#1c1d25] border border-white/10 flex items-center justify-center shrink-0">
                         <Check className="w-3 h-3 text-white" />
                       </div>
-                      <span className="text-neutral-300">Limited currency support (USD, EUR, IDR)</span>
+                      <span className="text-neutral-300">Kapasitas storage 512 MB</span>
                     </div>
 
                     <div className="flex items-center gap-3">
                       <div className="w-5 h-5 rounded-full bg-[#1c1d25] border border-white/10 flex items-center justify-center shrink-0">
                         <Check className="w-3 h-3 text-white" />
                       </div>
-                      <span className="text-neutral-300">Basic security features</span>
+                      <span className="text-neutral-300">Generate gambar</span>
                     </div>
                   </div>
                 </div>
