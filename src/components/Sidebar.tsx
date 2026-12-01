@@ -256,7 +256,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
             <div className="flex items-center gap-2.5 min-w-0">
               <MariaLogo size="sm" glow={true} />
               <h1 className="font-bold text-base tracking-tight text-slate-900 dark:text-white truncate">
-                Maria <span className="text-blue-600 dark:text-blue-400">AI</span>
+                Maria <span className="text-[var(--maria-accent,#2563eb)]">AI</span>
               </h1>
             </div>
 
@@ -334,7 +334,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                   onNavigateView('chat');
                   onClose();
                 }}
-                className="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-semibold text-[13px] mb-1.5 cursor-pointer"
+                className="w-full min-h-[44px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] hover:brightness-110 active:brightness-95 text-white font-semibold text-[13px] mb-1.5 transition cursor-pointer"
               >
                 <SquarePen className="w-4 h-4 shrink-0" />
                 <span>{isEn ? 'New chat' : 'New chat'}</span>
@@ -680,7 +680,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                   <button
                     type="button"
                     onClick={onOpenPlusModal}
-                    className="px-3 py-1 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold cursor-pointer"
+                    className="px-3 py-1 rounded-full bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] hover:brightness-110 text-white text-[11px] font-semibold cursor-pointer"
                   >
                     {isPlus ? 'VIP' : 'Upgrade'}
                   </button>
@@ -720,8 +720,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                   onClick={onOpenPlusModal}
                   className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer flex items-center gap-1 ${
                     isPlus
-                      ? 'bg-violet-600 text-white'
-                      : 'bg-blue-600 hover:bg-blue-700 text-white'
+                      ? 'bg-[var(--maria-accent,#7c3aed)] [background-image:var(--maria-accent-fill,none)] text-white'
+                      : 'bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] hover:brightness-110 text-white'
                   }`}
                 >
                   {isPlus && <Sparkles className="w-3 h-3" />}

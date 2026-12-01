@@ -23,7 +23,7 @@ import { MariaPlusModal } from './components/MariaPlusModal.tsx';
 import { MariaCompanionDock } from './components/MariaCompanionDock.tsx';
 import { analyzeMariaContext } from './lib/mariaContextAnalyzer.ts';
 import { Conversation, Message, AiMode, UserSettings, MediaAttachment } from './types/index.ts';
-import { DEFAULT_SETTINGS, VOICE_PERSONAS, ACCENT_COLORS } from './constants.ts';
+import { DEFAULT_SETTINGS, VOICE_PERSONAS, resolveEffectiveAccent } from './constants.ts';
 import { speechService } from './lib/speechService.ts';
 import { optimizeCookies, pruneLocalStorageBloat } from './lib/storageOptimizer.ts';
 import { detectLaunchAction, executeLaunch, LaunchAction } from './lib/actionLauncher.ts';
@@ -166,11 +166,17 @@ function AppContent() {
 
   // Apply Accent Color & Speech Dictionary dynamically whenever settings change
   useEffect(() => {
-    const foundAccent = ACCENT_COLORS.find((a) => a.id === (settings.accentColor || 'blue'));
-    const hex = foundAccent?.hex || '#2563eb';
-    document.documentElement.style.setProperty('--maria-accent', hex);
+    const foundAccent = resolveEffectiveAccent(
+      settings.accentColor,
+      Boolean(settings.isPlus)
+    );
+    document.documentElement.style.setProperty('--maria-accent', foundAccent.hex);
+    document.documentElement.style.setProperty(
+      '--maria-accent-fill',
+      foundAccent.gradient || 'none'
+    );
     speechService.setDictionary(settings.speechDictionary || []);
-  }, [settings.accentColor, settings.speechDictionary]);
+  }, [settings.accentColor, settings.isPlus, settings.speechDictionary]);
 
   const shouldAllowEmojis = (cfg: UserSettings): boolean => {
     return Boolean(

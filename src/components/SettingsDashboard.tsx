@@ -50,6 +50,8 @@ import {
   TONE_OPTIONS,
   VOICE_PERSONAS,
   ACCENT_COLORS,
+  AccentColorOption,
+  resolveEffectiveAccent,
   MARIA_PLUGINS,
 } from '../constants.ts';
 import { speechService, SpeechState } from '../lib/speechService.ts';
@@ -126,7 +128,7 @@ interface SettingSearchItem {
 const getSearchIndex = (isEn: boolean): SettingSearchItem[] => [
   { id: 'nickname', title: isEn ? 'User Display Name' : 'Nama Panggilan Pengguna', description: isEn ? 'Your personal greeting name' : 'Nama sapaan pribadi Anda', tab: 'general', tabLabel: 'General', keywords: 'nama name nickname user profil' },
   { id: 'appearance', title: isEn ? 'Theme Mode (System / Dark / Light)' : 'Mode Tampilan (Sistem / Gelap / Terang)', description: isEn ? 'Set interface theme preference' : 'Pilih tema antarmuka Maria AI', tab: 'general', tabLabel: 'General', keywords: 'theme dark light system oled mode gelap terang' },
-  { id: 'accent', title: isEn ? 'Accent Color' : 'Warna Aksen', description: isEn ? 'Choose highlight accent color' : 'Pilih warna aksen antarmuka Maria', tab: 'general', tabLabel: 'General', keywords: 'warna accent color biru cyan emerald violet amber rose' },
+  { id: 'accent', title: isEn ? 'Accent Color' : 'Warna Aksen', description: isEn ? 'Choose highlight accent color (Free & PLUS)' : 'Pilih warna aksen gratis & eksklusif Maria PLUS', tab: 'general', tabLabel: 'General', keywords: 'warna accent color biru cyan teal emerald indigo violet amber orange rose aurora gold prism jade platinum premium plus berbayar eksklusif' },
   { id: 'language', title: isEn ? 'Interface Language' : 'Bahasa Antarmuka', description: isEn ? 'Indonesian or English (US)' : 'Bahasa Indonesia atau English', tab: 'general', tabLabel: 'General', keywords: 'language bahasa interface indonesia english' },
   { id: 'fast-answers', title: isEn ? 'Fast Answers' : 'Jawaban Cepat', description: isEn ? 'Concise low-latency responses' : 'Prioritaskan jawaban lebih ringkas', tab: 'general', tabLabel: 'General', keywords: 'fast answers cepat' },
   { id: 'web-search', title: isEn ? 'Automatic Web Search' : 'Pencarian Web Otomatis', description: isEn ? 'Enable live Google Search by default' : 'Aktifkan penelusuran Google otomatis', tab: 'general', tabLabel: 'General', keywords: 'web search pencarian google' },
@@ -236,6 +238,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
 
   const [storageRefreshTick, setStorageRefreshTick] = useState(0);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
+  const [lockedAccentAttempt, setLockedAccentAttempt] = useState<AccentColorOption | null>(null);
 
   // Storage Tab State (Overview -> Browser Grid with Pilih item multi-select)
   const [storageViewMode, setStorageViewMode] = useState<'overview' | 'browser'>('overview');
@@ -359,10 +362,17 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
     });
   }, []);
 
-  const activeAccentHex = useMemo(() => {
-    const found = ACCENT_COLORS.find((a) => a.id === (settings.accentColor || 'blue'));
-    return found?.hex || '#2563eb';
-  }, [settings.accentColor]);
+  const effectiveAccent = useMemo(
+    () => resolveEffectiveAccent(settings.accentColor, Boolean(settings.isPlus)),
+    [settings.accentColor, settings.isPlus]
+  );
+  const activeAccentHex = effectiveAccent.hex;
+
+  useEffect(() => {
+    if (settings.isPlus) {
+      setLockedAccentAttempt(null);
+    }
+  }, [settings.isPlus]);
 
   const searchResults = useMemo(() => {
     const clean = searchQuery
@@ -2192,31 +2202,156 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                     </div>
                   </div>
 
-                  {/* Accent Color Circles */}
-                  <div className="py-3.5 flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className={titleCls}>{isEn ? 'Accent Color' : 'Warna Aksen'}</div>
-                      <div className={descCls}>{isEn ? 'Primary highlight across buttons & active tabs.' : 'Warna sorotan utama tombol dan menu aktif.'}</div>
+                  {/* Accent Color Circles (Free Standard + Paid Flagship Exclusive) */}
+                  <div className="py-3.5 space-y-3.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className={titleCls}>{isEn ? 'Accent Color' : 'Warna Aksen'}</div>
+                        <div className={descCls}>
+                          {isEn ? 'Primary highlight across buttons & active tabs' : 'Warna sorotan utama tombol dan menu aktif'}
+                          {' · '}
+                          <span className={isDark ? 'text-neutral-200 font-medium' : 'text-slate-700 font-medium'}>
+                            {effectiveAccent.label}
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {ACCENT_COLORS.map((acc) => {
-                        const isSelected = (settings.accentColor || 'blue') === acc.id;
-                        return (
+
+                    {/* Standard (Free) Colors */}
+                    <div className="space-y-1.5">
+                      <div className={`text-[11px] font-medium ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                        {isEn ? 'Standard · Free' : 'Standar · Gratis'}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {ACCENT_COLORS.filter((acc) => !acc.isPremium).map((acc) => {
+                          const isSelected = effectiveAccent.id === acc.id;
+                          return (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              title={acc.label}
+                              aria-label={acc.label}
+                              onClick={() => {
+                                setLockedAccentAttempt(null);
+                                handleUpdate('accentColor', acc.id);
+                              }}
+                              style={{ backgroundColor: acc.hex }}
+                              className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+                                isSelected
+                                  ? 'scale-110 ring-2 ring-offset-2 ring-slate-400/80'
+                                  : 'opacity-85 hover:opacity-100 hover:scale-105'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3.5 h-3.5 text-white stroke-[3]" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Flagship Exclusive (Paid / Maria PLUS) Colors */}
+                    <div className="space-y-1.5 pt-1">
+                      <div className={`flex items-center gap-1.5 text-[11px] font-medium ${isDark ? 'text-neutral-300' : 'text-slate-600'}`}>
+                        {settings.isPlus ? (
+                          <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        ) : (
+                          <Lock className="w-3 h-3 text-amber-500 shrink-0" />
+                        )}
+                        <span>
+                          {isEn
+                            ? 'Flagship Collection · Maria PLUS'
+                            : 'Koleksi Eksklusif · Maria PLUS'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {ACCENT_COLORS.filter((acc) => acc.isPremium).map((acc) => {
+                          const isLocked = !settings.isPlus;
+                          const isSelected = !isLocked && effectiveAccent.id === acc.id;
+                          const isPreviewed = lockedAccentAttempt?.id === acc.id;
+                          return (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              title={
+                                isLocked
+                                  ? `${acc.label} (${isEn ? 'Maria PLUS Exclusive' : 'Eksklusif Maria PLUS'})`
+                                  : acc.label
+                              }
+                              aria-label={
+                                isLocked
+                                  ? `${acc.label} - ${isEn ? 'Locked, requires Maria PLUS' : 'Terkunci, khusus Maria PLUS'}`
+                                  : acc.label
+                              }
+                              onClick={() => {
+                                if (isLocked) {
+                                  if (lockedAccentAttempt?.id === acc.id) {
+                                    onClose();
+                                    onOpenPlusModal?.();
+                                  } else {
+                                    setLockedAccentAttempt(acc);
+                                  }
+                                  return;
+                                }
+                                setLockedAccentAttempt(null);
+                                handleUpdate('accentColor', acc.id);
+                              }}
+                              style={{ background: acc.gradient || acc.hex }}
+                              className={`relative w-8 h-8 rounded-full flex items-center justify-center cursor-pointer transition-transform shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+                                isSelected || isPreviewed
+                                  ? 'scale-110 ring-2 ring-offset-2 ring-amber-400/90'
+                                  : isLocked
+                                  ? 'opacity-90 hover:opacity-100 hover:scale-105'
+                                  : 'opacity-90 hover:opacity-100 hover:scale-105'
+                              }`}
+                            >
+                              {isSelected ? (
+                                <Check className="w-3.5 h-3.5 text-white stroke-[3] drop-shadow" />
+                              ) : isLocked ? (
+                                <Lock className="w-3.5 h-3.5 text-white/95 drop-shadow" strokeWidth={2.25} />
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {lockedAccentAttempt && !settings.isPlus && (
+                        <div
+                          className={`mt-2.5 p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                            isDark
+                              ? 'bg-[#151722] border-[#292c3e] text-neutral-200'
+                              : 'bg-slate-50 border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="w-5 h-5 rounded-full shrink-0 ring-1 ring-white/20"
+                              style={{ background: lockedAccentAttempt.gradient || lockedAccentAttempt.hex }}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold truncate">
+                                {lockedAccentAttempt.label}
+                              </div>
+                              <div className={`text-[11px] truncate ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                                {isEn
+                                  ? 'Exclusive signature gradient available on Maria PLUS.'
+                                  : 'Warna gradien eksklusif tersedia untuk pengguna Maria PLUS.'}
+                              </div>
+                            </div>
+                          </div>
+
                           <button
-                            key={acc.id}
                             type="button"
-                            title={acc.label}
-                            aria-label={acc.label}
-                            onClick={() => handleUpdate('accentColor', acc.id)}
-                            style={{ backgroundColor: acc.hex }}
-                            className={`w-6 h-6 rounded-full flex items-center justify-center cursor-pointer transition-transform ${
-                              isSelected ? 'scale-110 ring-2 ring-offset-2 ring-slate-400/70' : 'opacity-80 hover:opacity-100'
-                            }`}
+                            onClick={() => {
+                              onClose();
+                              onOpenPlusModal?.();
+                            }}
+                            style={{ background: lockedAccentAttempt.gradient || lockedAccentAttempt.hex }}
+                            className="px-3.5 py-1.5 rounded-lg text-white text-xs font-semibold shadow-sm hover:brightness-110 transition whitespace-nowrap shrink-0 cursor-pointer"
                           >
-                            {isSelected && <Check className="w-3 h-3 text-white stroke-[3]" />}
+                            {isEn ? 'Unlock with PLUS' : 'Buka dengan PLUS'}
                           </button>
-                        );
-                      })}
+                        </div>
+                      )}
                     </div>
                   </div>
 

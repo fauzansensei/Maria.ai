@@ -1,4 +1,4 @@
-import { UserSettings, PromptStarter, MariaTone, ChatThread } from "./types.ts";
+import { UserSettings, PromptStarter, MariaTone, ChatThread, AccentColor } from "./types.ts";
 
 export const DEFAULT_MOCK_THREADS: ChatThread[] = [
   {
@@ -23,19 +23,88 @@ export const DEFAULT_WIDGETS = [
   { id: "maria-status", name: "Status Layanan", visible: true, order: 4 },
 ];
 
-export const ACCENT_COLORS: Array<{
-  id: 'blue' | 'cyan' | 'emerald' | 'purple' | 'amber' | 'rose';
+export interface AccentColorOption {
+  id: AccentColor;
   label: string;
   hex: string;
+  gradient?: string;
   ring: string;
-}> = [
-  { id: 'blue', label: 'Default (Blue)', hex: '#2563eb', ring: 'ring-blue-500' },
+  isPremium?: boolean;
+}
+
+export const ACCENT_COLORS: AccentColorOption[] = [
+  // Standard (Free) Accent Colors
+  { id: 'blue', label: 'Default Blue', hex: '#2563eb', ring: 'ring-blue-500' },
   { id: 'cyan', label: 'Sky Cyan', hex: '#06b6d4', ring: 'ring-cyan-500' },
+  { id: 'teal', label: 'Ocean Teal', hex: '#0d9488', ring: 'ring-teal-500' },
   { id: 'emerald', label: 'Emerald', hex: '#10b981', ring: 'ring-emerald-500' },
-  { id: 'purple', label: 'Violet', hex: '#8b5cf6', ring: 'ring-purple-500' },
-  { id: 'amber', label: 'Amber Gold', hex: '#f59e0b', ring: 'ring-amber-500' },
-  { id: 'rose', label: 'Rose Crimson', hex: '#f43f5e', ring: 'ring-rose-500' },
+  { id: 'indigo', label: 'Electric Indigo', hex: '#4f46e5', ring: 'ring-indigo-500' },
+  { id: 'purple', label: 'Soft Violet', hex: '#8b5cf6', ring: 'ring-purple-500' },
+  { id: 'amber', label: 'Warm Amber', hex: '#d97706', ring: 'ring-amber-500' },
+  { id: 'orange', label: 'Sunset Coral', hex: '#ea580c', ring: 'ring-orange-500' },
+  { id: 'rose', label: 'Rose Pink', hex: '#f43f5e', ring: 'ring-rose-500' },
+
+  // Flagship Exclusive (Paid / Maria PLUS) Accent Colors
+  {
+    id: 'aurora-velvet',
+    label: 'Aurora Velvet',
+    hex: '#7c3aed',
+    gradient: 'linear-gradient(135deg, #6366f1 0%, #9333ea 52%, #ec4899 100%)',
+    ring: 'ring-purple-500',
+    isPremium: true,
+  },
+  {
+    id: 'royal-gold',
+    label: 'Royal Champagne',
+    hex: '#b45309',
+    gradient: 'linear-gradient(135deg, #fbbf24 0%, #d97706 50%, #92400e 100%)',
+    ring: 'ring-amber-500',
+    isPremium: true,
+  },
+  {
+    id: 'midnight-prism',
+    label: 'Midnight Prism',
+    hex: '#0369a1',
+    gradient: 'linear-gradient(135deg, #38bdf8 0%, #2563eb 52%, #4338ca 100%)',
+    ring: 'ring-sky-500',
+    isPremium: true,
+  },
+  {
+    id: 'ruby-velvet',
+    label: 'Crimson Velvet',
+    hex: '#be123c',
+    gradient: 'linear-gradient(135deg, #fb7185 0%, #e11d48 52%, #881337 100%)',
+    ring: 'ring-rose-500',
+    isPremium: true,
+  },
+  {
+    id: 'emerald-luxe',
+    label: 'Imperial Jade',
+    hex: '#047857',
+    gradient: 'linear-gradient(135deg, #34d399 0%, #059669 52%, #064e3b 100%)',
+    ring: 'ring-emerald-500',
+    isPremium: true,
+  },
+  {
+    id: 'obsidian-platinum',
+    label: 'Obsidian Platinum',
+    hex: '#334155',
+    gradient: 'linear-gradient(135deg, #cbd5e1 0%, #475569 52%, #0f172a 100%)',
+    ring: 'ring-slate-500',
+    isPremium: true,
+  },
 ];
+
+export function resolveEffectiveAccent(
+  accentId?: AccentColor,
+  isPlus?: boolean
+): AccentColorOption {
+  const found = ACCENT_COLORS.find((a) => a.id === (accentId || 'blue'));
+  if (!found || (found.isPremium && !isPlus)) {
+    return ACCENT_COLORS[0];
+  }
+  return found;
+}
 
 export const MARIA_PLUGINS: Array<{
   id: string;

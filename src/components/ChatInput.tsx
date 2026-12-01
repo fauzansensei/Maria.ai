@@ -1502,7 +1502,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
               type="button"
               onClick={() => stopVoiceNote('send')}
               title={isEn ? 'Send voice note' : 'Kirim pesan suara'}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-md flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] hover:brightness-110 text-white shadow-md flex items-center justify-center cursor-pointer active:scale-95 transition"
             >
               <Send className="w-4 h-4 ml-0.5" />
             </button>

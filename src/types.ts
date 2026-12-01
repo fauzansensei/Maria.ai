@@ -8,7 +8,22 @@ export interface SpeechDictionaryEntry {
   pronunciation?: string;
 }
 
-export type AccentColor = 'blue' | 'cyan' | 'emerald' | 'purple' | 'amber' | 'rose';
+export type AccentColor =
+  | 'blue'
+  | 'cyan'
+  | 'teal'
+  | 'emerald'
+  | 'indigo'
+  | 'purple'
+  | 'amber'
+  | 'orange'
+  | 'rose'
+  | 'aurora-velvet'
+  | 'royal-gold'
+  | 'midnight-prism'
+  | 'ruby-velvet'
+  | 'emerald-luxe'
+  | 'obsidian-platinum';
 
 export interface NotificationPreferences {
   soundEnabled: boolean;
