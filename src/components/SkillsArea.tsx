@@ -16,6 +16,7 @@ import {
   Link2,
   Loader2,
   FileText,
+  Copy,
 } from 'lucide-react';
 import { UserSettings } from '../types.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
@@ -98,6 +99,92 @@ const SkillGlyph: React.FC<{ iconKey?: SkillIconKey; className?: string }> = ({
       return <Lightbulb className={className} strokeWidth={1.75} />;
     case 'code':
       return <Code2 className={className} strokeWidth={1.75} />;
+    case 'docx':
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.85}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="4" y="4" width="16" height="16" rx="3.5" />
+          <path d="M8.5 9.2h7" />
+          <path d="M8.5 12.2h7" />
+          <path d="M8.5 15.2h4.2" />
+        </svg>
+      );
+    case 'pdf':
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.85}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="4" y="4" width="16" height="16" rx="3.5" />
+          <path d="M12 7.8c-.9 2.4-2.2 5.4-4 7.7-.6.7.2 1.5 1 1.1 2.2-1 4.9-1.7 7-1.4.8.1 1.1-.8.5-1.3-1.6-1.4-3.3-3.6-4.5-6.1Z" />
+        </svg>
+      );
+    case 'pptx':
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.85}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="8.25" />
+          <path d="M12 3.75V12h8.25" />
+        </svg>
+      );
+    case 'creator':
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.85}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="2.6" />
+          <path d="M16 5.3l2.7 4.9h-5.4L16 5.3Z" />
+          <circle cx="8" cy="16" r="2.6" />
+          <rect x="13.4" y="13.4" width="5.2" height="5.2" rx="1.6" />
+        </svg>
+      );
+    case 'xlsx':
+      return (
+        <svg
+          className={className}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.85}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="2.6" />
+          <path d="M16 5.3l2.7 4.9h-5.4L16 5.3Z" />
+          <circle cx="8" cy="16" r="2.6" />
+          <circle cx="16" cy="16" r="2.6" />
+        </svg>
+      );
     default:
       return <Sparkles className={className} strokeWidth={1.75} />;
   }
@@ -124,6 +211,7 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
     // Detail & Run Sheet
     const [selectedSkill, setSelectedSkill] = useState<SkillItem | null>(null);
     const [quickTask, setQuickTask] = useState('');
+    const [copiedInstructions, setCopiedInstructions] = useState(false);
 
     // Create / Import Custom Skill Modal
     const [showCreateModal, setShowCreateModal] = useState(false);
@@ -183,22 +271,34 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
         const desc = (
           isEn ? skill.descriptionEn || skill.description : skill.description
         ).toLowerCase();
+        const slug = (skill.slug || '').toLowerCase();
         return (
           title.includes(normalizedQuery) ||
           desc.includes(normalizedQuery) ||
+          slug.includes(normalizedQuery) ||
           skill.category.toLowerCase().includes(normalizedQuery)
         );
       });
     }, [allSkills, normalizedQuery, isEn]);
 
+    const workflowAndCustomSkills = useMemo(
+      () => filteredSkills.filter((s) => s.skillGroup !== 'built-in'),
+      [filteredSkills]
+    );
+
+    const builtInCardSkills = useMemo(
+      () => filteredSkills.filter((s) => s.skillGroup === 'built-in'),
+      [filteredSkills]
+    );
+
     const activeSkills = useMemo(
-      () => filteredSkills.filter((s) => isSkillActive(s)),
-      [filteredSkills, enabledIds, settings.customPrompt]
+      () => workflowAndCustomSkills.filter((s) => isSkillActive(s)),
+      [workflowAndCustomSkills, enabledIds, settings.customPrompt]
     );
 
     const inactiveSkills = useMemo(
-      () => filteredSkills.filter((s) => !isSkillActive(s)),
-      [filteredSkills, enabledIds, settings.customPrompt]
+      () => workflowAndCustomSkills.filter((s) => !isSkillActive(s)),
+      [workflowAndCustomSkills, enabledIds, settings.customPrompt]
     );
 
     const handleToggleSkill = (skill: SkillItem, e?: React.MouseEvent) => {
@@ -403,12 +503,14 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
           tabIndex={0}
           onClick={() => {
             setQuickTask('');
+            setCopiedInstructions(false);
             setSelectedSkill(skill);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               setQuickTask('');
+              setCopiedInstructions(false);
               setSelectedSkill(skill);
             }
           }}
@@ -451,6 +553,82 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
               active
                 ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10'
                 : 'text-slate-600 dark:text-neutral-300 hover:bg-slate-200/70 dark:hover:bg-white/10'
+            }`}
+          >
+            {active ? (
+              <Check className="w-5 h-5" strokeWidth={2} />
+            ) : (
+              <Plus className="w-5 h-5" strokeWidth={1.75} />
+            )}
+          </button>
+        </div>
+      );
+    };
+
+    const renderBuiltInCard = (skill: SkillItem) => {
+      const active = isSkillActive(skill);
+      const title = isEn ? skill.nameEn || skill.name : skill.name;
+      const desc = isEn
+        ? skill.descriptionEn || skill.description
+        : skill.description;
+
+      return (
+        <div
+          key={skill.id}
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            setQuickTask('');
+            setCopiedInstructions(false);
+            setSelectedSkill(skill);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setQuickTask('');
+              setCopiedInstructions(false);
+              setSelectedSkill(skill);
+            }
+          }}
+          className="w-full px-4 py-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.06] bg-slate-50/90 dark:bg-[#1a1a1d] hover:bg-slate-100/90 dark:hover:bg-[#222226] flex items-center justify-between gap-3.5 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        >
+          <div className="flex items-center gap-4 min-w-0 flex-1">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                active
+                  ? 'text-blue-600 dark:text-blue-400 bg-blue-500/10 dark:bg-blue-500/15'
+                  : 'text-slate-700 dark:text-neutral-200'
+              }`}
+            >
+              <SkillGlyph iconKey={skill.icon} className="w-6 h-6" />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="text-[15px] font-medium text-slate-900 dark:text-neutral-100 truncate leading-snug">
+                {title}
+              </div>
+              <p className="text-[13px] text-slate-500 dark:text-[#9898a2] truncate mt-0.5 leading-snug">
+                {desc}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => handleToggleSkill(skill, e)}
+            aria-label={
+              active
+                ? isEn
+                  ? `Deactivate ${title}`
+                  : `Nonaktifkan ${title}`
+                : isEn
+                ? `Activate ${title}`
+                : `Aktifkan ${title}`
+            }
+            className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full shrink-0 transition-colors cursor-pointer ${
+              active
+                ? 'text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10'
+                : 'text-slate-500 dark:text-neutral-400 hover:bg-slate-200/70 dark:hover:bg-white/10'
             }`}
           >
             {active ? (
@@ -620,7 +798,7 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
 
             {/* Inactive Skills Group */}
             {inactiveSkills.length > 0 && (
-              <section>
+              <section className="mb-6">
                 <button
                   type="button"
                   onClick={() => setInactiveExpanded((prev) => !prev)}
@@ -643,6 +821,18 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
                     {inactiveSkills.map(renderSkillRow)}
                   </div>
                 )}
+              </section>
+            )}
+
+            {/* Built-in Skills Section (Word Documents, PDFs, Presentations, Skill Creator, Spreadsheets) */}
+            {builtInCardSkills.length > 0 && (
+              <section className="mt-2">
+                <div className="text-[13px] font-medium text-slate-500 dark:text-[#9898a2] mb-2.5">
+                  Built-in
+                </div>
+                <div className="space-y-2.5">
+                  {builtInCardSkills.map(renderBuiltInCard)}
+                </div>
               </section>
             )}
 
@@ -669,64 +859,119 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
         {/* Skill Detail & Quick Run Sheet */}
         {selectedSkill && (
           <div
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+            className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
             onClick={() => setSelectedSkill(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#121318] border border-slate-200 dark:border-[#24262f] p-5 sm:p-6 space-y-5 shadow-2xl"
+              className="w-full sm:max-w-xl max-h-[90dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#121318] border border-slate-200 dark:border-[#24262f] shadow-2xl"
             >
-              <div className="w-10 h-1 bg-slate-300 dark:bg-neutral-700 rounded-full mx-auto sm:hidden" />
+              {/* Fixed Sheet Header */}
+              <div className="px-5 sm:px-6 pt-3 sm:pt-5 pb-3.5 border-b border-slate-100 dark:border-[#1f212a] shrink-0">
+                <div className="w-10 h-1 bg-slate-300 dark:bg-neutral-700 rounded-full mx-auto mb-3 sm:hidden" />
 
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-11 h-11 rounded-full bg-slate-100 dark:bg-[#1f2026] text-slate-800 dark:text-neutral-100 flex items-center justify-center shrink-0">
-                    <SkillGlyph iconKey={selectedSkill.icon} className="w-5 h-5" />
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-full bg-slate-100 dark:bg-[#1f2026] text-slate-800 dark:text-neutral-100 flex items-center justify-center shrink-0">
+                      <SkillGlyph iconKey={selectedSkill.icon} className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-base font-semibold text-slate-900 dark:text-white truncate">
+                        {isEn
+                          ? selectedSkill.nameEn || selectedSkill.name
+                          : selectedSkill.name}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-neutral-400">
+                        {selectedSkill.category}
+                        {' · '}
+                        {isSkillActive(selectedSkill)
+                          ? isEn
+                            ? 'Active'
+                            : 'Aktif'
+                          : isEn
+                          ? 'Inactive'
+                          : 'Nonaktif'}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-base font-semibold text-slate-900 dark:text-white truncate">
-                      {isEn
-                        ? selectedSkill.nameEn || selectedSkill.name
-                        : selectedSkill.name}
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-neutral-400">
-                      {selectedSkill.category}
-                      {' · '}
-                      {isSkillActive(selectedSkill)
-                        ? isEn
-                          ? 'Active'
-                          : 'Aktif'
-                        : isEn
-                        ? 'Inactive'
-                        : 'Nonaktif'}
-                    </p>
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSkill(null)}
+                    aria-label={isEn ? 'Close' : 'Tutup'}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                  >
+                    <X className="w-4.5 h-4.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Body: Name (slug), Description, full Instructions */}
+              <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-500 dark:text-neutral-400 block">
+                    {isEn ? 'Name' : 'Nama'}
+                  </label>
+                  <div className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-[#24262f] bg-slate-50 dark:bg-[#17181f] text-xs font-mono text-slate-800 dark:text-neutral-200 select-all">
+                    {selectedSkill.slug ||
+                      selectedSkill.name
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '-')
+                        .replace(/^-|-$/g, '')}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedSkill(null)}
-                  aria-label={isEn ? 'Close' : 'Tutup'}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                >
-                  <X className="w-4.5 h-4.5" />
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                <p className="text-sm text-slate-700 dark:text-neutral-200 leading-relaxed">
-                  {isEn
-                    ? selectedSkill.descriptionEn || selectedSkill.description
-                    : selectedSkill.description}
-                </p>
-
-                <div className="rounded-2xl border border-slate-200 dark:border-[#24262f] bg-slate-50 dark:bg-[#0b0c10] p-3.5">
-                  <div className="text-[11px] font-medium text-slate-500 dark:text-neutral-400 mb-1">
-                    {isEn ? 'Skill Instruction' : 'Instruksi Skill'}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-500 dark:text-neutral-400 block">
+                    {isEn ? 'Description' : 'Deskripsi'}
+                  </label>
+                  <div className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-[#24262f] bg-slate-50 dark:bg-[#17181f] text-sm text-slate-700 dark:text-neutral-200 leading-relaxed">
+                    {isEn
+                      ? selectedSkill.descriptionEn || selectedSkill.description
+                      : selectedSkill.description}
                   </div>
-                  <p className="text-xs text-slate-700 dark:text-neutral-300 leading-relaxed">
-                    {selectedSkill.promptTemplate}
-                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-slate-500 dark:text-neutral-400 block">
+                      {isEn ? 'Instructions' : 'Instruksi'}
+                    </label>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(
+                            selectedSkill.promptTemplate
+                          );
+                          setCopiedInstructions(true);
+                          window.setTimeout(
+                            () => setCopiedInstructions(false),
+                            1800
+                          );
+                        } catch {}
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                    >
+                      {copiedInstructions ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                          <span>{isEn ? 'Copied' : 'Disalin'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>{isEn ? 'Copy' : 'Salin'}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 dark:border-[#24262f] bg-slate-50 dark:bg-[#0b0c10] p-4 max-h-[38dvh] overflow-y-auto">
+                    <pre className="whitespace-pre-wrap break-words font-sans text-[12.5px] text-slate-700 dark:text-neutral-300 leading-relaxed">
+                      {selectedSkill.promptTemplate}
+                    </pre>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">
@@ -749,52 +994,61 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
                 </div>
               </div>
 
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleToggleSkill(selectedSkill)}
-                  className="flex-1 h-11 rounded-full border border-slate-200 dark:border-[#2a2c36] text-slate-800 dark:text-neutral-100 hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {isSkillActive(selectedSkill) ? (
-                    <>
-                      <X className="w-3.5 h-3.5" />
-                      <span>{isEn ? 'Deactivate' : 'Nonaktifkan'}</span>
-                    </>
-                  ) : (
-                    <>
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{isEn ? 'Activate Skill' : 'Aktifkan Skill'}</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = selectedSkill;
-                    const task = quickTask.trim();
-                    setSelectedSkill(null);
-                    onRunSkillInChat(target, task);
-                  }}
-                  className="flex-1 h-11 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-slate-950 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>{isEn ? 'Run in Chat' : 'Jalankan di Chat'}</span>
-                </button>
-              </div>
-
-              {!selectedSkill.isBuiltIn && (
-                <div className="pt-1 flex justify-center">
+              {/* Pinned Sheet Footer Actions */}
+              <div className="px-5 sm:px-6 pt-3 pb-5 border-t border-slate-100 dark:border-[#1f212a] space-y-2.5 shrink-0 bg-white dark:bg-[#121318]">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={() => handleDeleteSkill(selectedSkill)}
-                    className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1.5 py-1 cursor-pointer"
+                    onClick={() => handleToggleSkill(selectedSkill)}
+                    className="flex-1 h-11 rounded-full border border-slate-200 dark:border-[#2a2c36] text-slate-800 dark:text-neutral-100 hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{isEn ? 'Delete custom skill' : 'Hapus skill kustom'}</span>
+                    {isSkillActive(selectedSkill) ? (
+                      <>
+                        <X className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'Deactivate' : 'Nonaktifkan'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{isEn ? 'Activate Skill' : 'Aktifkan Skill'}</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = selectedSkill;
+                      const task = quickTask.trim();
+                      if (!isSkillActive(target)) {
+                        const nextIds = Array.from(
+                          new Set([...enabledIds, target.id])
+                        );
+                        onUpdateSettings({ enabledSkillIds: nextIds });
+                      }
+                      setSelectedSkill(null);
+                      onRunSkillInChat(target, task);
+                    }}
+                    className="flex-1 h-11 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-slate-950 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5" />
+                    <span>{isEn ? 'Run in Chat' : 'Jalankan di Chat'}</span>
                   </button>
                 </div>
-              )}
+
+                {!selectedSkill.isBuiltIn && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSkill(selectedSkill)}
+                      className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline inline-flex items-center gap-1.5 py-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Delete custom skill' : 'Hapus skill kustom'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
