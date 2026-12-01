@@ -451,6 +451,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                         {isEn ? 'Plugins & Connectors' : 'Plugins / Konektor'}
                       </span>
                     </span>
+                    <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 shrink-0">
+                      Coming soon
+                    </span>
                   </button>
 
                   <button

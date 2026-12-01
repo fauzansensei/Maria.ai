@@ -2717,38 +2717,19 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                     </span>
                   </div>
 
-                  {MARIA_PLUGINS.map((plugin) => {
-                    const pDisplay = isEn ? EN_PLUGIN_MAP[plugin.id] || plugin : plugin;
-                    const enabled = activePluginIds.includes(plugin.id);
-                    return (
-                      <div key={plugin.id} className="py-3 flex items-center justify-between gap-4">
-                        <div className="min-w-0">
-                          <div className={titleCls}>{pDisplay.name}</div>
-                          <div className={descCls}>{pDisplay.description}</div>
-                        </div>
-                        {renderToggle(enabled, () => handleTogglePlugin(plugin.id), pDisplay.name)}
+                  <div className="py-3.5 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className={titleCls}>{isEn ? 'Plugins & External Connectors' : 'Plugin & Konektor Eksternal'}</div>
+                      <div className={descCls}>
+                        {isEn
+                          ? 'Third-party app connectors and custom plugin directory are coming soon.'
+                          : 'Integrasi konektor pihak ketiga dan direktori plugin kustom akan segera hadir.'}
                       </div>
-                    );
-                  })}
-
-                  {onOpenPluginsDirectory && (
-                    <div className="py-3.5 flex items-center justify-between gap-4">
-                      <div className="min-w-0">
-                        <div className={titleCls}>{isEn ? 'Plugins Directory' : 'Direktori Plugin Lengkap'}</div>
-                        <div className={descCls}>{isEn ? `${activePluginIds.length} of ${MARIA_PLUGINS.length} connectors active.` : `${activePluginIds.length} dari ${MARIA_PLUGINS.length} konektor sedang aktif.`}</div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose();
-                          onOpenPluginsDirectory();
-                        }}
-                        className={actionBtnCls}
-                      >
-                        {isEn ? 'Open Directory' : 'Buka Direktori'}
-                      </button>
                     </div>
-                  )}
+                    <span className={`text-xs font-medium shrink-0 ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                      Coming soon
+                    </span>
+                  </div>
                 </div>
               )}
 

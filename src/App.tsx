@@ -2135,6 +2135,7 @@ function AppContent() {
             onOpenScienceScout={() => setIsScienceScoutOpen(true)}
             onOpenImageStudio={() => handleOpenImageStudio()}
             onOpenCanvasCode={() => setIsCanvasCodeOpen(true)}
+            onNavigateView={(view) => setActiveView(view)}
           />
         )}
 
