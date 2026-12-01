@@ -5,14 +5,17 @@ import {
   Camera,
   Mic,
   Folder,
-  Wand2,
-  Sparkles,
+  Palette,
+  Compass,
   Globe,
-  Music2,
-  Layout,
+  AudioLines,
+  Code2,
   ChevronRight,
+  Lock,
+  Sparkles,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext.tsx';
+import { MariaLogo } from './MariaLogo.tsx';
 
 export interface ActionBottomSheetProps {
   isOpen: boolean;
@@ -55,136 +58,132 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
   const { isEn } = useLanguage();
   if (!isOpen) return null;
 
+  const quickActions = [
+    {
+      id: 'photos',
+      label: isEn ? 'Photos & Videos' : 'Foto & Video',
+      icon: ImageIcon,
+      onClick: () => {
+        onClose();
+        onSelectPhotosVideos();
+      },
+    },
+    {
+      id: 'camera',
+      label: isEn ? 'Camera' : 'Kamera',
+      icon: Camera,
+      onClick: () => {
+        onClose();
+        onSelectCamera();
+      },
+    },
+    {
+      id: 'voice',
+      label: isEn ? 'Voice' : 'Suara',
+      icon: Mic,
+      onClick: () => {
+        onClose();
+        onSelectVoice();
+      },
+    },
+    {
+      id: 'files',
+      label: isEn ? 'Files' : 'Berkas',
+      icon: Folder,
+      onClick: () => {
+        onClose();
+        onSelectFiles();
+      },
+    },
+  ];
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={isEn ? 'Actions and Attachments Menu' : 'Menu Aksi dan Lampiran'}
-      className="fixed inset-0 z-50 bg-black/70 flex items-end justify-center animate-in fade-in duration-100 select-none p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/50 dark:bg-black/70 backdrop-blur-[2px] flex items-end sm:items-center justify-center animate-in fade-in duration-100 select-none p-0 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           onClose();
         }
       }}
     >
-      <div className="w-full max-w-lg bg-[#14151b] border-t sm:border border-slate-800/80 rounded-t-[32px] sm:rounded-3xl p-5 pb-6 text-white shadow-2xl animate-in slide-in-from-bottom-4 duration-150 ease-out">
-        {/* Top Drag Indicator Pill */}
-        <div className="w-12 h-1.5 bg-slate-700/80 rounded-full mx-auto mb-3 cursor-grab" />
+      <div className="w-full max-w-lg bg-white dark:bg-[#121318] border-t sm:border border-slate-200 dark:border-[#24262f] rounded-t-[28px] sm:rounded-3xl p-5 pb-6 text-slate-900 dark:text-white shadow-2xl animate-in slide-in-from-bottom-4 duration-150 ease-out">
+        {/* Top Drag Handle */}
+        <div className="w-10 h-1 bg-slate-300 dark:bg-neutral-700 rounded-full mx-auto mb-3.5 sm:hidden" />
 
-        {/* Header Bar with Centered 4-point Sparkle and Top-Right Close Button */}
+        {/* Header Bar with Maria Branding & Close Button */}
         <div className="relative flex items-center justify-between mb-5 px-1">
-          <div className="w-8" /> {/* Balance spacer */}
-          
-          {/* Centered Sparkle Star */}
-          <div className="flex items-center justify-center">
-            <svg
-              className="w-7 h-7 text-white fill-white"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-            >
-              <path d="M12 0L14.7 9.3L24 12L14.7 14.7L12 24L9.3 14.7L0 12L9.3 9.3L12 0Z" />
-            </svg>
+          <div className="w-9" />
+
+          <div className="flex items-center gap-2">
+            <MariaLogo size="xs" />
+            <span className="text-sm font-semibold tracking-tight text-slate-900 dark:text-white">
+              Maria <span className="text-[var(--maria-accent,#2563eb)]">AI</span>
+            </span>
           </div>
 
-          {/* Close Button */}
           <button
             type="button"
             onClick={onClose}
             aria-label={isEn ? 'Close Menu' : 'Tutup Menu'}
-            className="w-8 h-8 rounded-full bg-[#1f212a] hover:bg-[#282a36] text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+            className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#1e2028] dark:hover:bg-[#282a36] text-slate-600 hover:text-slate-900 dark:text-neutral-300 dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={2} />
           </button>
         </div>
 
-        {/* Horizontal Row of 4 Circular Action Buttons */}
-        <div className="grid grid-cols-4 gap-2 px-1 mb-6">
-          {/* Photos & Videos */}
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onSelectPhotosVideos();
-            }}
-            className="flex flex-col items-center group cursor-pointer"
-          >
-            <div className="w-14 h-14 rounded-full bg-[#20222c] group-hover:bg-[#2b2d3b] border border-slate-700/40 flex items-center justify-center text-slate-200 group-hover:text-white transition-all shadow-sm active:scale-95">
-              <ImageIcon className="w-6 h-6 stroke-[1.8]" />
-            </div>
-            <span className="text-xs text-slate-300 font-medium mt-2 text-center leading-tight">
-              Photos & Videos
-            </span>
-          </button>
-
-          {/* Camera */}
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onSelectCamera();
-            }}
-            className="flex flex-col items-center group cursor-pointer"
-          >
-            <div className="w-14 h-14 rounded-full bg-[#20222c] group-hover:bg-[#2b2d3b] border border-slate-700/40 flex items-center justify-center text-slate-200 group-hover:text-white transition-all shadow-sm active:scale-95">
-              <Camera className="w-6 h-6 stroke-[1.8]" />
-            </div>
-            <span className="text-xs text-slate-300 font-medium mt-2 text-center leading-tight">
-              Camera
-            </span>
-          </button>
-
-          {/* Voice */}
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onSelectVoice();
-            }}
-            className="flex flex-col items-center group cursor-pointer"
-          >
-            <div className="w-14 h-14 rounded-full bg-[#20222c] group-hover:bg-[#2b2d3b] border border-slate-700/40 flex items-center justify-center text-slate-200 group-hover:text-white transition-all shadow-sm active:scale-95">
-              <Mic className="w-6 h-6 stroke-[1.8]" />
-            </div>
-            <span className="text-xs text-slate-300 font-medium mt-2 text-center leading-tight">
-              Voice
-            </span>
-          </button>
-
-          {/* Files */}
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onSelectFiles();
-            }}
-            className="flex flex-col items-center group cursor-pointer"
-          >
-            <div className="w-14 h-14 rounded-full bg-[#20222c] group-hover:bg-[#2b2d3b] border border-slate-700/40 flex items-center justify-center text-slate-200 group-hover:text-white transition-all shadow-sm active:scale-95">
-              <Folder className="w-6 h-6 stroke-[1.8]" />
-            </div>
-            <span className="text-xs text-slate-300 font-medium mt-2 text-center leading-tight">
-              Files
-            </span>
-          </button>
+        {/* 4 Circular Quick Capture Actions */}
+        <div className="grid grid-cols-4 gap-2 px-1 mb-5">
+          {quickActions.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                className="flex flex-col items-center group cursor-pointer focus-visible:outline-none"
+              >
+                <div className="w-13 h-13 rounded-full bg-slate-100 group-hover:bg-slate-200/80 dark:bg-[#1d1f26] dark:group-hover:bg-[#262832] border border-slate-200/80 dark:border-white/[0.06] flex items-center justify-center text-slate-700 group-hover:text-slate-950 dark:text-neutral-200 dark:group-hover:text-white transition-colors active:scale-95">
+                  <Icon className="w-5 h-5" strokeWidth={1.75} />
+                </div>
+                <span className="text-[11.5px] text-slate-600 dark:text-neutral-300 font-medium mt-2 text-center leading-tight">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Feature Action List Items */}
-        <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+        <div className="space-y-1 pt-3 border-t border-slate-100 dark:border-[#1f212a]">
           {!isPlus && (
             <div
+              role="button"
+              tabIndex={0}
               onClick={() => {
                 onClose();
                 onOpenPlusModal?.();
               }}
-              className="mb-2 p-2.5 rounded-2xl bg-gradient-to-r from-indigo-950/60 to-purple-950/60 border border-indigo-500/30 flex items-center justify-between cursor-pointer hover:border-indigo-500/60 transition group"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onClose();
+                  onOpenPlusModal?.();
+                }
+              }}
+              className="mb-2.5 p-3 rounded-2xl bg-slate-50 hover:bg-slate-100/80 dark:bg-[#191b22] dark:hover:bg-[#20222b] border border-slate-200/90 dark:border-white/[0.07] flex items-center justify-between gap-3 cursor-pointer transition-colors"
             >
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-indigo-400 group-hover:scale-110 transition-transform" />
-                <span className="text-xs font-semibold text-indigo-200">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-full bg-white dark:bg-[#242632] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0 text-[var(--maria-accent,#2563eb)]">
+                  <Sparkles className="w-4 h-4" strokeWidth={1.85} />
+                </div>
+                <span className="text-xs font-medium text-slate-800 dark:text-neutral-200 truncate">
                   {isEn ? 'Unlock all smart features with Maria PLUS' : 'Buka Semua Fitur Cerdas dengan Maria PLUS'}
                 </span>
               </div>
-              <span className="text-[10px] font-bold text-white bg-indigo-600 px-2 py-0.5 rounded-full shadow-xs">
+              <span className="px-3 py-1 rounded-full bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] text-white text-[11px] font-semibold shrink-0 shadow-xs">
                 Upgrade
               </span>
             </div>
@@ -197,29 +196,31 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
               onClose();
               onOpenImageStudio();
             }}
-            className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-[#1c1e28] active:bg-[#222432] transition-colors text-left group cursor-pointer"
+            className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-2xl hover:bg-slate-100/80 dark:hover:bg-white/[0.04] transition-colors text-left group cursor-pointer"
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-purple-950/60 border border-purple-500/30 text-purple-400 flex items-center justify-center shrink-0 shadow-xs">
-                <Wand2 className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-[#1d1f26] text-slate-700 dark:text-neutral-200 flex items-center justify-center shrink-0">
+                <Palette className="w-[18px] h-[18px]" strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-100 group-hover:text-white truncate flex items-center gap-1.5">
-                  <span>{isEn ? 'Images (AI Image)' : 'Images (Gambar AI)'}</span>
-                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 font-bold">
-                    Free / 4K
+                <div className="text-sm font-medium text-slate-900 dark:text-neutral-100 truncate">
+                  {isEn ? 'Images (AI Studio)' : 'Images (Gambar AI)'}
+                  <span className="text-xs font-normal text-slate-500 dark:text-neutral-400">
+                    {' · Free / 4K'}
                   </span>
                 </div>
-                <div className="text-xs text-slate-400 truncate mt-0.5">
+                <div className="text-xs text-slate-500 dark:text-[#9898a2] truncate mt-0.5">
                   {isEn ? 'Create and edit HD images with Gemini 3.1' : 'Buat dan edit gambar HD dengan model Gemini 3.1'}
                 </div>
               </div>
             </div>
-            <ChevronRight className="w-5 h-5 text-slate-500 group-hover:text-slate-300 shrink-0 ml-2" />
+            <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-200 shrink-0 ml-2" />
           </button>
 
-          {/* 2. Deep Research (Pencarian Mendalam) - With Toggle Switch */}
+          {/* 2. Deep Research */}
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => {
               if (!isPlus) {
                 onClose();
@@ -228,31 +229,52 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
               }
               onToggleDeepResearch();
             }}
-            className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-[#1c1e28] active:bg-[#222432] transition-colors text-left cursor-pointer select-none"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (!isPlus) {
+                  onClose();
+                  onOpenPlusModal?.();
+                  return;
+                }
+                onToggleDeepResearch();
+              }
+            }}
+            className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-2xl hover:bg-slate-100/80 dark:hover:bg-white/[0.04] transition-colors text-left cursor-pointer select-none"
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-emerald-950/60 border border-emerald-500/30 text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
-                <Sparkles className="w-5 h-5" />
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                  deepResearchActive
+                    ? 'bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] text-white'
+                    : 'bg-slate-100 dark:bg-[#1d1f26] text-slate-700 dark:text-neutral-200'
+                }`}
+              >
+                <Compass className="w-[18px] h-[18px]" strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-100 truncate flex items-center gap-1.5">
-                  <span>{isEn ? 'Deep Research' : 'Deep Research (Pencarian Mendalam)'}</span>
+                <div className="text-sm font-medium text-slate-900 dark:text-neutral-100 truncate flex items-center gap-1.5">
+                  <span className="truncate">
+                    {isEn ? 'Deep Research' : 'Deep Research (Pencarian Mendalam)'}
+                  </span>
                   {!isPlus && (
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-bold border border-indigo-500/30">
-                      PLUS
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-neutral-400 shrink-0">
+                      <span>·</span>
+                      <Lock className="w-3 h-3" strokeWidth={2} />
+                      <span>PLUS</span>
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-slate-400 truncate mt-0.5">
+                <div className="text-xs text-slate-500 dark:text-[#9898a2] truncate mt-0.5">
                   {isEn ? 'Comprehensive research & analysis reports' : 'Laporan riset & analisis komprehensif'}
                 </div>
               </div>
             </div>
-            {/* Emerald Green Toggle Switch */}
             <button
               type="button"
               role="switch"
               aria-checked={deepResearchActive}
+              aria-label={isEn ? 'Toggle Deep Research' : 'Aktifkan Deep Research'}
               onClick={(e) => {
                 e.stopPropagation();
                 if (!isPlus) {
@@ -262,52 +284,70 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
                 }
                 onToggleDeepResearch();
               }}
-              className={`w-12 h-7 rounded-full p-1 transition-colors duration-200 ease-in-out shrink-0 ml-2 focus:outline-none cursor-pointer ${
-                deepResearchActive ? 'bg-emerald-500' : 'bg-slate-700'
+              className={`w-11 h-6.5 rounded-full p-0.5 transition-colors duration-200 ease-in-out shrink-0 ml-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer ${
+                deepResearchActive
+                  ? 'bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)]'
+                  : 'bg-slate-200 dark:bg-[#2a2d38]'
               }`}
             >
               <div
-                className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform duration-200 ease-in-out ${
-                  deepResearchActive ? 'translate-x-5' : 'translate-x-0'
+                className={`w-5.5 h-5.5 rounded-full bg-white shadow-sm transform transition-transform duration-200 ease-in-out ${
+                  deepResearchActive ? 'translate-x-4.5' : 'translate-x-0'
                 }`}
               />
             </button>
           </div>
 
-          {/* 3. Web Search (Pencarian Web) - With Toggle Switch */}
+          {/* 3. Web Search */}
           <div
+            role="button"
+            tabIndex={0}
             onClick={onToggleWebSearch}
-            className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-[#1c1e28] active:bg-[#222432] transition-colors text-left cursor-pointer select-none"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onToggleWebSearch();
+              }
+            }}
+            className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-2xl hover:bg-slate-100/80 dark:hover:bg-white/[0.04] transition-colors text-left cursor-pointer select-none"
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-blue-950/60 border border-blue-500/30 text-blue-400 flex items-center justify-center shrink-0 shadow-xs">
-                <Globe className="w-5 h-5" />
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                  webSearchActive
+                    ? 'bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] text-white'
+                    : 'bg-slate-100 dark:bg-[#1d1f26] text-slate-700 dark:text-neutral-200'
+                }`}
+              >
+                <Globe className="w-[18px] h-[18px]" strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-100 truncate">
+                <div className="text-sm font-medium text-slate-900 dark:text-neutral-100 truncate">
                   {isEn ? 'Web Search' : 'Web Search (Pencarian Web)'}
                 </div>
-                <div className="text-xs text-slate-400 truncate mt-0.5">
+                <div className="text-xs text-slate-500 dark:text-[#9898a2] truncate mt-0.5">
                   {isEn ? 'Access live news & Google Search results' : 'Akses berita & info live Google Search'}
                 </div>
               </div>
             </div>
-            {/* Blue Toggle Switch */}
             <button
               type="button"
               role="switch"
               aria-checked={webSearchActive}
+              aria-label={isEn ? 'Toggle Web Search' : 'Aktifkan Web Search'}
               onClick={(e) => {
                 e.stopPropagation();
                 onToggleWebSearch();
               }}
-              className={`w-12 h-7 rounded-full p-1 transition-colors duration-200 ease-in-out shrink-0 ml-2 focus:outline-none cursor-pointer ${
-                webSearchActive ? 'bg-blue-600' : 'bg-slate-700'
+              className={`w-11 h-6.5 rounded-full p-0.5 transition-colors duration-200 ease-in-out shrink-0 ml-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer ${
+                webSearchActive
+                  ? 'bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)]'
+                  : 'bg-slate-200 dark:bg-[#2a2d38]'
               }`}
             >
               <div
-                className={`w-5 h-5 rounded-full bg-white shadow-md transform transition-transform duration-200 ease-in-out ${
-                  webSearchActive ? 'translate-x-5' : 'translate-x-0'
+                className={`w-5.5 h-5.5 rounded-full bg-white shadow-sm transform transition-transform duration-200 ease-in-out ${
+                  webSearchActive ? 'translate-x-4.5' : 'translate-x-0'
                 }`}
               />
             </button>
@@ -320,27 +360,29 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
               onClose();
               onOpenMusicVoice();
             }}
-            className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-[#1c1e28] active:bg-[#222432] transition-colors text-left group cursor-pointer"
+            className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-2xl hover:bg-slate-100/80 dark:hover:bg-white/[0.04] transition-colors text-left group cursor-pointer"
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-rose-950/60 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0 shadow-xs">
-                <Music2 className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-[#1d1f26] text-slate-700 dark:text-neutral-200 flex items-center justify-center shrink-0">
+                <AudioLines className="w-[18px] h-[18px]" strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-100 group-hover:text-white truncate flex items-center gap-1.5">
-                  <span>Music & Voice (Audio)</span>
+                <div className="text-sm font-medium text-slate-900 dark:text-neutral-100 truncate flex items-center gap-1.5">
+                  <span className="truncate">Music &amp; Voice (Audio)</span>
                   {!isPlus && (
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-bold border border-indigo-500/30">
-                      PLUS
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-neutral-400 shrink-0">
+                      <span>·</span>
+                      <Lock className="w-3 h-3" strokeWidth={2} />
+                      <span>PLUS</span>
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-slate-400 truncate mt-0.5">
+                <div className="text-xs text-slate-500 dark:text-[#9898a2] truncate mt-0.5">
                   {isEn ? 'Create song lyrics, audio tracks, or voice memos' : 'Buat lirik lagu, trek audio, atau memo suara'}
                 </div>
               </div>
             </div>
-            <ChevronRight className="w-5 h-5 text-slate-500 group-hover:text-slate-300 shrink-0 ml-2" />
+            <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-200 shrink-0 ml-2" />
           </button>
 
           {/* 5. Canvas & Code */}
@@ -350,27 +392,29 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
               onClose();
               onOpenCanvasCode();
             }}
-            className="w-full flex items-center justify-between p-3 rounded-2xl hover:bg-[#1c1e28] active:bg-[#222432] transition-colors text-left group cursor-pointer"
+            className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-2xl hover:bg-slate-100/80 dark:hover:bg-white/[0.04] transition-colors text-left group cursor-pointer"
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-amber-950/60 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0 shadow-xs">
-                <Layout className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-[#1d1f26] text-slate-700 dark:text-neutral-200 flex items-center justify-center shrink-0">
+                <Code2 className="w-[18px] h-[18px]" strokeWidth={1.75} />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-100 group-hover:text-white truncate flex items-center gap-1.5">
-                  <span>Canvas & Code</span>
+                <div className="text-sm font-medium text-slate-900 dark:text-neutral-100 truncate flex items-center gap-1.5">
+                  <span className="truncate">Canvas &amp; Code</span>
                   {!isPlus && (
-                    <span className="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-bold border border-indigo-500/30">
-                      PLUS
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-neutral-400 shrink-0">
+                      <span>·</span>
+                      <Lock className="w-3 h-3" strokeWidth={2} />
+                      <span>PLUS</span>
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-slate-400 truncate mt-0.5">
+                <div className="text-xs text-slate-500 dark:text-[#9898a2] truncate mt-0.5">
                   {isEn ? 'Write code, documents, or build presentations' : 'Tulis kode, dokumen, atau buat presentasi'}
                 </div>
               </div>
             </div>
-            <ChevronRight className="w-5 h-5 text-slate-500 group-hover:text-slate-300 shrink-0 ml-2" />
+            <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-200 shrink-0 ml-2" />
           </button>
         </div>
       </div>
