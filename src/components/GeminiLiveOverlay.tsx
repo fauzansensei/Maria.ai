@@ -143,6 +143,11 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
   const [liveModelCaption, setLiveModelCaption] = useState('');
   const [orbEnergy, setOrbEnergy] = useState(0);
 
+  // Mic & Audio resilience state (handles Android VoIP/Discord contention cleanly)
+  const [micUnavailableReason, setMicUnavailableReason] = useState<'busy' | 'denied' | 'unsupported' | null>(null);
+  const [isRetryingMic, setIsRetryingMic] = useState(false);
+  const [audioBlockedNeedTap, setAudioBlockedNeedTap] = useState(false);
+
   // Refs to avoid stale closures inside audio/video/VAD callbacks
   const isMutedRef = useRef(false);
   const isUnmountedRef = useRef(false);
@@ -172,7 +177,10 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
   const vadIsSpeakingRef = useRef(false);
   const vadLastVoiceAtRef = useRef(0);
   const vadSpeechStartAtRef = useRef(0);
+  const vadNoiseFloorRef = useRef(0.008);
   const hasShownTtsLimitNoticeRef = useRef(false);
+  const micUnavailableReasonRef = useRef<'busy' | 'denied' | 'unsupported' | null>(null);
+  micUnavailableReasonRef.current = micUnavailableReason;
 
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
@@ -551,34 +559,39 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
           if (ctx && analyser && String(data.audioUrl).startsWith('data:audio/')) {
             try {
               if (ctx.state === 'suspended') {
-                await ctx.resume();
+                await Promise.race([
+                  ctx.resume().catch(() => {}),
+                  new Promise((r) => setTimeout(r, 150)),
+                ]);
               }
-              const b64 = String(data.audioUrl).split(',')[1] || '';
-              const bin = window.atob(b64);
-              const bytes = new Uint8Array(bin.length);
-              for (let i = 0; i < bin.length; i++) {
-                bytes[i] = bin.charCodeAt(i);
-              }
-              const audioBuffer = await ctx.decodeAudioData(bytes.buffer);
-              if (!isUnmountedRef.current && !isClosingRef.current) {
-                const source = ctx.createBufferSource();
-                source.buffer = audioBuffer;
-                source.connect(analyser);
-                activeSourcesRef.current.add(source);
-                setStatus('speaking');
-                source.onended = () => {
-                  activeSourcesRef.current.delete(source);
-                  if (
-                    activeSourcesRef.current.size === 0 &&
-                    !isClosingRef.current &&
-                    !isUnmountedRef.current
-                  ) {
-                    outputEnergyRef.current = 0;
-                    setStatus(isMutedRef.current ? 'muted' : 'listening');
-                  }
-                };
-                source.start(0);
-                playedViaAnalyser = true;
+              if (ctx.state === 'running') {
+                const b64 = String(data.audioUrl).split(',')[1] || '';
+                const bin = window.atob(b64);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) {
+                  bytes[i] = bin.charCodeAt(i);
+                }
+                const audioBuffer = await ctx.decodeAudioData(bytes.buffer);
+                if (!isUnmountedRef.current && !isClosingRef.current) {
+                  const source = ctx.createBufferSource();
+                  source.buffer = audioBuffer;
+                  source.connect(analyser);
+                  activeSourcesRef.current.add(source);
+                  setStatus('speaking');
+                  source.onended = () => {
+                    activeSourcesRef.current.delete(source);
+                    if (
+                      activeSourcesRef.current.size === 0 &&
+                      !isClosingRef.current &&
+                      !isUnmountedRef.current
+                    ) {
+                      outputEnergyRef.current = 0;
+                      setStatus(isMutedRef.current ? 'muted' : 'listening');
+                    }
+                  };
+                  source.start(0);
+                  playedViaAnalyser = true;
+                }
               }
             } catch {
               playedViaAnalyser = false;
@@ -632,12 +645,32 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     [appendLiveTurn, captureCurrentVideoFrameBase64, showTempNotice, stopAllOutputAudio, stopHttpAudioPlayback]
   );
 
+  const resumeAudioContexts = useCallback(() => {
+    if (outputCtxRef.current && outputCtxRef.current.state !== 'running') {
+      outputCtxRef.current
+        .resume()
+        .then(() => {
+          setAudioBlockedNeedTap(false);
+        })
+        .catch(() => {});
+    }
+    if (inputCtxRef.current && inputCtxRef.current.state !== 'running') {
+      inputCtxRef.current.resume().catch(() => {});
+    }
+  }, []);
+
   const play24kAudioChunk = useCallback((base64Data: string) => {
     const ctx = outputCtxRef.current;
     if (!ctx || isUnmountedRef.current || isClosingRef.current) return;
 
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+    if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
+      ctx
+        .resume()
+        .then(() => setAudioBlockedNeedTap(false))
+        .catch(() => setAudioBlockedNeedTap(true));
+      if (ctx.state !== 'running') {
+        setAudioBlockedNeedTap(true);
+      }
     }
 
     const { float32 } = decode24kPcmToFloat32(base64Data);
@@ -751,9 +784,302 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     };
   }, []);
 
+  // Resilient 3-tier mic capture: avoids Android VoIP/Discord AEC hardware lockouts
+  const acquireResilientMicStream = useCallback(async (): Promise<{
+    stream: MediaStream | null;
+    mode: 'voip' | 'raw' | 'basic' | 'unavailable';
+    reason: 'busy' | 'denied' | 'unsupported' | null;
+  }> => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return { stream: null, mode: 'unavailable', reason: 'unsupported' };
+    }
+
+    const attempts: Array<{
+      mode: 'voip' | 'raw' | 'basic';
+      constraints: MediaStreamConstraints;
+    }> = [
+      {
+        mode: 'voip',
+        constraints: {
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+          },
+        },
+      },
+      {
+        // Bypass hardware VOICE_COMMUNICATION AEC on Android when Discord/VoIP holds the audio HAL
+        mode: 'raw',
+        constraints: {
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        },
+      },
+      {
+        mode: 'basic',
+        constraints: { audio: true },
+      },
+    ];
+
+    let lastErrText = '';
+    for (const attempt of attempts) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(attempt.constraints);
+        return { stream, mode: attempt.mode, reason: null };
+      } catch (err: any) {
+        lastErrText = `${err?.name || ''} ${err?.message || ''}`;
+        if (/NotAllowedError|PermissionDeniedError|SecurityError/i.test(lastErrText)) {
+          return { stream: null, mode: 'unavailable', reason: 'denied' };
+        }
+      }
+    }
+
+    return {
+      stream: null,
+      mode: 'unavailable',
+      reason: /NotFoundError|DevicesNotFound/i.test(lastErrText) ? 'unsupported' : 'busy',
+    };
+  }, []);
+
+  const attachMicStreamPipeline = useCallback(
+    async (micStream: MediaStream) => {
+      if (isUnmountedRef.current || isClosingRef.current) {
+        micStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      if (processorRef.current) {
+        try {
+          processorRef.current.disconnect();
+        } catch {}
+        processorRef.current.onaudioprocess = null;
+        processorRef.current = null;
+      }
+      if (micStreamRef.current && micStreamRef.current !== micStream) {
+        micStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+      if (inputCtxRef.current) {
+        inputCtxRef.current.close().catch(() => {});
+        inputCtxRef.current = null;
+      }
+
+      micStreamRef.current = micStream;
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+
+      const inputCtx = new AudioCtx();
+      inputCtxRef.current = inputCtx;
+      if (inputCtx.state === 'suspended') {
+        inputCtx.resume().catch(() => {});
+      }
+
+      const source = inputCtx.createMediaStreamSource(micStream);
+      const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+      processorRef.current = processor;
+
+      const silentGain = inputCtx.createGain();
+      silentGain.gain.value = 0;
+
+      // Monitor OS mic revocation mid-call (e.g., Discord reclaiming exclusive audio focus)
+      const audioTrack = micStream.getAudioTracks()[0];
+      if (audioTrack) {
+        audioTrack.onended = () => {
+          if (isUnmountedRef.current || isClosingRef.current) return;
+          if (micStreamRef.current !== micStream) return;
+          if (processorRef.current) {
+            try {
+              processorRef.current.disconnect();
+            } catch {}
+            processorRef.current.onaudioprocess = null;
+            processorRef.current = null;
+          }
+          micStreamRef.current = null;
+          inputEnergyRef.current = 0;
+          vadIsSpeakingRef.current = false;
+          vadSpeechChunksRef.current = [];
+          isMutedRef.current = true;
+          setIsMuted(true);
+          setMicUnavailableReason('busy');
+          setStatus((prev) => (prev === 'speaking' || prev === 'thinking' ? prev : 'muted'));
+        };
+      }
+
+      processor.onaudioprocess = (e) => {
+        if (isUnmountedRef.current || isClosingRef.current) return;
+
+        if (
+          transportModeRef.current === 'ws' &&
+          (isCameraOnRef.current || isScreenSharingRef.current) &&
+          Date.now() - lastVideoSentAtRef.current >= 1050
+        ) {
+          pushCurrentVideoFrameNowRef.current();
+        }
+
+        if (isMutedRef.current) {
+          inputEnergyRef.current = 0;
+          vadIsSpeakingRef.current = false;
+          vadSpeechChunksRef.current = [];
+          return;
+        }
+
+        const inputData = e.inputBuffer.getChannelData(0);
+        const { base64, int16, rms } = downsampleTo16kPcmBase64(
+          inputData,
+          inputCtx.sampleRate
+        );
+        inputEnergyRef.current = Math.min(1, rms * 5.5);
+
+        if (transportModeRef.current === 'ws') {
+          const socket = wsRef.current;
+          if (socket && socket.readyState === WebSocket.OPEN && wsReadyRef.current) {
+            socket.send(
+              JSON.stringify({
+                type: 'audio',
+                data: base64,
+                mimeType: 'audio/pcm;rate=16000',
+              })
+            );
+          }
+          return;
+        }
+
+        if (httpTurnInFlightRef.current) return;
+
+        const now = Date.now();
+        if (!vadIsSpeakingRef.current) {
+          vadNoiseFloorRef.current = vadNoiseFloorRef.current * 0.94 + Math.min(0.03, rms) * 0.06;
+        }
+        const speechThreshold = Math.max(0.011, Math.min(0.032, vadNoiseFloorRef.current * 2.5));
+
+        if (!vadIsSpeakingRef.current) {
+          vadPreRollRef.current.push(int16);
+          if (vadPreRollRef.current.length > 3) {
+            vadPreRollRef.current.shift();
+          }
+
+          if (rms > speechThreshold) {
+            if (httpAudioElRef.current) {
+              stopHttpAudioPlayback();
+              setStatus('listening');
+            }
+            vadIsSpeakingRef.current = true;
+            vadSpeechStartAtRef.current = now;
+            vadLastVoiceAtRef.current = now;
+            vadSpeechChunksRef.current = [...vadPreRollRef.current];
+            vadPreRollRef.current = [];
+          }
+        } else {
+          vadSpeechChunksRef.current.push(int16);
+          if (rms > speechThreshold * 0.68) {
+            vadLastVoiceAtRef.current = now;
+          }
+
+          const silenceDuration = now - vadLastVoiceAtRef.current;
+          const totalDuration = now - vadSpeechStartAtRef.current;
+
+          if (silenceDuration >= 1000 || totalDuration >= 15000) {
+            const chunks = vadSpeechChunksRef.current;
+            vadIsSpeakingRef.current = false;
+            vadSpeechChunksRef.current = [];
+            if (totalDuration >= 350 && chunks.length > 0) {
+              const wavBase64 = encode16kInt16ChunksToWavBase64(chunks);
+              if (wavBase64) {
+                sendHttpLiveTurn({ audioBase64: wavBase64 });
+              }
+            }
+          }
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(inputCtx.destination);
+    },
+    [sendHttpLiveTurn, stopHttpAudioPlayback]
+  );
+
+  const retryMicCapture = useCallback(async () => {
+    if (isRetryingMic || isClosingRef.current || isUnmountedRef.current) return;
+    resumeAudioContexts();
+    setIsRetryingMic(true);
+    try {
+      const micResult = await acquireResilientMicStream();
+      if (isClosingRef.current || isUnmountedRef.current) {
+        micResult.stream?.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      if (micResult.stream) {
+        await attachMicStreamPipeline(micResult.stream);
+        setMicUnavailableReason(null);
+        isMutedRef.current = false;
+        setIsMuted(false);
+        setStatus(
+          activeSourcesRef.current.size > 0 || httpAudioElRef.current ? 'speaking' : 'listening'
+        );
+        showTempNotice(
+          isEn
+            ? micResult.mode === 'raw'
+              ? 'Mic connected (compatible mode)'
+              : 'Microphone active!'
+            : micResult.mode === 'raw'
+            ? 'Mikrofon aktif (mode kompatibel)'
+            : 'Mikrofon berhasil diaktifkan!'
+        );
+      } else {
+        setMicUnavailableReason(micResult.reason || 'busy');
+        showTempNotice(
+          micResult.reason === 'denied'
+            ? isEn
+              ? 'Microphone permission still denied.'
+              : 'Izin mikrofon masih ditolak.'
+            : isEn
+            ? 'Microphone is still used by another call.'
+            : 'Mikrofon masih dipakai aplikasi panggilan lain.'
+        );
+      }
+    } finally {
+      setIsRetryingMic(false);
+    }
+  }, [
+    acquireResilientMicStream,
+    attachMicStreamPipeline,
+    isEn,
+    isRetryingMic,
+    resumeAudioContexts,
+    showTempNotice,
+  ]);
+
+  // Auto-resume suspended WebAudio contexts when user taps screen or returns from Discord
+  useEffect(() => {
+    const onWakeAudio = () => {
+      resumeAudioContexts();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        resumeAudioContexts();
+      }
+    };
+    window.addEventListener('pointerdown', onWakeAudio, { passive: true });
+    window.addEventListener('touchstart', onWakeAudio, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pointerdown', onWakeAudio);
+      window.removeEventListener('touchstart', onWakeAudio);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [resumeAudioContexts]);
+
   // Initialize Mic + WebSocket Live (reconnects cleanly whenever sessionRevision updates)
   useEffect(() => {
     let isSessionCancelled = false;
+    let wsHandshakeTimer: ReturnType<typeof setTimeout> | null = null;
     isUnmountedRef.current = false;
     isClosingRef.current = false;
     wsReadyRef.current = false;
@@ -764,53 +1090,24 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
 
     const startSession = async () => {
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error(
-            isEn
-              ? 'Microphone access is not supported in this browser.'
-              : 'Akses mikrofon tidak didukung di browser ini.'
-          );
-        }
-
         const AudioCtx =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
 
-        const healthProbePromise = fetch('/api/health')
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null);
-
-        const micStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            channelCount: 1,
-          },
-        });
-
-        if (isSessionCancelled || isUnmountedRef.current || isClosingRef.current) {
-          micStream.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        micStreamRef.current = micStream;
-
-        const inputCtx = new AudioCtx();
-        inputCtxRef.current = inputCtx;
-        if (inputCtx.state === 'suspended') {
-          await inputCtx.resume().catch(() => {});
+        if (!AudioCtx) {
+          throw new Error(
+            isEn
+              ? 'Web Audio is not supported in this browser.'
+              : 'Audio browser tidak didukung di perangkat ini.'
+          );
         }
 
-        let outputCtx: AudioContext;
-        try {
-          outputCtx = new AudioCtx({ sampleRate: 24000 });
-        } catch {
-          outputCtx = new AudioCtx();
-        }
+        // Create outputCtx immediately with native HAL sampleRate (avoids Bluetooth/VoIP 24kHz conflict on Android)
+        const outputCtx = new AudioCtx();
         outputCtxRef.current = outputCtx;
         nextStartTimeRef.current = outputCtx.currentTime;
         if (outputCtx.state === 'suspended') {
-          await outputCtx.resume().catch(() => {});
+          outputCtx.resume().catch(() => {});
         }
         const analyser = outputCtx.createAnalyser();
         analyser.fftSize = 256;
@@ -819,12 +1116,37 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
         outputAnalyserRef.current = analyser;
         outputAnalyserDataRef.current = new Float32Array(new ArrayBuffer(analyser.fftSize * 4));
 
+        const healthProbePromise = fetch('/api/health')
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+
+        // Try 3-tier mic capture without aborting Live session if Android/Discord locks the mic
+        const micResult = await acquireResilientMicStream();
+
+        if (isSessionCancelled || isUnmountedRef.current || isClosingRef.current) {
+          micResult.stream?.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        if (micResult.stream) {
+          setMicUnavailableReason(null);
+          await attachMicStreamPipeline(micResult.stream);
+        } else {
+          setMicUnavailableReason(micResult.reason || 'busy');
+          isMutedRef.current = true;
+          setIsMuted(true);
+        }
+
         const health = await healthProbePromise;
         if (isSessionCancelled || isUnmountedRef.current || isClosingRef.current) return;
 
         const canTryWs = health?.liveWsSupported !== false;
 
         const activateHttpLiveMode = () => {
+          if (wsHandshakeTimer) {
+            clearTimeout(wsHandshakeTimer);
+            wsHandshakeTimer = null;
+          }
           if (isSessionCancelled || isUnmountedRef.current || isClosingRef.current) return;
           transportModeRef.current = 'http';
           setErrorMessage(null);
@@ -836,6 +1158,16 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
           const wsUrl = `${wsProtocol}//${window.location.host}/api/live`;
           const ws = new WebSocket(wsUrl);
           wsRef.current = ws;
+
+          // Prevent hanging indefinitely on "Menghubungkan..." over strict mobile networks
+          wsHandshakeTimer = setTimeout(() => {
+            if (!wsReadyRef.current && !wsApiErrorRef.current && !isSessionCancelled && !isClosingRef.current) {
+              try {
+                ws.close();
+              } catch {}
+              activateHttpLiveMode();
+            }
+          }, 4800);
 
           ws.onopen = () => {
             if (isSessionCancelled || isUnmountedRef.current || isClosingRef.current) return;
@@ -867,6 +1199,10 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
             }
 
             if (msg.type === 'ready') {
+              if (wsHandshakeTimer) {
+                clearTimeout(wsHandshakeTimer);
+                wsHandshakeTimer = null;
+              }
               wsReadyRef.current = true;
               setStatus(isMutedRef.current ? 'muted' : 'listening');
             } else if (msg.type === 'inputTranscript' && msg.text) {
@@ -946,6 +1282,10 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               flushUserTurn();
               flushModelTurn();
             } else if (msg.type === 'error') {
+              if (wsHandshakeTimer) {
+                clearTimeout(wsHandshakeTimer);
+                wsHandshakeTimer = null;
+              }
               wsApiErrorRef.current = true;
               setStatus('error');
               setErrorMessage(
@@ -955,6 +1295,10 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                     : 'Maria Live mengalami kendala koneksi.')
               );
             } else if (msg.type === 'closed') {
+              if (wsHandshakeTimer) {
+                clearTimeout(wsHandshakeTimer);
+                wsHandshakeTimer = null;
+              }
               flushUserTurn();
               flushModelTurn();
               if (
@@ -994,114 +1338,15 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
         } else {
           activateHttpLiveMode();
         }
-
-        const source = inputCtx.createMediaStreamSource(micStream);
-        const processor = inputCtx.createScriptProcessor(4096, 1, 1);
-        processorRef.current = processor;
-
-        const silentGain = inputCtx.createGain();
-        silentGain.gain.value = 0;
-
-        processor.onaudioprocess = (e) => {
-          if (isSessionCancelled || isUnmountedRef.current || isClosingRef.current) return;
-
-          if (
-            transportModeRef.current === 'ws' &&
-            (isCameraOnRef.current || isScreenSharingRef.current) &&
-            Date.now() - lastVideoSentAtRef.current >= 1050
-          ) {
-            pushCurrentVideoFrameNowRef.current();
-          }
-
-          if (isMutedRef.current) {
-            inputEnergyRef.current = 0;
-            vadIsSpeakingRef.current = false;
-            vadSpeechChunksRef.current = [];
-            return;
-          }
-
-          const inputData = e.inputBuffer.getChannelData(0);
-          const { base64, int16, rms } = downsampleTo16kPcmBase64(
-            inputData,
-            inputCtx.sampleRate
-          );
-          inputEnergyRef.current = Math.min(1, rms * 5.5);
-
-          if (transportModeRef.current === 'ws') {
-            const socket = wsRef.current;
-            if (socket && socket.readyState === WebSocket.OPEN && wsReadyRef.current) {
-              socket.send(
-                JSON.stringify({
-                  type: 'audio',
-                  data: base64,
-                  mimeType: 'audio/pcm;rate=16000',
-                })
-              );
-            }
-            return;
-          }
-
-          if (httpTurnInFlightRef.current) return;
-
-          const now = Date.now();
-          const speechThreshold = 0.028;
-
-          if (!vadIsSpeakingRef.current) {
-            vadPreRollRef.current.push(int16);
-            if (vadPreRollRef.current.length > 3) {
-              vadPreRollRef.current.shift();
-            }
-
-            if (rms > speechThreshold) {
-              if (httpAudioElRef.current) {
-                stopHttpAudioPlayback();
-                setStatus('listening');
-              }
-              vadIsSpeakingRef.current = true;
-              vadSpeechStartAtRef.current = now;
-              vadLastVoiceAtRef.current = now;
-              vadSpeechChunksRef.current = [...vadPreRollRef.current];
-              vadPreRollRef.current = [];
-            }
-          } else {
-            vadSpeechChunksRef.current.push(int16);
-            if (rms > speechThreshold * 0.7) {
-              vadLastVoiceAtRef.current = now;
-            }
-
-            const silenceDuration = now - vadLastVoiceAtRef.current;
-            const totalDuration = now - vadSpeechStartAtRef.current;
-
-            if (silenceDuration >= 1050 || totalDuration >= 15000) {
-              const chunks = vadSpeechChunksRef.current;
-              vadIsSpeakingRef.current = false;
-              vadSpeechChunksRef.current = [];
-              if (totalDuration >= 450 && chunks.length > 0) {
-                const wavBase64 = encode16kInt16ChunksToWavBase64(chunks);
-                if (wavBase64) {
-                  sendHttpLiveTurn({ audioBase64: wavBase64 });
-                }
-              }
-            }
-          }
-        };
-
-        source.connect(processor);
-        processor.connect(silentGain);
-        silentGain.connect(inputCtx.destination);
       } catch (err: any) {
         if (isSessionCancelled || isUnmountedRef.current) return;
         setStatus('error');
         const msg = err?.message || '';
         setErrorMessage(
-          /permission|denied|notallowed/i.test(msg)
-            ? isEn
-              ? 'Microphone permission denied. Please allow microphone access to start Maria Live.'
-              : 'Izin mikrofon ditolak. Aktifkan izin mikrofon untuk memulai panggilan Maria Live.'
-            : msg ||
-              (isEn
-                ? 'Failed to start Maria Live audio session.'
-                : 'Gagal memulai sesi suara Maria Live.')
+          msg ||
+            (isEn
+              ? 'Failed to start Maria Live session.'
+              : 'Gagal memulai sesi Maria Live.')
         );
       }
     };
@@ -1110,18 +1355,22 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
 
     return () => {
       isSessionCancelled = true;
+      if (wsHandshakeTimer) {
+        clearTimeout(wsHandshakeTimer);
+        wsHandshakeTimer = null;
+      }
       cleanupTransportOnly();
     };
   }, [
     sessionRevision,
+    acquireResilientMicStream,
+    attachMicStreamPipeline,
     cleanupTransportOnly,
     flushModelTurn,
     flushUserTurn,
     isEn,
     play24kAudioChunk,
-    sendHttpLiveTurn,
     stopAllOutputAudio,
-    stopHttpAudioPlayback,
   ]);
 
   useEffect(() => {
@@ -1428,6 +1677,11 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
   };
 
   const handleToggleMute = () => {
+    resumeAudioContexts();
+    if (micUnavailableReasonRef.current && isMuted) {
+      void retryMicCapture();
+      return;
+    }
     const next = !isMuted;
     isMutedRef.current = next;
     setIsMuted(next);
@@ -2041,6 +2295,56 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               <div className="mb-3 mx-auto max-w-fit px-3.5 py-1.5 rounded-full bg-white text-slate-800 border border-slate-200 dark:bg-[#131926] dark:text-white dark:border-white/12 text-[11px] font-medium flex items-center gap-1.5 shadow-lg">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
                 <span>{noticeMessage}</span>
+              </div>
+            )}
+
+            {!errorMessage && audioBlockedNeedTap && (
+              <button
+                type="button"
+                onClick={resumeAudioContexts}
+                className="mb-3 mx-auto px-3.5 py-2 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-medium flex items-center gap-2 shadow-lg cursor-pointer transition-colors"
+              >
+                <Volume2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {isEn ? "Tap here to enable Maria's speaker" : 'Ketuk di sini untuk aktifkan suara Maria'}
+                </span>
+              </button>
+            )}
+
+            {!errorMessage && micUnavailableReason && (
+              <div className="mb-3 mx-auto max-w-lg w-full px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 dark:bg-amber-950/75 dark:border-amber-500/40 dark:text-amber-100 text-xs flex items-center justify-between gap-2.5 shadow-md">
+                <div className="flex items-start gap-2 min-w-0">
+                  <MicOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <span className="leading-snug">
+                    {micUnavailableReason === 'denied'
+                      ? isEn
+                        ? 'Microphone permission denied. Type below or allow mic and retry.'
+                        : 'Izin mikrofon belum aktif. Anda tetap bisa chat teks & dengar Maria, atau ketuk Coba Mic Lagi.'
+                      : micUnavailableReason === 'unsupported'
+                      ? isEn
+                        ? 'Browser limits mic access here. Text, camera & Maria voice remain active.'
+                        : 'Browser ini membatasi akses mic (coba buka di Chrome utama). Chat teks & suara Maria tetap jalan.'
+                      : isEn
+                      ? 'Mic is locked by another call (e.g. Discord). Text & speaker stay active, or tap Retry Mic.'
+                      : 'Mic sedang dipakai panggilan lain (mis. Discord). Kamu tetap bisa ketik chat, bagikan kamera & dengar Maria.'}
+                  </span>
+                </div>
+                {micUnavailableReason !== 'unsupported' && (
+                  <button
+                    type="button"
+                    disabled={isRetryingMic}
+                    onClick={() => void retryMicCapture()}
+                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-[11px] font-semibold shrink-0 cursor-pointer transition-colors"
+                  >
+                    {isRetryingMic
+                      ? isEn
+                        ? 'Trying...'
+                        : 'Mencoba...'
+                      : isEn
+                      ? 'Retry Mic'
+                      : 'Coba Mic Lagi'}
+                  </button>
+                )}
               </div>
             )}
 
