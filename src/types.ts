@@ -81,6 +81,7 @@ export interface UserSettings {
   widgets?: WidgetLayout[];
   notifications?: NotificationPreferences;
   enabledPlugins?: string[];
+  enabledSkillIds?: string[];
   elevenlabsApiKey?: string;
   elevenlabsVoiceId?: string;
   elevenlabsVoiceModel?: string;

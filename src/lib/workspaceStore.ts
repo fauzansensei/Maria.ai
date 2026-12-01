@@ -26,12 +26,23 @@ export interface ProjectItem {
   updatedAt: string;
 }
 
+export type SkillIconKey =
+  | 'writing'
+  | 'energy'
+  | 'perspectives'
+  | 'ideas'
+  | 'code'
+  | 'custom';
+
 export interface SkillItem {
   id: string;
   name: string;
+  nameEn?: string;
   category: string;
   description: string;
+  descriptionEn?: string;
   promptTemplate: string;
+  icon?: SkillIconKey;
   isBuiltIn?: boolean;
 }
 
@@ -114,39 +125,63 @@ export const DEFAULT_PROJECTS: ProjectItem[] = [
 
 export const BUILTIN_SKILLS: SkillItem[] = [
   {
+    id: 'skill-writing-style',
+    name: 'Sesuaikan gaya tulisanmu',
+    nameEn: 'Match your writing style',
+    category: 'Penulisan',
+    description: 'Mempelajari gaya bahasamu dari tulisan nyata di percakapan & catatan',
+    descriptionEn: 'Learns your voice from your real writing across chats & notes',
+    promptTemplate:
+      'Pelajari dan tiru gaya penulisan, pilihan kata, ritme kalimat, serta nada komunikasi alami pengguna dari riwayat pesan. Pastikan setiap draf atau jawaban terdengar autentik seperti tulisan pengguna sendiri.',
+    icon: 'writing',
+    isBuiltIn: true,
+  },
+  {
+    id: 'skill-focus-energy',
+    name: 'Fokuskan energimu',
+    nameEn: 'Focus your energy',
+    category: 'Produktivitas',
+    description: 'Menyelaraskan beban kerja dengan tingkat energimu, bukan sekadar kalender',
+    descriptionEn: 'Align your workload with your energy instead of your calendar',
+    promptTemplate:
+      'Bantu pengguna menyusun prioritas tugas berdasarkan tingkat energi mental, kondisi fokus saat ini, dan dampak terbesar—bukan sekadar jadwal kaku. Sarankan blok kerja mendalam serta jeda pemulihan yang realistis.',
+    icon: 'energy',
+    isBuiltIn: true,
+  },
+  {
+    id: 'skill-more-perspectives',
+    name: 'Dapatkan lebih banyak perspektif',
+    nameEn: 'Get more perspectives',
+    category: 'Keputusan',
+    description: 'Dapatkan 3–5 sudut pandang berbeda sebelum mengambil keputusan',
+    descriptionEn: 'Get 3–5 distinct viewpoints before you commit to a decision',
+    promptTemplate:
+      'Sebelum menyimpulkan keputusan atau rekomendasi, sajikan 3–5 sudut pandang berbeda secara objektif (optimis, kritis/risiko, praktis jangka pendek, strategis jangka panjang, dan sudut pandang pihak terdampak) beserta implikasinya.',
+    icon: 'perspectives',
+    isBuiltIn: true,
+  },
+  {
+    id: 'skill-fresh-ideas',
+    name: 'Hasilkan ide-ide segar',
+    nameEn: 'Generate fresh ideas',
+    category: 'Kreatif',
+    description: 'Ubah konten yang ada menjadi 5 konsep kreatif yang benar-benar baru',
+    descriptionEn: 'Turn existing content into 5 entirely new creative concepts',
+    promptTemplate:
+      'Transformasikan topik atau bahan yang diberikan menjadi 5 konsep kreatif yang benar-benar segar, orisinal, dan berbeda satu sama lain, lengkap dengan sudut eksekusi konkret untuk masing-masing ide.',
+    icon: 'ideas',
+    isBuiltIn: true,
+  },
+  {
     id: 'skill-code-architect',
-    name: 'Code Reviewer & Debugger',
+    name: 'Audit kode & logika teknis',
+    nameEn: 'Sharpen code & logic',
     category: 'Engineering',
-    description: 'Audit bug, optimasi performa, dan refactoring kode dengan presisi tinggi.',
+    description: 'Temukan bug, optimalkan performa, dan susun solusi bersih siap pakai',
+    descriptionEn: 'Audit edge cases, optimize performance, and propose clean solutions',
     promptTemplate:
       'Bertindaklah sebagai Principal Software Engineer. Analisis bug, bottleneck performa, dan potensi edge case pada kode atau masalah berikut, lalu berikan solusi bersih siap produksi.',
-    isBuiltIn: true,
-  },
-  {
-    id: 'skill-academic-summarizer',
-    name: 'Academic & Journal Analyst',
-    category: 'Riset & Edukasi',
-    description: 'Bedah paper ilmiah, metodologi, dan buat kesimpulan terstruktur.',
-    promptTemplate:
-      'Bertindaklah sebagai Peneliti Akademik Senior. Bedah topik atau teks berikut secara sistematis: (1) Inti Permasalahan, (2) Metodologi & Temuan Kunci, (3) Implikasi & Batasan.',
-    isBuiltIn: true,
-  },
-  {
-    id: 'skill-english-coach',
-    name: 'English Fluency Coach',
-    category: 'Bahasa',
-    description: 'Koreksi grammar, tingkatkan kosakata natural, dan latihan percakapan.',
-    promptTemplate:
-      'Act as a supportive native English speaking & writing coach. Correct any grammar mistakes gently, offer more natural phrasing, and explain why clearly.',
-    isBuiltIn: true,
-  },
-  {
-    id: 'skill-cyber-audit',
-    name: 'Security & Threat Auditor',
-    category: 'Keamanan',
-    description: 'Periksa celah XSS, injection, rules database, dan hardening API.',
-    promptTemplate:
-      'Bertindaklah sebagai AppSec Specialist. Evaluasi risiko keamanan, validasi input, aturan otorisasi, serta berikan langkah mitigasi konkret dan terukur.',
+    icon: 'code',
     isBuiltIn: true,
   },
 ];

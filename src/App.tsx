@@ -71,6 +71,8 @@ import {
   NotebookItem,
   ProjectItem,
   SkillItem,
+  BUILTIN_SKILLS,
+  loadCustomSkills,
   loadNotebooks,
   saveNotebooks,
 } from './lib/workspaceStore.ts';
@@ -219,6 +221,20 @@ function AppContent() {
       parts.push(
         `INSTRUKSI KEPRIBADIAN & PROMPT KHUSUS PENGGUNA (WAJIB DIPATUHI 100%, MENGGANTIKAN GAYA BAWAAN BILA BERBEDA):\n${cfg.customPrompt.trim()}`
       );
+    }
+
+    if (Array.isArray(cfg.enabledSkillIds) && cfg.enabledSkillIds.length > 0) {
+      const availableSkills = [...loadCustomSkills(), ...BUILTIN_SKILLS];
+      const activeSkills = availableSkills.filter((s) =>
+        cfg.enabledSkillIds!.includes(s.id)
+      );
+      if (activeSkills.length > 0) {
+        parts.push(
+          `SKILL AKTIF MARIA (TERAPKAN OTOMATIS DALAM RESPON):\n${activeSkills
+            .map((s) => `- ${s.name}: ${s.promptTemplate}`)
+            .join('\n')}`
+        );
+      }
     }
 
     if (cfg.tone) {
@@ -2137,6 +2153,7 @@ function AppContent() {
             }}
             onBackToChat={() => setActiveView('chat')}
             onOpenSidebar={() => setIsSidebarOpen(true)}
+            onNavigateView={(view) => setActiveView(view)}
           />
         )}
 

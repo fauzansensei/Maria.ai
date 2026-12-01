@@ -106,6 +106,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   backgroundVoice: false,
   speechDictionary: [],
   enabledPlugins: MARIA_PLUGINS.map((p) => p.id),
+  enabledSkillIds: [],
   widgets: DEFAULT_WIDGETS,
   notifications: {
     soundEnabled: true,
