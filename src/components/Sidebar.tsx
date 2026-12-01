@@ -494,20 +494,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                       <span className="truncate">Discover</span>
                     </span>
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenSettings();
-                      onClose();
-                    }}
-                    className={navItemClass(false)}
-                  >
-                    <span className="flex items-center gap-3 min-w-0">
-                      <Settings className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                      <span className="truncate">{isEn ? 'Settings' : 'Pengaturan'}</span>
-                    </span>
-                  </button>
                 </div>
               )}
             </div>
@@ -771,17 +757,21 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                       <LogOut className="w-3.5 h-3.5" />
                       <span>{isEn ? 'Sign Out' : 'Keluar Akun'}</span>
                     </button>
-                    <div className="flex items-center justify-center gap-2 pt-1 pb-0.5 text-[10px] text-slate-400 border-t border-slate-100 dark:border-[#202436]">
-                      <a href="/help.html" className="hover:underline">
+                    <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-1 pb-0.5 text-[10px] text-slate-400 border-t border-slate-100 dark:border-[#202436]">
+                      <a href="/help.html" target="_blank" rel="noopener noreferrer" className="hover:underline">
                         {isEn ? 'Help' : 'Bantuan'}
                       </a>
                       <span>·</span>
-                      <a href="/privacy.html" className="hover:underline">
+                      <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="hover:underline">
                         {isEn ? 'Privacy' : 'Privasi'}
                       </a>
                       <span>·</span>
-                      <a href="/terms.html" className="hover:underline">
+                      <a href="/terms.html" target="_blank" rel="noopener noreferrer" className="hover:underline">
                         {isEn ? 'Terms' : 'Ketentuan'}
+                      </a>
+                      <span>·</span>
+                      <a href="/cookies.html" target="_blank" rel="noopener noreferrer" className="hover:underline">
+                        {isEn ? 'Cookies Policy' : 'Cookies Policy'}
                       </a>
                     </div>
                   </div>
