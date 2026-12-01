@@ -13,6 +13,7 @@ import {
 } from './gemini.ts';
 import { testAndDiscoverConnector } from './connectorsEngine.ts';
 import { fetchProxiedImage, searchInformationalVisual } from './visualSearch.ts';
+import { parseSkillDocument } from '../lib/skillParser.ts';
 
 export const apiApp = express();
 export const apiRouter = express.Router();
@@ -604,6 +605,256 @@ apiRouter.post('/memory-summary', async (req: Request, res: Response) => {
     console.error('Memory summary error:', error);
     sendJson(res, 500, {
       error: error?.message || 'Gagal menyusun ringkasan memori.',
+    });
+  }
+});
+
+// Import Skill from GitHub URL (SKILL.md / .md / .json / repo tree)
+apiRouter.post('/skills/import-github', async (req: Request, res: Response) => {
+  try {
+    const rawUrl = String(req.body?.url || '').trim();
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      sendJson(res, 400, { ok: false, error: 'URL GitHub tidak valid.' });
+      return;
+    }
+
+    const allowedHosts = new Set([
+      'github.com',
+      'www.github.com',
+      'raw.githubusercontent.com',
+      'gist.github.com',
+      'gist.githubusercontent.com',
+    ]);
+    if (parsedUrl.protocol !== 'https:' || !allowedHosts.has(parsedUrl.hostname.toLowerCase())) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'Gunakan tautan HTTPS dari github.com, raw.githubusercontent.com, atau gist.github.com.',
+      });
+      return;
+    }
+
+    const fetchWithTimeout = async (target: string, accept = 'text/plain, application/json') => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 9000);
+      try {
+        const response = await fetch(target, {
+          signal: controller.signal,
+          headers: {
+            'User-Agent': 'Maria-AI-Skill-Importer/1.0',
+            Accept: accept,
+          },
+        });
+        return response;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const fetchRawSkill = async (targetRawUrl: string, fileHint: string) => {
+      const resp = await fetchWithTimeout(targetRawUrl);
+      if (!resp.ok) return null;
+      const text = await resp.text();
+      if (!text || text.length > 512 * 1024) return null;
+      return {
+        ...parseSkillDocument(text, fileHint),
+        sourceUrl: targetRawUrl,
+      };
+    };
+
+    const host = parsedUrl.hostname.toLowerCase();
+    const segments = parsedUrl.pathname.split('/').filter(Boolean);
+
+    // Case 1: Direct raw URL
+    if (host === 'raw.githubusercontent.com' || host === 'gist.githubusercontent.com') {
+      const fileHint = segments[segments.length - 1] || 'SKILL.md';
+      const skill = await fetchRawSkill(parsedUrl.toString(), fileHint);
+      if (!skill) {
+        sendJson(res, 404, { ok: false, error: 'File skill tidak ditemukan atau terlalu besar.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, skill });
+      return;
+    }
+
+    // Case 2: GitHub Gist URL
+    if (host === 'gist.github.com') {
+      const gistId = segments[segments.length - 1];
+      if (!gistId) {
+        sendJson(res, 400, { ok: false, error: 'ID Gist tidak valid.' });
+        return;
+      }
+      const gistRes = await fetchWithTimeout(
+        `https://api.github.com/gists/${encodeURIComponent(gistId)}`,
+        'application/vnd.github+json'
+      );
+      if (!gistRes.ok) {
+        sendJson(res, 404, { ok: false, error: 'Gist GitHub tidak ditemukan.' });
+        return;
+      }
+      const gistData: any = await gistRes.json();
+      const files = Object.values(gistData?.files || {}) as Array<{
+        filename?: string;
+        content?: string;
+        raw_url?: string;
+      }>;
+      const candidate =
+        files.find((f) => /skill\.md$/i.test(f.filename || '')) ||
+        files.find((f) => /\.(md|txt|json)$/i.test(f.filename || '')) ||
+        files[0];
+      if (!candidate?.content) {
+        sendJson(res, 404, { ok: false, error: 'Tidak ada berkas teks/markdown di dalam Gist.' });
+        return;
+      }
+      const skill = {
+        ...parseSkillDocument(candidate.content, candidate.filename || 'SKILL.md'),
+        sourceUrl: candidate.raw_url || parsedUrl.toString(),
+      };
+      sendJson(res, 200, { ok: true, skill });
+      return;
+    }
+
+    // Case 3: Standard github.com URL
+    if (segments.length < 2) {
+      sendJson(res, 400, { ok: false, error: 'Masukkan URL repositori atau file GitHub yang lengkap.' });
+      return;
+    }
+
+    const owner = segments[0];
+    const repo = segments[1].replace(/\.git$/i, '');
+
+    // github.com/owner/repo/blob/branch/path...
+    if (segments[2] === 'blob' && segments.length >= 5) {
+      const branch = segments[3];
+      const filePath = segments.slice(4).join('/');
+      const rawTarget = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${filePath}`;
+      const skill = await fetchRawSkill(rawTarget, segments[segments.length - 1]);
+      if (!skill) {
+        sendJson(res, 404, { ok: false, error: 'Gagal mengunduh file skill dari GitHub.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, skill });
+      return;
+    }
+
+    // github.com/owner/repo/tree/branch/folder...
+    if (segments[2] === 'tree' && segments.length >= 4) {
+      const branch = segments[3];
+      const folderPath = segments.slice(4).join('/');
+      const directSkillUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${
+        folderPath ? `${folderPath}/` : ''
+      }SKILL.md`;
+      const directSkill = await fetchRawSkill(
+        directSkillUrl,
+        segments[segments.length - 1] || 'SKILL.md'
+      );
+      if (directSkill) {
+        sendJson(res, 200, { ok: true, skill: directSkill });
+        return;
+      }
+
+      // Check folder contents via GitHub API
+      const contentsRes = await fetchWithTimeout(
+        `https://api.github.com/repos/${owner}/${repo}/contents/${folderPath}?ref=${encodeURIComponent(
+          branch
+        )}`,
+        'application/vnd.github+json'
+      );
+      if (contentsRes.ok) {
+        const items = await contentsRes.json();
+        if (Array.isArray(items)) {
+          const mdFiles = items.filter(
+            (i: any) => i?.type === 'file' && /\.(md|json)$/i.test(i.name || '') && i.download_url
+          );
+          if (mdFiles.length === 1) {
+            const single = await fetchRawSkill(mdFiles[0].download_url, mdFiles[0].name);
+            if (single) {
+              sendJson(res, 200, { ok: true, skill: single });
+              return;
+            }
+          }
+          if (mdFiles.length > 0) {
+            sendJson(res, 200, {
+              ok: true,
+              candidates: mdFiles.slice(0, 20).map((f: any) => ({
+                name: f.name,
+                path: f.path,
+                rawUrl: f.download_url,
+              })),
+            });
+            return;
+          }
+        }
+      }
+    }
+
+    // Repo root URL: github.com/owner/repo -> try SKILL.md on main/master or scan tree for SKILL.md
+    const repoMetaRes = await fetchWithTimeout(
+      `https://api.github.com/repos/${owner}/${repo}`,
+      'application/vnd.github+json'
+    );
+    let defaultBranch = 'main';
+    if (repoMetaRes.ok) {
+      const repoMeta: any = await repoMetaRes.json();
+      if (repoMeta?.default_branch) defaultBranch = String(repoMeta.default_branch);
+    }
+
+    const rootSkill = await fetchRawSkill(
+      `https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/SKILL.md`,
+      repo
+    );
+    if (rootSkill) {
+      sendJson(res, 200, { ok: true, skill: rootSkill });
+      return;
+    }
+
+    // Scan repository tree for SKILL.md files
+    const treeRes = await fetchWithTimeout(
+      `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(
+        defaultBranch
+      )}?recursive=1`,
+      'application/vnd.github+json'
+    );
+    if (treeRes.ok) {
+      const treeData: any = await treeRes.json();
+      const entries = Array.isArray(treeData?.tree) ? treeData.tree : [];
+      const skillEntries = entries.filter(
+        (e: any) => e?.type === 'blob' && /(^|\/)SKILL\.md$/i.test(e.path || '')
+      );
+      if (skillEntries.length === 1) {
+        const entry = skillEntries[0];
+        const rawTarget = `https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/${entry.path}`;
+        const folderHint = entry.path.split('/').slice(-2, -1)[0] || repo;
+        const single = await fetchRawSkill(rawTarget, folderHint);
+        if (single) {
+          sendJson(res, 200, { ok: true, skill: single });
+          return;
+        }
+      }
+      if (skillEntries.length > 1) {
+        sendJson(res, 200, {
+          ok: true,
+          candidates: skillEntries.slice(0, 30).map((e: any) => ({
+            name: e.path.split('/').slice(-2, -1)[0] || e.path,
+            path: e.path,
+            rawUrl: `https://raw.githubusercontent.com/${owner}/${repo}/${defaultBranch}/${e.path}`,
+          })),
+        });
+        return;
+      }
+    }
+
+    sendJson(res, 404, {
+      ok: false,
+      error: 'SKILL.md tidak ditemukan di URL GitHub tersebut. Coba tempel link langsung ke file SKILL.md atau .md-nya.',
+    });
+  } catch (err: any) {
+    console.error('GitHub skill import error:', err);
+    sendJson(res, 500, {
+      ok: false,
+      error: err?.message || 'Gagal mengimpor skill dari GitHub.',
     });
   }
 });

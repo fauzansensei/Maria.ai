@@ -12,6 +12,10 @@ import {
   Code2,
   Sparkles,
   MessageSquare,
+  Upload,
+  Link2,
+  Loader2,
+  FileText,
 } from 'lucide-react';
 import { UserSettings } from '../types.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
@@ -22,6 +26,7 @@ import {
   loadCustomSkills,
   saveCustomSkills,
 } from '../lib/workspaceStore.ts';
+import { parseSkillDocument } from '../lib/skillParser.ts';
 import { SidebarView } from './Sidebar.tsx';
 
 interface SkillsAreaProps {
@@ -120,17 +125,26 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
     const [selectedSkill, setSelectedSkill] = useState<SkillItem | null>(null);
     const [quickTask, setQuickTask] = useState('');
 
-    // Create Custom Skill Modal
+    // Create / Import Custom Skill Modal
     const [showCreateModal, setShowCreateModal] = useState(false);
+    const [createTab, setCreateTab] = useState<'manual' | 'import'>('manual');
     const [name, setName] = useState('');
     const [category, setCategory] = useState('Custom');
     const [description, setDescription] = useState('');
     const [promptTemplate, setPromptTemplate] = useState('');
+    const [githubUrl, setGithubUrl] = useState('');
+    const [isImporting, setIsImporting] = useState(false);
+    const [importError, setImportError] = useState<string | null>(null);
+    const [importNotice, setImportNotice] = useState<string | null>(null);
+    const [repoCandidates, setRepoCandidates] = useState<
+      Array<{ name: string; path: string; rawUrl: string }>
+    >([]);
 
     // Subtle toast
     const [toastMessage, setToastMessage] = useState<string | null>(null);
     const toastTimerRef = useRef<number | null>(null);
     const searchInputRef = useRef<HTMLInputElement>(null);
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
     const showToast = (msg: string) => {
       setToastMessage(msg);
@@ -211,6 +225,124 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
       }
     };
 
+    const resetCreateModalState = () => {
+      setName('');
+      setCategory('Custom');
+      setDescription('');
+      setPromptTemplate('');
+      setGithubUrl('');
+      setImportError(null);
+      setImportNotice(null);
+      setRepoCandidates([]);
+      setCreateTab('manual');
+      setShowCreateModal(false);
+    };
+
+    const handleFetchGitHubSkill = async (targetUrl?: string) => {
+      const urlToFetch = (targetUrl ?? githubUrl).trim();
+      if (!urlToFetch) {
+        setImportError(
+          isEn
+            ? 'Paste a GitHub repository or SKILL.md URL first.'
+            : 'Tempel tautan repositori atau file SKILL.md GitHub terlebih dahulu.'
+        );
+        return;
+      }
+
+      setImportError(null);
+      setImportNotice(null);
+      setIsImporting(true);
+
+      try {
+        const res = await fetch('/api/skills/import-github', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: urlToFetch }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          setImportError(
+            data.error ||
+              (isEn
+                ? 'Could not import skill from that GitHub URL.'
+                : 'Gagal mengimpor skill dari URL GitHub tersebut.')
+          );
+          return;
+        }
+
+        if (Array.isArray(data.candidates) && data.candidates.length > 0) {
+          setRepoCandidates(data.candidates);
+          return;
+        }
+
+        if (data.skill) {
+          setRepoCandidates([]);
+          setName(data.skill.name || 'GitHub Skill');
+          setCategory(data.skill.category || 'GitHub');
+          setDescription(data.skill.description || '');
+          setPromptTemplate(data.skill.promptTemplate || '');
+          if (data.skill.hasLocalScriptsHint) {
+            setImportNotice(
+              isEn
+                ? 'Imported instructions successfully. Note: Maria applies all Markdown workflow rules, while local shell/Python scripts in GitHub repos are not executed in the browser.'
+                : 'Instruksi skill berhasil diimpor. Catatan: Maria menjalankan seluruh aturan & alur kerja Markdown-nya, sedangkan file script lokal (.py/.sh) dari repo tidak dieksekusi di perangkat.'
+            );
+          } else {
+            setImportNotice(
+              isEn
+                ? 'Skill imported from GitHub! Review and click Save & Activate below.'
+                : 'Skill berhasil diambil dari GitHub! Periksa lalu klik Simpan & Aktifkan di bawah.'
+            );
+          }
+          setCreateTab('manual');
+        }
+      } catch (err: any) {
+        setImportError(
+          err?.message ||
+            (isEn ? 'Network error while fetching GitHub skill.' : 'Gagal menghubungi server saat mengambil skill GitHub.')
+        );
+      } finally {
+        setIsImporting(false);
+      }
+    };
+
+    const handleUploadSkillFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+
+      setImportError(null);
+      setImportNotice(null);
+
+      try {
+        const text = await file.text();
+        const parsed = parseSkillDocument(text, file.name);
+        setName(parsed.name);
+        setCategory(parsed.category || 'Custom');
+        setDescription(parsed.description);
+        setPromptTemplate(parsed.promptTemplate);
+        if (parsed.hasLocalScriptsHint) {
+          setImportNotice(
+            isEn
+              ? `Loaded "${file.name}". Maria applies the prompt/workflow rules; local scripts referenced inside are not executed in browser.`
+              : `File "${file.name}" terbaca. Maria menerapkan aturan/workflow-nya; script lokal (.py/.sh) yang dirujuk di dalamnya tidak dijalankan di browser.`
+          );
+        } else {
+          setImportNotice(
+            isEn
+              ? `Loaded "${file.name}". Review and click Save & Activate below.`
+              : `File "${file.name}" berhasil dibaca. Periksa lalu klik Simpan & Aktifkan.`
+          );
+        }
+        setCreateTab('manual');
+      } catch (err: any) {
+        setImportError(
+          err?.message ||
+            (isEn ? 'Could not parse skill file.' : 'File skill tidak dapat dibaca.')
+        );
+      }
+    };
+
     const handleCreateSkill = (e: React.FormEvent) => {
       e.preventDefault();
       if (!name.trim() || !promptTemplate.trim()) return;
@@ -235,11 +367,7 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
       const nextIds = Array.from(new Set([...enabledIds, nextItem.id]));
       onUpdateSettings({ enabledSkillIds: nextIds });
 
-      setName('');
-      setCategory('Custom');
-      setDescription('');
-      setPromptTemplate('');
-      setShowCreateModal(false);
+      resetCreateModalState();
       showToast(
         isEn
           ? `Skill "${nextItem.name}" created & activated`
@@ -671,14 +799,13 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
           </div>
         )}
 
-        {/* Create Custom Skill Modal / Sheet */}
+        {/* Create / Import Custom Skill Modal / Sheet */}
         {showCreateModal && (
           <div
             className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-            onClick={() => setShowCreateModal(false)}
+            onClick={resetCreateModalState}
           >
-            <form
-              onSubmit={handleCreateSkill}
+            <div
               onClick={(e) => e.stopPropagation()}
               className="w-full sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#121318] border border-slate-200 dark:border-[#24262f] p-5 sm:p-6 space-y-4 shadow-2xl"
             >
@@ -687,17 +814,17 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-                    {isEn ? 'Create custom skill' : 'Buat skill kustom'}
+                    {isEn ? 'Add skill' : 'Tambah skill'}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
                     {isEn
-                      ? 'Teach Maria a repeatable habit or response rule'
-                      : 'Ajarkan Maria kebiasaan atau aturan kerja khusus'}
+                      ? 'Write your own or import SKILL.md from GitHub'
+                      : 'Buat manual atau impor SKILL.md dari GitHub'}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
+                  onClick={resetCreateModalState}
                   aria-label={isEn ? 'Close' : 'Tutup'}
                   className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
                 >
@@ -705,93 +832,236 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
                 </button>
               </div>
 
-              <div className="space-y-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-700 dark:text-neutral-300 block">
-                    {isEn ? 'Skill name' : 'Nama skill'}
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={
-                      isEn
-                        ? 'e.g., Executive brief writer'
-                        : 'Misal: Ringkas laporan singkat'
-                    }
-                    className="w-full h-10 px-3.5 rounded-xl border border-slate-200 dark:border-[#262832] bg-slate-50 dark:bg-[#0b0c10] text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
+              {/* Tab Switcher: Manual | Import GitHub / File */}
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-slate-100 dark:bg-[#1b1c22]">
+                <button
+                  type="button"
+                  onClick={() => setCreateTab('manual')}
+                  className={`h-9 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                    createTab === 'manual'
+                      ? 'bg-white dark:bg-[#2a2c36] text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {isEn ? 'Manual' : 'Buat Manual'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreateTab('import')}
+                  className={`h-9 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                    createTab === 'import'
+                      ? 'bg-white dark:bg-[#2a2c36] text-slate-900 dark:text-white shadow-xs'
+                      : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {isEn ? 'GitHub / File' : 'Impor GitHub / File'}
+                </button>
+              </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-slate-700 dark:text-neutral-300 block">
-                      {isEn ? 'Category' : 'Kategori'}
+              {createTab === 'import' ? (
+                <div className="space-y-4">
+                  {/* GitHub URL Import */}
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-slate-700 dark:text-neutral-300 flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{isEn ? 'GitHub URL (repo or SKILL.md)' : 'Tautan GitHub (repo atau SKILL.md)'}</span>
                     </label>
-                    <input
-                      type="text"
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                      placeholder="Custom / Writing / Coding"
-                      className="w-full h-10 px-3.5 rounded-xl border border-slate-200 dark:border-[#262832] bg-slate-50 dark:bg-[#0b0c10] text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        value={githubUrl}
+                        onChange={(e) => {
+                          setGithubUrl(e.target.value);
+                          setImportError(null);
+                        }}
+                        placeholder="https://github.com/user/repo/blob/main/SKILL.md"
+                        className="flex-1 h-10 px-3 rounded-xl border border-slate-200 dark:border-[#262832] bg-slate-50 dark:bg-[#0b0c10] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-0"
+                      />
+                      <button
+                        type="button"
+                        disabled={isImporting}
+                        onClick={() => handleFetchGitHubSkill()}
+                        className="h-10 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-slate-950 text-xs font-semibold shrink-0 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {isImporting ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <span>{isEn ? 'Fetch' : 'Ambil'}</span>
+                        )}
+                      </button>
+                    </div>
                   </div>
+
+                  {/* Discovered Skills List from Multi-Skill GitHub Repo */}
+                  {repoCandidates.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-xs font-medium text-slate-600 dark:text-neutral-300">
+                        {isEn
+                          ? `Found ${repoCandidates.length} skills in this repository:`
+                          : `Ditemukan ${repoCandidates.length} skill di repositori ini:`}
+                      </div>
+                      <div className="max-h-44 overflow-y-auto space-y-1 rounded-2xl border border-slate-200 dark:border-[#24262f] p-1.5 bg-slate-50 dark:bg-[#0b0c10]">
+                        {repoCandidates.map((cand) => (
+                          <button
+                            key={cand.rawUrl}
+                            type="button"
+                            disabled={isImporting}
+                            onClick={() => handleFetchGitHubSkill(cand.rawUrl)}
+                            className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left hover:bg-white dark:hover:bg-[#191b23] transition-colors cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <div className="min-w-0">
+                                <div className="text-xs font-medium text-slate-900 dark:text-white truncate">
+                                  {cand.name}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-neutral-400 truncate">
+                                  {cand.path}
+                                </div>
+                              </div>
+                            </div>
+                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Divider */}
+                  <div className="flex items-center gap-3 text-[11px] text-slate-400 dark:text-neutral-500">
+                    <div className="flex-1 h-px bg-slate-200 dark:bg-[#22242c]" />
+                    <span>{isEn ? 'or upload downloaded file' : 'atau unggah file hasil download'}</span>
+                    <div className="flex-1 h-px bg-slate-200 dark:bg-[#22242c]" />
+                  </div>
+
+                  {/* File Upload Button */}
+                  <div>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".md,.markdown,.txt,.json"
+                      onChange={handleUploadSkillFile}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="w-full min-h-[68px] px-4 py-3 rounded-2xl border border-dashed border-slate-300 dark:border-[#2d303c] hover:border-blue-500 dark:hover:border-blue-500/70 bg-slate-50 dark:bg-[#0b0c10] flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer"
+                    >
+                      <Upload className="w-4.5 h-4.5 text-slate-500 dark:text-neutral-300" />
+                      <span className="text-xs font-medium text-slate-800 dark:text-neutral-200">
+                        {isEn
+                          ? 'Choose SKILL.md, .md, .txt, or .json'
+                          : 'Pilih file SKILL.md, .md, .txt, atau .json'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {importError && (
+                    <p className="text-xs text-rose-600 dark:text-rose-400">{importError}</p>
+                  )}
+
+                  <p className="text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">
+                    {isEn
+                      ? 'Instruction-based skills (Markdown/YAML/JSON) run directly in Maria. Local shell/Python scripts bundled in third-party GitHub repos are not executed in the browser.'
+                      : 'Skill berbasis instruksi/prompt (SKILL.md, Markdown, JSON) langsung berjalan di Maria. Jika repo GitHub menyertakan script lokal (.py/.sh), Maria membaca panduannya tanpa mengeksekusi script lokal.'}
+                  </p>
+                </div>
+              ) : (
+                <form onSubmit={handleCreateSkill} className="space-y-3">
+                  {importNotice && (
+                    <div className="rounded-2xl border border-blue-200 dark:border-blue-800/60 bg-blue-50 dark:bg-blue-950/30 px-3.5 py-2.5 text-xs text-blue-700 dark:text-blue-300 leading-relaxed">
+                      {importNotice}
+                    </div>
+                  )}
+
                   <div className="space-y-1">
                     <label className="text-xs font-medium text-slate-700 dark:text-neutral-300 block">
-                      {isEn ? 'Short subtitle' : 'Deskripsi singkat'}
+                      {isEn ? 'Skill name' : 'Nama skill'}
                     </label>
                     <input
                       type="text"
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
                       placeholder={
                         isEn
-                          ? 'One-line summary...'
-                          : 'Ringkasan 1 baris...'
+                          ? 'e.g., Executive brief writer'
+                          : 'Misal: Ringkas laporan singkat'
                       }
                       className="w-full h-10 px-3.5 rounded-xl border border-slate-200 dark:border-[#262832] bg-slate-50 dark:bg-[#0b0c10] text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
-                </div>
 
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-slate-700 dark:text-neutral-300 block">
-                    {isEn
-                      ? 'How should Maria behave?'
-                      : 'Bagaimana Maria harus bertindak?'}
-                  </label>
-                  <textarea
-                    rows={4}
-                    required
-                    value={promptTemplate}
-                    onChange={(e) => setPromptTemplate(e.target.value)}
-                    placeholder={
-                      isEn
-                        ? 'Always structure answers with a 3-bullet summary first...'
-                        : 'Selalu mulai jawaban dengan ringkasan 3 poin utama lalu langkah eksekusi...'
-                    }
-                    className="w-full p-3.5 rounded-xl border border-slate-200 dark:border-[#262832] bg-slate-50 dark:bg-[#0b0c10] text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-                  />
-                </div>
-              </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-slate-700 dark:text-neutral-300 block">
+                        {isEn ? 'Category' : 'Kategori'}
+                      </label>
+                      <input
+                        type="text"
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        placeholder="Custom / Writing / Coding"
+                        className="w-full h-10 px-3.5 rounded-xl border border-slate-200 dark:border-[#262832] bg-slate-50 dark:bg-[#0b0c10] text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-slate-700 dark:text-neutral-300 block">
+                        {isEn ? 'Short subtitle' : 'Deskripsi singkat'}
+                      </label>
+                      <input
+                        type="text"
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        placeholder={
+                          isEn
+                            ? 'One-line summary...'
+                            : 'Ringkasan 1 baris...'
+                        }
+                        className="w-full h-10 px-3.5 rounded-xl border border-slate-200 dark:border-[#262832] bg-slate-50 dark:bg-[#0b0c10] text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </div>
 
-              <div className="flex items-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="flex-1 h-11 rounded-full border border-slate-200 dark:border-[#2a2c36] text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-semibold cursor-pointer"
-                >
-                  {isEn ? 'Cancel' : 'Batal'}
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 h-11 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer"
-                >
-                  {isEn ? 'Save & Activate' : 'Simpan & Aktifkan'}
-                </button>
-              </div>
-            </form>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-slate-700 dark:text-neutral-300 block">
+                      {isEn
+                        ? 'How should Maria behave?'
+                        : 'Bagaimana Maria harus bertindak?'}
+                    </label>
+                    <textarea
+                      rows={5}
+                      required
+                      value={promptTemplate}
+                      onChange={(e) => setPromptTemplate(e.target.value)}
+                      placeholder={
+                        isEn
+                          ? 'Always structure answers with a 3-bullet summary first...'
+                          : 'Selalu mulai jawaban dengan ringkasan 3 poin utama lalu langkah eksekusi...'
+                      }
+                      className="w-full p-3.5 rounded-xl border border-slate-200 dark:border-[#262832] bg-slate-50 dark:bg-[#0b0c10] text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={resetCreateModalState}
+                      className="flex-1 h-11 rounded-full border border-slate-200 dark:border-[#2a2c36] text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-white/10 text-xs font-semibold cursor-pointer"
+                    >
+                      {isEn ? 'Cancel' : 'Batal'}
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 h-11 rounded-full bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-slate-950 text-xs font-semibold cursor-pointer"
+                    >
+                      {isEn ? 'Save & Activate' : 'Simpan & Aktifkan'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
           </div>
         )}
 
