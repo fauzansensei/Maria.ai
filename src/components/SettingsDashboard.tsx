@@ -138,7 +138,7 @@ const getSearchIndex = (isEn: boolean): SettingSearchItem[] => [
   { id: 'enter-send', title: isEn ? 'Enter to Send' : 'Tekan Enter untuk Mengirim', description: isEn ? 'Shift + Enter for new line' : 'Shift + Enter untuk baris baru', tab: 'ai', tabLabel: 'AI Behavior', keywords: 'enter send kirim chat' },
   { id: 'memory-auto', title: isEn ? 'Automatic Context Memory' : 'Memori Konteks Otomatis', description: isEn ? 'Remember preferences across chats' : 'Ingat preferensi lintas percakapan', tab: 'memory', tabLabel: 'Memory', keywords: 'memory memori otomatis konteks' },
   { id: 'memory-notes', title: isEn ? 'Saved Personal Memories' : 'Catatan Memori Personal', description: isEn ? 'Add, inspect, or remove saved facts' : 'Kelola fakta dan catatan pribadi tersimpan', tab: 'memory', tabLabel: 'Memory', keywords: 'memory notes fakta catatan ringkasan' },
-  { id: 'plugins', title: isEn ? 'Plugins & Connectors' : 'Plugins & Konektor Maria', description: isEn ? 'Search, Maps, Image Studio, Science Scout' : 'Search, Maps, Studio Gambar, Science Scout', tab: 'connectors', tabLabel: 'Connectors', keywords: 'plugins konektor integrations search maps' },
+  { id: 'plugins', title: isEn ? 'Plugins & Connectors (Coming soon)' : 'Plugins & Konektor (Coming soon)', description: isEn ? 'AI engine connections & upcoming external connectors' : 'Koneksi mesin AI & konektor eksternal (segera hadir)', tab: 'connectors', tabLabel: 'Connectors', keywords: 'plugins konektor integrations coming soon' },
   { id: 'safety', title: isEn ? 'DLP & Content Safety' : 'Keamanan Konten & DLP Shield', description: isEn ? 'Mask credentials & reduce sensitive content' : 'Samarkan token sensitif & saring konten', tab: 'security', tabLabel: 'Security', keywords: 'dlp safety filter sensitif security' },
   { id: 'security-pin', title: isEn ? '2FA Security PIN & Session Lock' : 'PIN Keamanan 2FA & Kunci Sesi', description: isEn ? '6-digit PIN for destructive actions' : 'PIN 6-digit untuk tindakan sensitif', tab: 'security', tabLabel: 'Security', keywords: 'pin 2fa password lock keamanan' },
   { id: 'notifications', title: isEn ? 'Notification Preferences' : 'Preferensi Notifikasi', description: isEn ? 'Status, reminders, sound & in-app alerts' : 'Status chat, pengingat, suara & notifikasi', tab: 'notifications', tabLabel: 'Notifications', keywords: 'notifications notifikasi pengingat sound' },
@@ -2706,8 +2706,8 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
 
                   <div className="py-3 flex items-center justify-between gap-4">
                     <div className="min-w-0">
-                      <div className={titleCls}>Gemini 2.5 &amp; 3.8 Flash</div>
-                      <div className={descCls}>{isEn ? 'Core text, multimodal vision & neural TTS engine.' : 'Mesin pemrosesan teks, visual multimodal & suara TTS.'}</div>
+                      <div className={titleCls}>Gemini 4 Hydrogen &amp; 3.8 Flash</div>
+                      <div className={descCls}>{isEn ? 'Core text, multimodal vision, TTS & Maria Live engine.' : 'Mesin pemrosesan teks, visual multimodal, suara TTS & Live.'}</div>
                     </div>
                     <span
                       style={{ backgroundColor: `${activeAccentHex}18`, color: activeAccentHex }}
@@ -4613,7 +4613,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                   <div className="py-3.5 flex items-center justify-between gap-4">
                     <div className="min-w-0">
                       <div className={titleCls}>{isEn ? 'Smart Model Quota Routing' : 'Routing Kuota Model AI'}</div>
-                      <div className={descCls}>Gemini 2.5 Flash Lite · 2.5 Flash (Multimodal) · 3.8 Flash</div>
+                      <div className={descCls}>Gemini 4 Hydrogen · 3.1 Flash Lite · 3.8 Flash (TTS &amp; Live)</div>
                     </div>
                     <span className="text-[11px] font-semibold text-emerald-500 shrink-0">
                       {isEn ? 'Optimal' : 'Optimal'}
@@ -4628,9 +4628,9 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                   <div className="py-3.5 flex items-center justify-between gap-4">
                     <div>
                       <div className={titleCls}>{isEn ? 'Application' : 'Aplikasi'}</div>
-                      <div className={descCls}>Maria AI Assistant · Version 2.5</div>
+                      <div className={descCls}>Maria AI Assistant · Version 4.0</div>
                     </div>
-                    <span className={`text-xs font-mono ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>v2.5</span>
+                    <span className={`text-xs font-mono ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>v4.0</span>
                   </div>
 
                   <div className="py-3.5 flex items-center justify-between gap-4">

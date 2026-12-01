@@ -1849,8 +1849,10 @@ export async function generateLiveTurnResponse(options: LiveHttpTurnOptions) {
 
   const systemInstruction = `${baseSys}
 
-MODE MARIA LIVE (SUARA & VISUAL LANGSUNG):
+MODE MARIA LIVE (SUARA, MINI ROBOT & PAPAN VISUAL STEP-BY-STEP):
 - ${langRule}
+- WUJUD ANDA ADALAH MINI ROBOT MARIA: Mini robot tersebut adalah diri Anda sendiri. Set field "expression" (salah satu: neutral, happy, curious, surprised, celebrating, explaining, pointing, thinking, calm, alert, listening) dan opsional "speechCue" (1-4 kata singkat di balon atas kepala Anda) agar ekspresi wajah & gerakan tangan mini robot sesuai perasaan Anda.
+- PAPAN VISUAL STEP-BY-STEP ("visualBoard"): Kapan pun pengguna bertanya tentang rumus matematika, cara menghitung/menyelesaikan soal langkah demi langkah, grafik fungsi, arsitektur jaringan/sistem (misalnya DDoS, firewall, server), alur proses/kode, atau perbandingan data, Anda WAJIB mengisi object "visualBoard" dengan langkah-langkah visual terstruktur agar muncul di layar sebelah mini robot sambil Anda menjelaskan secara lisan! Untuk sapaan/obrolan ringan biasa, biarkan "visualBoard" tidak diisi (null/kosong).
 - Jika ada rekaman audio pengguna, tuliskan transkrip akurat ucapan pengguna pada field JSON "userTranscript" (kosongkan string jika hanya ada teks/gambar tanpa ucapan, atau isi ringkasan ucapan bila jelas).
 - Jika audio kosong atau hanya noise/hening tanpa kata-kata jelas, set "userTranscript" ke "" dan "replyText" ke "".
 - Tuliskan jawaban lisan Maria yang natural, hangat, ekspresif, ringkas, dan siap dibacakan pada field JSON "replyText" tanpa simbol markdown (*, #, \`).
@@ -1908,7 +1910,13 @@ MODE MARIA LIVE (SUARA & VISUAL LANGSUNG):
 
   const modelsToTry = orderAvailableCandidates(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
   let lastErr: any = null;
-  let parsed: { userTranscript?: string; replyText?: string } = {};
+  let parsed: {
+    userTranscript?: string;
+    replyText?: string;
+    expression?: string;
+    speechCue?: string;
+    visualBoard?: any;
+  } = {};
   let usedModel = modelsToTry[0];
 
   for (const modelName of modelsToTry) {
@@ -1929,6 +1937,120 @@ MODE MARIA LIVE (SUARA & VISUAL LANGSUNG):
               replyText: {
                 type: Type.STRING,
                 description: 'Natural concise spoken response from Maria without markdown symbols, or empty string if user speech was empty noise.',
+              },
+              expression: {
+                type: Type.STRING,
+                description: 'Maria mini robot expression: neutral, happy, curious, surprised, celebrating, explaining, pointing, thinking, calm, alert, listening.',
+              },
+              speechCue: {
+                type: Type.STRING,
+                description: 'Optional short 1-4 word speech bubble cue above Maria mini robot.',
+              },
+              visualBoard: {
+                type: Type.OBJECT,
+                description: 'Optional interactive step-by-step visual whiteboard when explaining math formulas, calculations, graphs, system diagrams, processes, or comparisons.',
+                properties: {
+                  title: { type: Type.STRING },
+                  subtitle: { type: Type.STRING },
+                  category: {
+                    type: Type.STRING,
+                    description: 'math | diagram | process | comparison | code | chart',
+                  },
+                  formula: { type: Type.STRING },
+                  finalAnswer: { type: Type.STRING },
+                  steps: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        label: { type: Type.STRING },
+                        visualType: {
+                          type: Type.STRING,
+                          description: 'formula | calculation | nodes | bars | callout | graph',
+                        },
+                        mathExpression: { type: Type.STRING },
+                        explanation: { type: Type.STRING },
+                        highlightColor: {
+                          type: Type.STRING,
+                          description: 'blue | emerald | amber | rose | violet',
+                        },
+                        nodes: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              id: { type: Type.STRING },
+                              label: { type: Type.STRING },
+                              sublabel: { type: Type.STRING },
+                              role: { type: Type.STRING },
+                              status: { type: Type.STRING },
+                            },
+                            required: ['id', 'label'],
+                          },
+                        },
+                        edges: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              from: { type: Type.STRING },
+                              to: { type: Type.STRING },
+                              label: { type: Type.STRING },
+                              style: { type: Type.STRING },
+                            },
+                            required: ['from', 'to'],
+                          },
+                        },
+                        bars: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              label: { type: Type.STRING },
+                              value: { type: Type.NUMBER },
+                              maxValue: { type: Type.NUMBER },
+                              unit: { type: Type.STRING },
+                              tone: { type: Type.STRING },
+                            },
+                            required: ['label', 'value'],
+                          },
+                        },
+                        graphData: {
+                          type: Type.OBJECT,
+                          properties: {
+                            fnLabel: { type: Type.STRING },
+                            points: {
+                              type: Type.ARRAY,
+                              items: {
+                                type: Type.OBJECT,
+                                properties: {
+                                  x: { type: Type.NUMBER },
+                                  y: { type: Type.NUMBER },
+                                },
+                                required: ['x', 'y'],
+                              },
+                            },
+                            highlights: {
+                              type: Type.ARRAY,
+                              items: {
+                                type: Type.OBJECT,
+                                properties: {
+                                  x: { type: Type.NUMBER },
+                                  y: { type: Type.NUMBER },
+                                  label: { type: Type.STRING },
+                                },
+                                required: ['x', 'y', 'label'],
+                              },
+                            },
+                          },
+                          required: ['points'],
+                        },
+                      },
+                      required: ['label', 'visualType', 'explanation'],
+                    },
+                  },
+                },
+                required: ['title', 'category', 'steps'],
               },
             },
             required: ['userTranscript', 'replyText'],
@@ -1955,6 +2077,77 @@ MODE MARIA LIVE (SUARA & VISUAL LANGSUNG):
   const userTranscript = sanitizeModelText(String(parsed.userTranscript || '').trim());
   const replyText = sanitizeModelText(String(parsed.replyText || '').trim());
 
+  const validExpressions = new Set([
+    'neutral',
+    'happy',
+    'curious',
+    'surprised',
+    'celebrating',
+    'explaining',
+    'pointing',
+    'thinking',
+    'calm',
+    'alert',
+    'listening',
+  ]);
+  const expression =
+    typeof parsed.expression === 'string' && validExpressions.has(parsed.expression)
+      ? parsed.expression
+      : parsed.visualBoard
+      ? 'pointing'
+      : 'explaining';
+
+  const speechCue =
+    typeof parsed.speechCue === 'string' && parsed.speechCue.trim()
+      ? sanitizeModelText(parsed.speechCue.trim()).slice(0, 48)
+      : undefined;
+
+  let visualBoard: any = null;
+  if (parsed.visualBoard && typeof parsed.visualBoard === 'object') {
+    const rawBoard = parsed.visualBoard;
+    const rawSteps = Array.isArray(rawBoard.steps) ? rawBoard.steps : [];
+    if (rawBoard.title || rawSteps.length > 0) {
+      const validCategories = new Set(['math', 'diagram', 'process', 'comparison', 'code', 'chart']);
+      const validVisualTypes = new Set(['formula', 'calculation', 'nodes', 'bars', 'callout', 'graph']);
+      visualBoard = {
+        id: `board_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: String(rawBoard.title || 'Papan Visual Maria').trim(),
+        subtitle: rawBoard.subtitle ? String(rawBoard.subtitle) : undefined,
+        category: validCategories.has(rawBoard.category) ? rawBoard.category : 'math',
+        expression,
+        formula: rawBoard.formula ? String(rawBoard.formula) : undefined,
+        finalAnswer: rawBoard.finalAnswer ? String(rawBoard.finalAnswer) : undefined,
+        steps: rawSteps.slice(0, 8).map((s: any, idx: number) => ({
+          id: `step_${idx + 1}`,
+          label: String(s?.label || `Langkah ${idx + 1}`),
+          visualType: validVisualTypes.has(s?.visualType)
+            ? s.visualType
+            : s?.nodes?.length
+            ? 'nodes'
+            : s?.graphData?.points?.length
+            ? 'graph'
+            : s?.bars?.length
+            ? 'bars'
+            : s?.mathExpression
+            ? 'calculation'
+            : 'callout',
+          mathExpression: s?.mathExpression ? String(s.mathExpression) : undefined,
+          explanation: String(s?.explanation || ''),
+          highlightColor: ['blue', 'emerald', 'amber', 'rose', 'violet'].includes(s?.highlightColor)
+            ? s.highlightColor
+            : 'blue',
+          nodes: Array.isArray(s?.nodes) ? s.nodes : undefined,
+          edges: Array.isArray(s?.edges) ? s.edges : undefined,
+          bars: Array.isArray(s?.bars) ? s.bars : undefined,
+          graphData:
+            s?.graphData && Array.isArray(s.graphData.points) && s.graphData.points.length > 1
+              ? s.graphData
+              : undefined,
+        })),
+      };
+    }
+  }
+
   let audioUrl: string | null = null;
   let ttsNotice: string | undefined;
   if (replyText) {
@@ -1972,6 +2165,9 @@ MODE MARIA LIVE (SUARA & VISUAL LANGSUNG):
   return {
     userTranscript,
     replyText,
+    expression,
+    speechCue,
+    visualBoard,
     audioUrl,
     ttsNotice,
     model: usedModel,

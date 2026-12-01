@@ -957,12 +957,145 @@ body {
   transform: translateX(-50%) translateY(0) scale(1);
 }
 
+/* Expressive Eyebrows & Speaking Dynamics */
+.sparkle-brow {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  width: 24px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--sparkle-cyan-soft);
+  opacity: 0;
+  transform: translateX(-50%);
+  box-shadow: 0 0 8px var(--sparkle-glow);
+  transition: opacity 0.2s ease, transform 0.22s ease;
+}
+
+.sparkle-robot.curious .sparkle-eye.left .sparkle-brow {
+  opacity: 0.9;
+  transform: translateX(-50%) translateY(-4px) rotate(-10deg);
+}
+.sparkle-robot.curious .sparkle-eye.right .sparkle-brow {
+  opacity: 0.9;
+  transform: translateX(-50%) translateY(1px) rotate(6deg);
+}
+
+.sparkle-robot.surprised .sparkle-brow {
+  opacity: 0.95;
+  transform: translateX(-50%) translateY(-6px);
+}
+
+.sparkle-robot.alert .sparkle-eye.left .sparkle-brow {
+  opacity: 1;
+  transform: translateX(-50%) translateY(2px) rotate(16deg);
+}
+.sparkle-robot.alert .sparkle-eye.right .sparkle-brow {
+  opacity: 1;
+  transform: translateX(-50%) translateY(2px) rotate(-16deg);
+}
+
+.sparkle-robot.speaking .sparkle-head {
+  animation: sparkleSpeakHead 1.35s ease-in-out infinite alternate;
+  transform-origin: center bottom;
+}
+
+@keyframes sparkleSpeakHead {
+  0% { transform: rotate(-1.5deg) translateY(0); }
+  50% { transform: rotate(1.8deg) translateY(-2px); }
+  100% { transform: rotate(-0.8deg) translateY(1px); }
+}
+
+.sparkle-robot.speaking .sparkle-chest-light {
+  animation: sparkleChestVoicePulse 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes sparkleChestVoicePulse {
+  from {
+    transform: translateX(-50%) rotate(45deg) scale(0.95);
+    box-shadow: 0 0 14px var(--sparkle-glow);
+  }
+  to {
+    transform: translateX(-50%) rotate(45deg) scale(1.12);
+    box-shadow: 0 0 28px var(--sparkle-cyan);
+  }
+}
+
+/* Presenter Pointing Poses (for Maria Live Visual Board) */
+.sparkle-robot.pointing-right .sparkle-head {
+  transform: rotate(5deg) translateX(4px);
+}
+.sparkle-robot.pointing-right .sparkle-eye-track {
+  transform: translate(6px, -1px);
+}
+.sparkle-robot.pointing-right .sparkle-arm.left {
+  transform: rotate(22deg);
+}
+.sparkle-robot.pointing-right .sparkle-arm.right {
+  transform: rotate(-112deg) !important;
+  animation: sparklePointRight 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes sparklePointRight {
+  from { transform: rotate(-108deg); }
+  to { transform: rotate(-122deg); }
+}
+
+.sparkle-robot.pointing-up .sparkle-head {
+  transform: rotate(-5deg) translateY(-3px);
+}
+.sparkle-robot.pointing-up .sparkle-eye-track {
+  transform: translate(2px, -6px);
+}
+.sparkle-robot.pointing-up .sparkle-arm.left {
+  transform: rotate(28deg);
+}
+.sparkle-robot.pointing-up .sparkle-arm.right {
+  transform: rotate(-146deg) !important;
+  animation: sparklePointUp 1.05s ease-in-out infinite alternate;
+}
+
+@keyframes sparklePointUp {
+  from { transform: rotate(-140deg); }
+  to { transform: rotate(-154deg); }
+}
+
+.sparkle-robot.thinking .sparkle-head {
+  transform: rotate(-8deg);
+}
+.sparkle-robot.thinking .sparkle-eye-track {
+  animation: sparkleThinkingEyes 2.4s ease-in-out infinite;
+}
+.sparkle-robot.thinking .sparkle-arm.right {
+  transform: rotate(-126deg) !important;
+}
+
+@keyframes sparkleThinkingEyes {
+  0%, 100% { transform: translate(-4px, -4px); }
+  50% { transform: translate(5px, -5px); }
+}
+
+@keyframes liveBoardFlowDash {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.live-board-flow-edge {
+  stroke-dasharray: 6 6;
+  animation: liveBoardFlowDash 1.1s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sparkle-orbit,
   .sparkle-star,
   .sparkle-antenna::before,
   .sparkle-robot,
-  .sparkle-robot * {
+  .sparkle-robot *,
+  .live-board-flow-edge {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }

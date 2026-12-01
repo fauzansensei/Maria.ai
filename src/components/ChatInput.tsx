@@ -1076,15 +1076,12 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
 
   const mentionCandidates = (() => {
     if (mentionQuery === null) return [];
-    const connectedIds = new Set(loadEnabledConnectors());
-    const all = getAllPlugins(loadCustomConnectors());
-    const allowSuggestions = loadConnectorSuggestions();
+    const all = getAllPlugins([]);
     const q = mentionQuery.toLowerCase();
     return all
       .filter((p) => {
-        const isInstalled = p.source === 'core' || connectedIds.has(p.id);
-        if (!allowSuggestions && !isInstalled) return false;
-        if (!q) return isInstalled;
+        if (p.source !== 'core') return false;
+        if (!q) return true;
         return (
           p.name.toLowerCase().includes(q) ||
           p.mentionTag.toLowerCase().includes(q)
@@ -1098,7 +1095,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
       {mentionCandidates.length > 0 && (
         <div className="mb-2 rounded-2xl border border-slate-200 dark:border-[#2a2e3e] bg-white dark:bg-[#161822] shadow-xl p-1.5 max-h-64 overflow-y-auto animate-in fade-in duration-100">
           <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-slate-500 flex items-center justify-between">
-            <span>{isEn ? 'Connectors & Plugins' : 'Konektor & Plugin'}</span>
+            <span>{isEn ? 'Maria Core Tools' : 'Alat Inti Maria'}</span>
             <span>@mention</span>
           </div>
           {mentionCandidates.map((plugin) => (

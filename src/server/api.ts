@@ -498,6 +498,40 @@ apiRouter.post('/live-turn', async (req: Request, res: Response) => {
   }
 });
 
+// On-demand visual illustration endpoint for Maria Live Visual Board
+apiRouter.post('/live-visual-image', async (req: Request, res: Response) => {
+  try {
+    const { title, formula, summary } = req.body || {};
+    const topic = String(title || summary || '').trim();
+    if (!topic) {
+      sendJson(res, 400, { error: 'Topik visual wajib diisi.' });
+      return;
+    }
+    const prompt = `Clean educational whiteboard diagram and visual illustration explaining "${topic}"${
+      formula ? `, featuring key formula "${String(formula)}"` : ''
+    }${
+      summary ? `. Context: ${String(summary).slice(0, 260)}` : ''
+    }. Crisp modern vector infographic aesthetic, clear geometric callouts, legible structure, bright studio lighting.`;
+
+    const result = await generateAiImage({
+      prompt,
+      aspectRatio: '16:9',
+      engine: 'auto',
+    });
+
+    sendJson(res, 200, {
+      imageUrl: result.imageUrl,
+      model: result.model,
+      notice: result.notice,
+    });
+  } catch (error: any) {
+    console.error('Live visual illustration error:', error);
+    sendJson(res, 500, {
+      error: error?.message || 'Gagal membuat ilustrasi visual Maria Live.',
+    });
+  }
+});
+
 // Science Quick-Lookup (UniProt, PDB, PubMed)
 apiRouter.get('/science/lookup', async (req: Request, res: Response) => {
   const { query, type = 'uniprot' } = req.query;

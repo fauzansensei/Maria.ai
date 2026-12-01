@@ -166,3 +166,74 @@ export interface UserMemory {
   confidence?: number;
   source?: "manual" | "auto";
 }
+
+export type MariaRobotExpression =
+  | "neutral"
+  | "happy"
+  | "curious"
+  | "surprised"
+  | "celebrating"
+  | "explaining"
+  | "pointing"
+  | "thinking"
+  | "calm"
+  | "alert"
+  | "listening";
+
+export interface LiveVisualNode {
+  id: string;
+  label: string;
+  sublabel?: string;
+  role?: "source" | "target" | "shield" | "process";
+  status?: "normal" | "warning" | "success";
+}
+
+export interface LiveVisualEdge {
+  from: string;
+  to: string;
+  label?: string;
+  style?: "normal" | "attack" | "blocked" | "flow";
+}
+
+export interface LiveVisualBar {
+  label: string;
+  value: number;
+  maxValue?: number;
+  unit?: string;
+  tone?: "blue" | "emerald" | "amber" | "rose" | "violet";
+}
+
+export interface LiveVisualGraphData {
+  fnLabel?: string;
+  xMin?: number;
+  xMax?: number;
+  points: Array<{ x: number; y: number }>;
+  highlights?: Array<{ x: number; y: number; label: string }>;
+}
+
+export interface LiveVisualStep {
+  id: string;
+  label: string;
+  visualType: "formula" | "calculation" | "nodes" | "bars" | "callout" | "graph";
+  mathExpression?: string;
+  explanation: string;
+  highlightColor?: "blue" | "emerald" | "amber" | "rose" | "violet";
+  nodes?: LiveVisualNode[];
+  edges?: LiveVisualEdge[];
+  bars?: LiveVisualBar[];
+  graphData?: LiveVisualGraphData;
+}
+
+export interface LiveVisualBoard {
+  id: string;
+  title: string;
+  subtitle?: string;
+  category: "math" | "diagram" | "process" | "comparison" | "code" | "chart";
+  expression?: MariaRobotExpression;
+  formula?: string;
+  finalAnswer?: string;
+  steps: LiveVisualStep[];
+  generatedImageUrl?: string;
+  generatedImageCaption?: string;
+}
+

@@ -36,8 +36,14 @@ import { speechService } from '../lib/speechService.ts';
 import { VOICE_PERSONAS } from '../constants.ts';
 import { GeminiLiveOrb } from './GeminiLiveOrb.tsx';
 import { MariaCharacter2D, type MariaCharacterState } from './MariaCharacter2D.tsx';
+import { LiveVisualBoard } from './LiveVisualBoard.tsx';
 import { analyzeMariaContext, type MariaMood } from '../lib/mariaContextAnalyzer.ts';
 import type { SidebarView } from './Sidebar.tsx';
+import type {
+  LiveVisualBoard as LiveVisualBoardData,
+  LiveVisualStep,
+  MariaRobotExpression,
+} from '../types.ts';
 
 export interface GeminiLiveConfig {
   voiceName: string;
@@ -104,12 +110,21 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
   const [screenFallbackReason, setScreenFallbackReason] = useState<string | null>(null);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
 
-  // Fullscreen Gemini Live UI controls (Videos 1, 2, 3)
+  // Fullscreen Gemini Live UI controls (Mini Robot Maria is default persona)
   const [isFullScreen, setIsFullScreen] = useState(true);
-  const [visualMode, setVisualMode] = useState<'orb' | 'mascot'>('orb');
+  const [visualMode, setVisualMode] = useState<'orb' | 'mascot'>('mascot');
   const [showCaptions, setShowCaptions] = useState(true);
   const [isOverflowOpen, setIsOverflowOpen] = useState(false);
   const [liveTranslation, setLiveTranslation] = useState(false);
+
+  // Interactive Visual Board & Maria Robot Embodiment state
+  const [activeVisualBoard, setActiveVisualBoard] = useState<LiveVisualBoardData | null>(null);
+  const [robotExpression, setRobotExpression] = useState<MariaRobotExpression | null>(null);
+  const [robotSpeechCue, setRobotSpeechCue] = useState<string | null>(null);
+  const [isGeneratingBoardImage, setIsGeneratingBoardImage] = useState(false);
+  const [isDesktopStage, setIsDesktopStage] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
 
   // Choose Voice sheet (Video 1)
   const [activeVoiceName, setActiveVoiceName] = useState(liveConfig.voiceName || 'Aoede');
@@ -465,6 +480,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       if (isUnmountedRef.current || isClosingRef.current || httpTurnInFlightRef.current) return;
       httpTurnInFlightRef.current = true;
       setStatus('thinking');
+      setRobotExpression('thinking');
 
       try {
         const cfg = liveConfigRef.current;
@@ -501,6 +517,16 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
         const data = await res.json();
         const userText = String(data.userTranscript || '').trim();
         const replyText = String(data.replyText || '').trim();
+
+        if (data.expression) {
+          setRobotExpression(data.expression as MariaRobotExpression);
+        }
+        if (data.speechCue) {
+          setRobotSpeechCue(String(data.speechCue));
+        }
+        if (data.visualBoard && typeof data.visualBoard === 'object') {
+          setActiveVisualBoard(data.visualBoard as LiveVisualBoardData);
+        }
 
         if (userText) {
           setLiveUserCaption(userText);
@@ -647,6 +673,16 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     } catch {
       activeSourcesRef.current.delete(source);
     }
+  }, []);
+
+  // Track viewport breakpoint for Maria presenter gesture direction
+  useEffect(() => {
+    const updateBreakpoint = () => {
+      setIsDesktopStage(window.innerWidth >= 768);
+    };
+    updateBreakpoint();
+    window.addEventListener('resize', updateBreakpoint);
+    return () => window.removeEventListener('resize', updateBreakpoint);
   }, []);
 
   // Scroll transcript panel softly when new lines arrive
@@ -843,6 +879,64 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
             } else if (msg.type === 'audio' && msg.data) {
               flushUserTurn();
               play24kAudioChunk(msg.data);
+            } else if (msg.type === 'visualBoard' && msg.board) {
+              const incomingBoard = msg.board as LiveVisualBoardData;
+              setActiveVisualBoard(incomingBoard);
+              if (incomingBoard.expression) {
+                setRobotExpression(incomingBoard.expression);
+              } else {
+                setRobotExpression('pointing');
+              }
+            } else if (msg.type === 'robotExpression' && msg.expression) {
+              setRobotExpression(msg.expression as MariaRobotExpression);
+              if (typeof msg.speechCue === 'string' && msg.speechCue.trim()) {
+                setRobotSpeechCue(msg.speechCue.trim());
+              }
+            } else if (msg.type === 'visualImage' && msg.imageUrl) {
+              setRobotExpression('pointing');
+              if (typeof msg.title === 'string' && msg.title.trim()) {
+                setRobotSpeechCue(msg.title.trim());
+              }
+              setActiveVisualBoard((prev) => {
+                if (prev) {
+                  return {
+                    ...prev,
+                    generatedImageUrl: String(msg.imageUrl),
+                    generatedImageCaption:
+                      typeof msg.caption === 'string' && msg.caption.trim()
+                        ? msg.caption.trim()
+                        : prev.generatedImageCaption,
+                  };
+                }
+                return {
+                  id: `board_img_${Date.now()}`,
+                  title: String(
+                    msg.title || (isEn ? 'Visual Illustration' : 'Ilustrasi Visual Maria')
+                  ),
+                  subtitle: typeof msg.caption === 'string' ? msg.caption : undefined,
+                  category: 'diagram',
+                  expression: 'pointing',
+                  generatedImageUrl: String(msg.imageUrl),
+                  generatedImageCaption:
+                    typeof msg.caption === 'string' ? msg.caption : undefined,
+                  steps: [
+                    {
+                      id: 'step_1',
+                      label: String(
+                        msg.title || (isEn ? 'Visual Concept' : 'Konsep Visual')
+                      ),
+                      visualType: 'callout',
+                      explanation: String(
+                        msg.caption ||
+                          (isEn
+                            ? 'Generated visual illustration.'
+                            : 'Ilustrasi visual langsung dari Maria.')
+                      ),
+                      highlightColor: 'blue',
+                    },
+                  ],
+                };
+              });
             } else if (msg.type === 'interrupted') {
               stopAllOutputAudio();
               flushModelTurn();
@@ -1444,6 +1538,85 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     }
   };
 
+  const dispatchLiveTextPrompt = useCallback(
+    (promptText: string) => {
+      const clean = promptText.trim();
+      if (!clean) return;
+      appendLiveTurn('user', clean);
+      onCommitLiveTurnRef.current('user', clean);
+      setRobotExpression('curious');
+
+      if (
+        transportModeRef.current === 'ws' &&
+        wsReadyRef.current &&
+        wsRef.current?.readyState === WebSocket.OPEN
+      ) {
+        wsRef.current.send(JSON.stringify({ type: 'text', text: clean }));
+      } else {
+        sendHttpLiveTurn({ textPrompt: clean });
+      }
+    },
+    [appendLiveTurn, sendHttpLiveTurn]
+  );
+
+  const handleRequestBoardIllustration = useCallback(
+    async (board: LiveVisualBoardData) => {
+      if (isGeneratingBoardImage) return;
+      setIsGeneratingBoardImage(true);
+      setRobotExpression('thinking');
+      try {
+        const res = await fetch('/api/live-visual-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: board.title,
+            formula: board.formula,
+            summary: board.steps
+              .slice(0, 4)
+              .map((s) => `${s.label}: ${s.explanation}`)
+              .join(' | '),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.imageUrl) {
+          throw new Error(
+            data?.error ||
+              (isEn ? 'Failed to generate visual illustration.' : 'Gagal membuat ilustrasi.')
+          );
+        }
+        setActiveVisualBoard((prev) =>
+          prev && prev.id === board.id
+            ? {
+                ...prev,
+                generatedImageUrl: String(data.imageUrl),
+                generatedImageCaption: data.notice ? String(data.notice) : prev.generatedImageCaption,
+              }
+            : prev
+        );
+        setRobotExpression('pointing');
+        setRobotSpeechCue(isEn ? 'Here is the visual!' : 'Ini ilustrasinya!');
+      } catch (err: any) {
+        showTempNotice(
+          err?.message ||
+            (isEn ? 'Failed to generate visual illustration.' : 'Gagal membuat ilustrasi visual.')
+        );
+      } finally {
+        setIsGeneratingBoardImage(false);
+      }
+    },
+    [isEn, isGeneratingBoardImage, showTempNotice]
+  );
+
+  const handleAskAboutStep = useCallback(
+    (step: LiveVisualStep, stepIndex: number) => {
+      const prompt = isEn
+        ? `Please explain step ${stepIndex + 1} (${step.label}) in more detail.`
+        : `Tolong jelaskan lebih detail langkah ${stepIndex + 1}: ${step.label}.`;
+      dispatchLiveTextPrompt(prompt);
+    },
+    [dispatchLiveTextPrompt, isEn]
+  );
+
   // Send Text + Pending Image/File attachments right inside Live Mode (Video 2 02:35)
   const handleSubmitLiveComposer = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -1476,6 +1649,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
 
     appendLiveTurn('user', displayText, firstImg?.previewUrl);
     onCommitLiveTurnRef.current('user', displayText);
+    setRobotExpression('curious');
 
     if (
       transportModeRef.current === 'ws' &&
@@ -1845,7 +2019,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
           </header>
 
           {/* Center Interactive Stage */}
-          <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center px-4 pb-2 overflow-hidden">
+          <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center justify-center px-3 sm:px-6 pb-2 overflow-y-auto overflow-x-hidden">
             {/* Inline Error or Action Notice Banner */}
             {errorMessage && (
               <div className="mb-3 mx-auto max-w-md px-3.5 py-2.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-800 dark:bg-rose-950/90 dark:border-rose-600/60 dark:text-rose-100 text-xs flex items-center justify-between gap-2.5 shadow-lg">
@@ -1972,12 +2146,13 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                     />
                   ) : (
                     <MariaCharacter2D
-                      state={characterState}
+                      state={activeVisualBoard && status === 'speaking' ? 'explaining' : characterState}
                       mood={effectiveMood}
                       activeView={activeView}
                       spyGuardAlert={effectiveAlert}
                       energy={orbEnergy}
                       getLiveEnergy={() => outputEnergyRef.current}
+                      expressionOverride={robotExpression}
                       size="compact"
                       interactive={false}
                     />
@@ -2071,30 +2246,106 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               </div>
             ) : null}
 
-            {/* Primary Centered Live Visual (shown on main stage unless camera is swapped to main) */}
+            {/* Primary Live Visual & Step-by-Step Interactive Presenter Split */}
             {!(isCameraOn && cameraStageMode === 'main') && (
-              <div className="flex flex-col items-center justify-center shrink-0">
-                {visualMode === 'orb' ? (
-                  <GeminiLiveOrb
-                    state={status}
-                    energy={orbEnergy}
-                    getLiveEnergy={() => outputEnergyRef.current}
-                    alert={effectiveAlert}
-                    size={hasCenterMedia ? 'compact' : 'large'}
-                  />
-                ) : (
-                  <MariaCharacter2D
-                    state={characterState}
-                    mood={effectiveMood}
-                    activeView={activeView}
-                    spyGuardAlert={effectiveAlert}
-                    energy={orbEnergy}
-                    getLiveEnergy={() => outputEnergyRef.current}
-                    size={hasCenterMedia ? 'companion' : 'stage'}
-                    interactive={true}
-                  />
-                )}
-              </div>
+              activeVisualBoard ? (
+                <div className="w-full max-w-5xl grid grid-cols-1 md:grid-cols-[210px_1fr] items-center gap-3 md:gap-5 my-auto py-1">
+                  {/* Maria Presenter (left on desktop pointing right, below board on mobile pointing up) */}
+                  <div className="order-2 md:order-1 flex flex-col items-center justify-center shrink-0">
+                    {visualMode === 'orb' ? (
+                      <GeminiLiveOrb
+                        state={status}
+                        energy={orbEnergy}
+                        getLiveEnergy={() => outputEnergyRef.current}
+                        alert={effectiveAlert}
+                        size="compact"
+                      />
+                    ) : (
+                      <MariaCharacter2D
+                        state={status === 'speaking' ? 'explaining' : characterState}
+                        mood={effectiveMood}
+                        activeView={activeView}
+                        spyGuardAlert={effectiveAlert}
+                        energy={orbEnergy}
+                        getLiveEnergy={() => outputEnergyRef.current}
+                        expressionOverride={robotExpression || 'pointing'}
+                        pointingDirection={isDesktopStage ? 'right' : 'up'}
+                        speechCue={robotSpeechCue}
+                        size="presenter"
+                        interactive={true}
+                      />
+                    )}
+                  </div>
+
+                  {/* Interactive Visual Whiteboard (top on mobile, right on desktop) */}
+                  <div className="order-1 md:order-2 min-w-0 w-full">
+                    <LiveVisualBoard
+                      board={activeVisualBoard}
+                      isEn={isEn}
+                      isSpeaking={status === 'speaking'}
+                      isGeneratingImage={isGeneratingBoardImage}
+                      onClose={() => {
+                        setActiveVisualBoard(null);
+                        setRobotExpression(null);
+                      }}
+                      onRequestIllustration={handleRequestBoardIllustration}
+                      onAskAboutStep={handleAskAboutStep}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center shrink-0">
+                  {visualMode === 'orb' ? (
+                    <GeminiLiveOrb
+                      state={status}
+                      energy={orbEnergy}
+                      getLiveEnergy={() => outputEnergyRef.current}
+                      alert={effectiveAlert}
+                      size={hasCenterMedia ? 'compact' : 'large'}
+                    />
+                  ) : (
+                    <MariaCharacter2D
+                      state={characterState}
+                      mood={effectiveMood}
+                      activeView={activeView}
+                      spyGuardAlert={effectiveAlert}
+                      energy={orbEnergy}
+                      getLiveEnergy={() => outputEnergyRef.current}
+                      expressionOverride={robotExpression}
+                      speechCue={robotSpeechCue}
+                      size={hasCenterMedia ? 'companion' : 'stage'}
+                      interactive={true}
+                    />
+                  )}
+
+                  {/* Quick interactive prompt triggers when idle with no active board */}
+                  {liveTurns.length === 0 && !hasCenterMedia && status !== 'error' && (
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2 max-w-lg px-2">
+                      {(isEn
+                        ? [
+                            'Explain quadratic formula',
+                            'How DDoS mitigation works',
+                            'Plot sin(x) wave',
+                          ]
+                        : [
+                            'Rumus persamaan kuadrat',
+                            'Cara kerja serangan DDoS',
+                            'Grafik fungsi sin(x)',
+                          ]
+                      ).map((sample) => (
+                        <button
+                          key={sample}
+                          type="button"
+                          onClick={() => dispatchLiveTextPrompt(sample)}
+                          className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/12 bg-slate-50/90 hover:bg-sky-50 hover:border-sky-300 dark:bg-white/[0.04] dark:hover:bg-sky-500/12 dark:hover:border-sky-400/40 text-[11px] sm:text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+                        >
+                          {sample}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
             )}
 
             {/* Live Transcripts / Captions Stream (Videos 1 & 3) */}
