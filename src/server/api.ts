@@ -167,6 +167,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
       userMemories,
       userName,
       activeConnectors,
+      autonomousMode,
     } = req.body || {};
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -198,6 +199,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
         userMemories,
         userName,
         activeConnectors: Array.isArray(activeConnectors) ? activeConnectors : [],
+        autonomousMode: Boolean(autonomousMode),
       });
 
       for await (const chunk of stream) {
@@ -244,6 +246,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
             userMemories,
             userName,
             activeConnectors: Array.isArray(activeConnectors) ? activeConnectors : [],
+            autonomousMode: Boolean(autonomousMode),
           });
 
           if (fallbackRes.text) {
@@ -298,6 +301,7 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
       userMemories,
       userName,
       activeConnectors,
+      autonomousMode,
     } = req.body || {};
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -319,6 +323,7 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
       userMemories,
       userName,
       activeConnectors: Array.isArray(activeConnectors) ? activeConnectors : [],
+      autonomousMode: Boolean(autonomousMode),
     });
 
     sendJson(res, 200, result);

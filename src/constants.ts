@@ -97,6 +97,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   fastAnswers: false,
   webSearchDefault: true,
   homepageSuggestions: true,
+  autonomousMode: false,
   personalityWarmth: true,
   personalityEnthusiasm: false,
   personalityStructured: true,

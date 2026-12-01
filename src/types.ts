@@ -54,6 +54,7 @@ export interface UserSettings {
   fastAnswers?: boolean;
   webSearchDefault?: boolean;
   homepageSuggestions?: boolean;
+  autonomousMode?: boolean;
   personalityWarmth?: boolean;
   personalityEnthusiasm?: boolean;
   personalityStructured?: boolean;

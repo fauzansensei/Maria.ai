@@ -2361,6 +2361,22 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
 
                   <div className="py-3.5 flex items-center justify-between gap-4">
                     <div className="min-w-0">
+                      <div className={titleCls}>{isEn ? 'Controlled Autonomous Mode' : 'Mode Otonom Terkontrol'}</div>
+                      <div className={descCls}>
+                        {isEn
+                          ? 'Maria proactively breaks down goals, chooses tools/search, verifies answers, and makes low-risk decisions while asking confirmation for sensitive actions.'
+                          : 'Maria berinisiatif memecah masalah, memilih pencarian/alat sendiri, memverifikasi solusi, dan mengambil keputusan aman—dengan konfirmasi untuk aksi sensitif.'}
+                      </div>
+                    </div>
+                    {renderToggle(
+                      Boolean(settings.autonomousMode),
+                      (v) => handleUpdate('autonomousMode', v),
+                      'Controlled Autonomous Mode'
+                    )}
+                  </div>
+
+                  <div className="py-3.5 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
                       <div className={titleCls}>{isEn ? 'Enter to Send' : 'Tekan Enter untuk Mengirim'}</div>
                       <div className={descCls}>{isEn ? 'Use Shift + Enter to add a new line.' : 'Gunakan Shift + Enter untuk baris baru.'}</div>
                     </div>

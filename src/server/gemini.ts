@@ -76,6 +76,7 @@ export interface GenerateOptions {
   userMemories?: string;
   userName?: string;
   activeConnectors?: ActiveConnectorConfig[];
+  autonomousMode?: boolean;
 }
 
 // Helper to strip any emoji characters completely from text
@@ -672,12 +673,14 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
     userMemories,
     userName,
     activeConnectors = [],
+    autonomousMode = false,
   } = options;
 
   const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
   const builtConnectors = buildConnectorTools(activeConnectors, lastUserMsg);
 
   const effectiveMode = builtConnectors.forceMapsMode ? 'maps' : mode;
+  const reasoningMode = autonomousMode && (effectiveMode === 'general' || effectiveMode === 'search') ? 'thinking' : effectiveMode;
   const isSearchActive = webSearch !== false || Boolean(builtConnectors.forceWebSearch);
 
   const config: any = {};
@@ -742,7 +745,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
       const candidateConfig = prepareCandidateConfig(
         candidate,
         config,
-        effectiveMode,
+        reasoningMode,
         hasVideo,
         builtConnectors
       );
@@ -793,7 +796,8 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
       appendGroundingFromPayload(firstTurnResponse, groundingLinks, groundingSupports);
       let currentResponse = firstTurnResponse;
 
-      for (let round = 0; round < 3; round++) {
+      const maxToolRounds = autonomousMode ? 5 : 3;
+      for (let round = 0; round < maxToolRounds; round++) {
         const calls = currentResponse?.functionCalls;
         const modelContent = currentResponse?.candidates?.[0]?.content;
         if (!calls || calls.length === 0 || !modelContent) {
@@ -813,7 +817,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
           { role: 'user', parts: responseParts },
         ];
 
-        if (round < 2) {
+        if (round < maxToolRounds - 1) {
           try {
             const nextRes = await ai.models.generateContent({
               model: chosenModel,
@@ -979,12 +983,14 @@ export async function generateChatResponse(options: GenerateOptions) {
     userMemories,
     userName,
     activeConnectors = [],
+    autonomousMode = false,
   } = options;
 
   const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
   const builtConnectors = buildConnectorTools(activeConnectors, lastUserMsg);
 
   const effectiveMode = builtConnectors.forceMapsMode ? 'maps' : mode;
+  const reasoningMode = autonomousMode && (effectiveMode === 'general' || effectiveMode === 'search') ? 'thinking' : effectiveMode;
   const isSearchActive = webSearch !== false || Boolean(builtConnectors.forceWebSearch);
 
   const config: any = {};
@@ -1045,7 +1051,7 @@ export async function generateChatResponse(options: GenerateOptions) {
     const candidateConfig = prepareCandidateConfig(
       candidate,
       config,
-      effectiveMode,
+      reasoningMode,
       hasVideo,
       builtConnectors
     );
@@ -1107,7 +1113,8 @@ export async function generateChatResponse(options: GenerateOptions) {
 
   // Execute function calling loop if model invoked connector tools
   if (builtConnectors.declarations.length > 0 && activeToolConfig) {
-    for (let round = 0; round < 3; round++) {
+    const maxToolRounds = autonomousMode ? 5 : 3;
+    for (let round = 0; round < maxToolRounds; round++) {
       const calls = response?.functionCalls;
       const modelContent = response?.candidates?.[0]?.content;
       if (!calls || calls.length === 0 || !modelContent) {
@@ -1132,7 +1139,7 @@ export async function generateChatResponse(options: GenerateOptions) {
         model: successfulModel,
         contents: workingContents,
         config:
-          round < 2
+          round < maxToolRounds - 1
             ? activeToolConfig
             : { systemInstruction: activeSystemInstruction },
       });

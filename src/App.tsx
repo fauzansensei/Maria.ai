@@ -258,6 +258,15 @@ function AppContent() {
     if (cfg.fastAnswers) {
       parts.push('- Mode Jawaban Cepat: Berikan jawaban ringkas, padat, langsung ke poin utama.');
     }
+    if (cfg.autonomousMode) {
+      parts.push(
+        `MODE OTONOM TERKONTROL (AGENTIC PROBLEM-SOLVING):
+- Inisiatif & Pemecahan Masalah Mandiri: Saat menghadapi masalah kompleks atau instruksi singkat, pecah tujuan menjadi sub-masalah nyata, cari fakta/referensi pendukung lebih dulu via pencarian atau konektor aktif bila perlu, dan susun solusi utuh siap pakai tanpa menunggu dituntun langkah demi langkah.
+- Pengambilan Keputusan Tegas & Aman: Jika ada beberapa opsi teknis/strategi berisiko rendah, langsung ambil keputusan terbaik beserta alasan ringkasnya daripada melempar pertanyaan balik yang tidak perlu.
+- Verifikasi Mandiri: Evaluasi ulang logika, potensi error, edge-case, dan celah solusi sebelum menyampaikan jawaban akhir.
+- Batas Kontrol Keamanan (Guardrails): Untuk aksi sensitif, penghapusan permanen, atau perubahan eksternal berisiko tinggi, jelaskan rencana Anda dan minta persetujuan pengguna terlebih dahulu; tetap jujur bahwa Anda adalah agen perangkat lunak cerdas (bukan kesadaran biologis manusia).`
+      );
+    }
     if (cfg.personalityWarmth === false) {
       parts.push('- Kehangatan: Netral dan objektif, minim basa-basi emosional.');
     } else {
@@ -1500,6 +1509,7 @@ function AppContent() {
             userMemories,
             userName: activeUserName,
             activeConnectors,
+            autonomousMode: Boolean(settings.autonomousMode),
           }),
         });
 
@@ -1702,6 +1712,7 @@ function AppContent() {
                 userMemories,
                 userName: activeUserName,
                 activeConnectors,
+                autonomousMode: Boolean(settings.autonomousMode),
               }),
             });
             if (response.ok || (response.status >= 400 && response.status < 500)) break;
