@@ -2159,9 +2159,13 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                     </div>
                     <input
                       type="text"
-                      value={settings.username}
+                      value={
+                        settings.username && settings.username.toLowerCase() !== 'user'
+                          ? settings.username
+                          : user?.displayName || ''
+                      }
                       onChange={(e) => handleUpdate('username', e.target.value)}
-                      placeholder={isEn ? 'Your name' : 'Nama Anda'}
+                      placeholder={user?.displayName || (isEn ? 'Your name' : 'Nama Anda')}
                       className={`w-36 sm:w-48 px-3 py-1.5 border rounded-xl text-xs focus:outline-none shrink-0 ${
                         isDark ? 'bg-[#181a25] border-[#2b2e40] text-white' : 'bg-slate-50 border-slate-200 text-slate-900'
                       }`}
@@ -2546,7 +2550,10 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
 
               {/* TAB 3: MEMORY (EDITORIAL RINGKASAN MEMORI + ABOUT + NOTES MANAGER) */}
               {activeTab === 'memory' && (() => {
-                const activeName = settings.username || user?.displayName || '';
+                const activeName =
+                  user?.displayName?.trim() ||
+                  user?.email?.split('@')[0]?.trim() ||
+                  (settings.username && settings.username.toLowerCase() !== 'user' ? settings.username : '');
                 const sections: MemorySummarySection[] =
                   Array.isArray(settings.memorySummarySections) && settings.memorySummarySections.length > 0
                     ? settings.memorySummarySections

@@ -12,9 +12,26 @@ import {
   serverTimestamp,
   getDocs,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { db, auth, handleFirestoreError, OperationType } from './firebase.ts';
 import { Conversation, Message, AiMode, UserProfile } from '../types/index.ts';
 import { LibraryItem, ArchivedMessageSnapshot } from './libraryStore.ts';
+
+// Truncate string cleanly so UTF-8 byte length never exceeds Firestore security rule .size() limits
+const utf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+export function truncateUtf8Bytes(input: string, maxBytes: number): string {
+  if (!input) return '';
+  if (!utf8Encoder || input.length * 4 <= maxBytes) {
+    return input.length > maxBytes ? input.slice(0, maxBytes) : input;
+  }
+  const encoded = utf8Encoder.encode(input);
+  if (encoded.length <= maxBytes) return input;
+  let end = Math.min(input.length, maxBytes);
+  while (end > 0 && utf8Encoder.encode(input.slice(0, end)).length > maxBytes) {
+    const excess = utf8Encoder.encode(input.slice(0, end)).length - maxBytes;
+    end -= Math.max(1, Math.ceil(excess / 3));
+  }
+  return input.slice(0, end);
+}
 
 // Generate a URL-safe unique ID
 export function generateId(prefix: string = 'doc'): string {
@@ -105,6 +122,7 @@ export async function createConversation(
   mode: AiMode = 'general',
   model: string = 'gemini-3.5-flash'
 ): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || userId;
   const convId = generateId('conv');
   const path = `conversations/${convId}`;
 
@@ -112,10 +130,10 @@ export async function createConversation(
     const docRef = doc(db, 'conversations', convId);
     await setDoc(docRef, {
       id: convId,
-      userId,
-      title: title.slice(0, 190),
-      model,
-      mode,
+      userId: effectiveUid,
+      title: truncateUtf8Bytes((title || 'Percakapan Baru').trim(), 190) || 'Percakapan Baru',
+      model: truncateUtf8Bytes(model || 'gemini-3.5-flash', 90),
+      mode: truncateUtf8Bytes(mode || 'general', 45),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -231,71 +249,110 @@ export async function addMessage(
     launchAction?: any;
   }
 ): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid || userId;
   const messageId = generateId('msg');
   const path = `conversations/${convId}/messages/${messageId}`;
+  const docRef = doc(db, 'conversations', convId, 'messages', messageId);
+
+  const dataToSave: any = {
+    id: messageId,
+    conversationId: convId,
+    userId: effectiveUid,
+    role: message.role,
+    content: truncateUtf8Bytes(message.content || '', 48000), // Enforce UTF-8 byte schema limit
+    createdAt: serverTimestamp(),
+  };
+
+  if (message.model) {
+    dataToSave.model = truncateUtf8Bytes(String(message.model), 96);
+  }
+  if (message.mode) {
+    dataToSave.mode = truncateUtf8Bytes(String(message.mode), 48);
+  }
+  if (message.imageUri && message.imageUri.length <= 5000) {
+    const safeImg = truncateUtf8Bytes(message.imageUri, 4900);
+    if (safeImg === message.imageUri) {
+      dataToSave.imageUri = safeImg;
+    }
+  }
+  if (message.thinkingProcess) {
+    dataToSave.thinkingProcess = truncateUtf8Bytes(message.thinkingProcess, 48000);
+  }
+  if (message.audioUri && message.audioUri.length <= 48000) {
+    const safeAudio = truncateUtf8Bytes(message.audioUri, 48000);
+    if (safeAudio === message.audioUri) {
+      dataToSave.audioUri = safeAudio;
+    }
+  }
+
+  if (message.attachments && Array.isArray(message.attachments) && message.attachments.length > 0) {
+    // Sanitize attachments: only store lightweight metadata and thumbnail/compact voice note to never breach 1MB document limit
+    dataToSave.attachments = message.attachments.slice(0, 10).map((a) => ({
+      id: truncateUtf8Bytes(String(a.id || generateId('att')), 64),
+      name: truncateUtf8Bytes(String(a.name || 'Berkas'), 128),
+      size: typeof a.size === 'number' ? a.size : 0,
+      mimeType: truncateUtf8Bytes(String(a.mimeType || 'image/jpeg'), 64),
+      type: truncateUtf8Bytes(String(a.type || 'image'), 20),
+      previewUrl: typeof a.previewUrl === 'string' && a.previewUrl.length <= 200000 ? a.previewUrl : '',
+      ...(typeof a.duration === 'number' && Number.isFinite(a.duration) ? { duration: Math.max(0, Math.round(a.duration * 10) / 10) } : {}),
+      ...(Array.isArray(a.waveform)
+        ? { waveform: a.waveform.slice(0, 64).map((n: unknown) => Math.max(0.05, Math.min(1, Number(n) || 0.2))) }
+        : {}),
+    }));
+  }
+
+  if (message.groundingLinks && Array.isArray(message.groundingLinks) && message.groundingLinks.length > 0) {
+    dataToSave.groundingLinks = message.groundingLinks.slice(0, 20).map((g) => ({
+      title: truncateUtf8Bytes(String(g.title || ''), 200),
+      uri: truncateUtf8Bytes(String(g.uri || ''), 1000),
+    }));
+  }
 
   try {
-    const docRef = doc(db, 'conversations', convId, 'messages', messageId);
-    const dataToSave: any = {
-      id: messageId,
-      conversationId: convId,
-      userId,
-      role: message.role,
-      content: (message.content || '').slice(0, 48000), // Enforce schema limit
-      createdAt: serverTimestamp(),
-    };
-
-    if (message.model) {
-      dataToSave.model = message.model.slice(0, 100);
-    }
-    if (message.mode) {
-      dataToSave.mode = message.mode.slice(0, 50);
-    }
-    if (message.imageUri && message.imageUri.length <= 5000) {
-      dataToSave.imageUri = message.imageUri;
-    }
-    if (message.thinkingProcess) {
-      dataToSave.thinkingProcess = message.thinkingProcess.slice(0, 48000);
-    }
-    if (message.audioUri && message.audioUri.length <= 48000) {
-      dataToSave.audioUri = message.audioUri;
-    }
-
-    if (message.attachments && Array.isArray(message.attachments) && message.attachments.length > 0) {
-      // Sanitize attachments: only store lightweight metadata and thumbnail/compact voice note to never breach 1MB document limit
-      dataToSave.attachments = message.attachments.slice(0, 10).map((a) => ({
-        id: String(a.id || generateId('att')).slice(0, 64),
-        name: String(a.name || 'Berkas').slice(0, 128),
-        size: typeof a.size === 'number' ? a.size : 0,
-        mimeType: String(a.mimeType || 'image/jpeg').slice(0, 64),
-        type: String(a.type || 'image').slice(0, 20),
-        previewUrl: typeof a.previewUrl === 'string' && a.previewUrl.length <= 200000 ? a.previewUrl : '',
-        ...(typeof a.duration === 'number' && Number.isFinite(a.duration) ? { duration: Math.max(0, Math.round(a.duration * 10) / 10) } : {}),
-        ...(Array.isArray(a.waveform)
-          ? { waveform: a.waveform.slice(0, 64).map((n: unknown) => Math.max(0.05, Math.min(1, Number(n) || 0.2))) }
-          : {}),
-      }));
-    }
-
-    if (message.groundingLinks && Array.isArray(message.groundingLinks) && message.groundingLinks.length > 0) {
-      dataToSave.groundingLinks = message.groundingLinks.slice(0, 20).map((g) => ({
-        title: String(g.title || '').slice(0, 200),
-        uri: String(g.uri || '').slice(0, 1000),
-      }));
-    }
-
     await setDoc(docRef, dataToSave);
-
-    // Touch conversation updatedAt
-    await updateDoc(doc(db, 'conversations', convId), {
-      updatedAt: serverTimestamp(),
-    });
-
-    return messageId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
     return messageId;
   }
+
+  // Touch parent conversation updatedAt in an isolated try/catch; recreate parent doc if missing
+  const convPath = `conversations/${convId}`;
+  const convRef = doc(db, 'conversations', convId);
+  try {
+    await updateDoc(convRef, {
+      updatedAt: serverTimestamp(),
+    });
+  } catch (touchError: any) {
+    const touchCode = String(touchError?.code || '').toLowerCase();
+    const touchMsg = String(touchError?.message || '');
+    const mayBeMissingParent =
+      touchCode === 'not-found' ||
+      touchCode === 'permission-denied' ||
+      touchMsg.toLowerCase().includes('no document to update') ||
+      touchMsg.toLowerCase().includes('missing or insufficient permissions');
+
+    if (mayBeMissingParent) {
+      try {
+        const fallbackTitle =
+          truncateUtf8Bytes((message.content || '').trim(), 60) || 'Percakapan';
+        await setDoc(convRef, {
+          id: convId,
+          userId: effectiveUid,
+          title: fallbackTitle,
+          model: truncateUtf8Bytes(String(message.model || 'gemini-3.5-flash'), 96),
+          mode: truncateUtf8Bytes(String(message.mode || 'general'), 48),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (recreateErr) {
+        console.warn(`Non-fatal parent conversation touch warning for ${convPath}:`, recreateErr);
+      }
+    } else {
+      handleFirestoreError(touchError, OperationType.UPDATE, convPath);
+    }
+  }
+
+  return messageId;
 }
 
 // Update a message content (e.g. edit text when typo/salah ketik)
@@ -308,7 +365,7 @@ export async function updateMessage(
   try {
     const docRef = doc(db, 'conversations', convId, 'messages', messageId);
     await updateDoc(docRef, {
-      content: (newContent || '').slice(0, 48000),
+      content: truncateUtf8Bytes(newContent || '', 48000),
       editedAt: serverTimestamp(),
     });
   } catch (error) {

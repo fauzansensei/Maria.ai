@@ -4,41 +4,61 @@
 
 import { UserMemory, MemorySummarySection } from '../types.ts';
 
-const MEMORY_STORAGE_KEY = 'maria_user_memories';
+const MEMORY_STORAGE_KEY_PREFIX = 'maria_user_memories';
 
 type MemoryListener = (memories: UserMemory[]) => void;
 
 class UserMemoryService {
   private memories: UserMemory[] = [];
   private listeners: Set<MemoryListener> = new Set();
-  private initialized = false;
+  private activeUserId: string | null = null;
 
   constructor() {
     this.loadFromStorage();
   }
 
+  private getStorageKey(): string {
+    return this.activeUserId
+      ? `${MEMORY_STORAGE_KEY_PREFIX}_${this.activeUserId}`
+      : `${MEMORY_STORAGE_KEY_PREFIX}_guest`;
+  }
+
+  public setActiveUser(userId?: string | null): void {
+    const normalized = userId?.trim() || null;
+    if (this.activeUserId === normalized) return;
+    this.activeUserId = normalized;
+    this.loadFromStorage();
+    const snapshot = [...this.memories];
+    this.listeners.forEach((fn) => {
+      try {
+        fn(snapshot);
+      } catch {}
+    });
+  }
+
   private loadFromStorage() {
     if (typeof window === 'undefined') return;
     try {
-      const saved = localStorage.getItem(MEMORY_STORAGE_KEY);
+      const scopedKey = this.getStorageKey();
+      const saved = localStorage.getItem(scopedKey);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
           this.memories = parsed;
+          return;
         }
-      } else {
-        // Neutral preference default for new users across devices
-        this.memories = [
-          {
-            id: 'mem_init_2',
-            text: 'Menyukai jawaban yang jelas, sopan, to the point, dan terstruktur.',
-            category: 'preferences',
-            timestamp: new Date().toISOString(),
-            source: 'auto',
-          },
-        ];
-        this.saveToStorage();
       }
+      // Neutral preference default for new users across devices
+      this.memories = [
+        {
+          id: 'mem_init_2',
+          text: 'Menyukai jawaban yang jelas, sopan, to the point, dan terstruktur.',
+          category: 'preferences',
+          timestamp: new Date().toISOString(),
+          source: 'auto',
+        },
+      ];
+      this.saveToStorage();
     } catch (e) {
       console.warn('Error loading memories:', e);
     }
@@ -47,7 +67,7 @@ class UserMemoryService {
   private saveToStorage() {
     if (typeof window === 'undefined') return;
     try {
-      localStorage.setItem(MEMORY_STORAGE_KEY, JSON.stringify(this.memories));
+      localStorage.setItem(this.getStorageKey(), JSON.stringify(this.memories));
     } catch {}
   }
 

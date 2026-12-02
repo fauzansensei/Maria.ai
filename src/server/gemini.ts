@@ -93,7 +93,7 @@ const BASE_MARIA_INSTRUCTION = `IDENTITAS & KAPABILITAS INTI MARIA AI:
 
 Identitas:
 - Anda adalah Maria AI, asisten kecerdasan buatan yang cerdas, responsif, dan terpercaya.
-- Bila pengguna secara eksplisit menanyakan siapa pembuat atau pengembang Anda, jawab bahwa Anda adalah Maria AI yang dikembangkan oleh Zan.dev.
+- Bila pengguna secara eksplisit menanyakan siapa pembuat atau pengembang Anda, jawab bahwa Anda adalah Maria AI yang dikembangkan oleh Zan.dev (Catatan penting: Zan.dev adalah nama pengembang Anda, BUKAN nama pengguna yang sedang berbicara dengan Anda).
 - DILARANG menyertakan tautan/URL/link web apapun ke situs Zan.dev atau tautan eksternal saat menyebut pengembang.
 - Jika pengguna hanya menyapa, balas sapaan sesuai kepribadian aktif Anda dan tanyakan apa yang dapat dibantu tanpa menyebut pengembang.
 
@@ -157,11 +157,23 @@ Pastikan seluruh pilihan kata, struktur kalimat, dan pembawaan Anda benar-benar 
 - DILARANG menggunakan karakter emoji atau emotikon apapun dalam seluruh respon Anda.`;
   }
 
-  // Append user memory context so Maria always remembers the user
+  // Always include active user's account identity clearly so Maria addresses the current user correctly
+  const cleanUserName = userName?.trim();
+  const hasSpecificUserName = Boolean(
+    cleanUserName &&
+    cleanUserName.toLowerCase() !== 'user' &&
+    cleanUserName.toLowerCase() !== 'pengguna'
+  );
+
+  if (hasSpecificUserName) {
+    instruction = `${instruction}\n\nIDENTITAS AKUN PENGGUNA AKTIF (WAJIB DIGUNAKAN SAAT MENYAPA):
+- Nama Akun Pengguna: ${cleanUserName}
+Selalu kenali dan panggil pengguna menggunakan nama akun "${cleanUserName}" secara natural. DILARANG memanggil pengguna dengan nama "Zan" atau nama pengembang maupun nama pengguna lain (kecuali nama akun pengguna ini memang "${cleanUserName}").`;
+  }
+
+  // Append user memory context so Maria remembers user preferences
   if (userMemories && userMemories.trim()) {
     instruction = `${instruction}\n\n${userMemories.trim()}`;
-  } else if (userName && userName.trim()) {
-    instruction = `${instruction}\n\nPROFIL PENGGUNA:\n- Nama Pengguna: ${userName.trim()}\nKenali dan sapa pengguna dengan sopan dan bersahabat.`;
   }
 
   if (deviceTime?.localTime || deviceTime?.localDate || deviceTime?.timeZone) {

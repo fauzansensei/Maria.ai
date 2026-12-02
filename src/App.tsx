@@ -213,6 +213,25 @@ function AppContent() {
     speechService.setDictionary(settings.speechDictionary || []);
   }, [settings.accentColor, settings.isPlus, settings.speechDictionary]);
 
+  const resolveUserAccountName = (
+    activeUser: typeof user,
+    cfg: UserSettings
+  ): string => {
+    const accountName = activeUser?.displayName?.trim();
+    if (accountName) return accountName;
+    const emailHandle = activeUser?.email?.split('@')[0]?.trim();
+    if (emailHandle) return emailHandle;
+    const customName = cfg.username?.trim();
+    if (
+      customName &&
+      customName.toLowerCase() !== 'user' &&
+      customName.toLowerCase() !== 'pengguna'
+    ) {
+      return customName;
+    }
+    return '';
+  };
+
   const shouldAllowEmojis = (cfg: UserSettings): boolean => {
     return Boolean(
       cfg.customPrompt?.trim() ||
@@ -449,8 +468,20 @@ function AppContent() {
       });
   }, [user?.uid, setTheme]);
 
-  // 2. Subscribe to User's Firestore Conversations (with local offline fallback cache)
+  // 2. Sync per-user memory namespace & Subscribe to User's Firestore Conversations
+  const lastAuthUidRef = useRef<string | null>(null);
   useEffect(() => {
+    const nextUid = user?.uid || null;
+    userMemoryService.setActiveUser(nextUid);
+
+    if (lastAuthUidRef.current !== null && lastAuthUidRef.current !== nextUid) {
+      activeConvIdRef.current = null;
+      setActiveConvId(null);
+      setMessages([]);
+      setGuestMessages([]);
+    }
+    lastAuthUidRef.current = nextUid;
+
     if (!user) {
       activeConvIdRef.current = null;
       setConversations([]);
@@ -1047,8 +1078,12 @@ function AppContent() {
               content: modelMessageObj.content,
               model: modelMessageObj.model,
               imageUri: modelMessageObj.imageUri,
-            });
-            appendSavedCloudMessage(savedId, modelMessageObj);
+            }).catch(() => '');
+            if (savedId) {
+              appendSavedCloudMessage(savedId, modelMessageObj);
+            } else {
+              setMessages((prev) => [...prev, modelMessageObj]);
+            }
           } else {
             setGuestMessages((prev) => [...prev, modelMessageObj]);
             setMessages((prev) => [...prev, modelMessageObj]);
@@ -1065,7 +1100,7 @@ function AppContent() {
         localDate: editNow.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta',
       };
-      const editUserName = user?.displayName || settings.username || '';
+      const editUserName = resolveUserAccountName(user, settings);
       const editUserMemories =
         settings.memoryEnabled !== false ? userMemoryService.getFormattedMemoryPrompt(editUserName) : '';
 
@@ -1190,8 +1225,12 @@ function AppContent() {
           groundingLinks: modelMessageObj.groundingLinks,
           audioUri: modelMessageObj.audioUri,
           launchAction: modelMessageObj.launchAction ? { ...modelMessageObj.launchAction } : undefined,
-        });
-        appendSavedCloudMessage(savedId, modelMessageObj);
+        }).catch(() => '');
+        if (savedId) {
+          appendSavedCloudMessage(savedId, modelMessageObj);
+        } else {
+          setMessages((prev) => [...prev, modelMessageObj]);
+        }
       } else {
         setGuestMessages((prev) => [...prev, modelMessageObj]);
         setMessages((prev) => [...prev, modelMessageObj]);
@@ -1281,8 +1320,12 @@ function AppContent() {
         content: modelMessageObj.content,
         model: modelMessageObj.model,
         imageUri: modelMessageObj.imageUri,
-      });
-      appendSavedCloudMessage(savedId, modelMessageObj);
+      }).catch(() => '');
+      if (savedId) {
+        appendSavedCloudMessage(savedId, modelMessageObj);
+      } else {
+        setMessages((prev) => [...prev, modelMessageObj]);
+      }
     } else {
       setGuestMessages((prev) => [...prev, modelMessageObj]);
       setMessages((prev) => [...prev, modelMessageObj]);
@@ -1461,8 +1504,13 @@ function AppContent() {
               ...(Array.isArray(a.waveform) ? { waveform: a.waveform } : {}),
               ...(a.fileUri ? { fileUri: a.fileUri } : {}),
             })),
+          }).catch((persistErr) => {
+            console.warn('User message Firestore sync warning:', persistErr);
+            return '';
           });
-          reconcileLocalMessageId(userMsgId, savedUserMsgId);
+          if (savedUserMsgId) {
+            reconcileLocalMessageId(userMsgId, savedUserMsgId);
+          }
         }
         return convId;
       })();
@@ -1524,8 +1572,12 @@ function AppContent() {
             content: modelMessageObj.content,
             model: modelMessageObj.model,
             imageUri: modelMessageObj.imageUri,
-          });
-          appendSavedCloudMessage(savedId, modelMessageObj);
+          }).catch(() => '');
+          if (savedId) {
+            appendSavedCloudMessage(savedId, modelMessageObj);
+          } else {
+            setMessages((prev) => [...prev, modelMessageObj]);
+          }
         } else {
           setGuestMessages((prev) => [...prev, modelMessageObj]);
           setMessages((prev) => [...prev, modelMessageObj]);
@@ -1701,7 +1753,7 @@ function AppContent() {
       if (settings.memoryEnabled !== false && !isEphemeralSession) {
         userMemoryService.extractFromUserText(content);
       }
-      const activeUserName = user?.displayName || settings.username || '';
+      const activeUserName = resolveUserAccountName(user, settings);
       const userMemories =
         settings.memoryEnabled !== false ? userMemoryService.getFormattedMemoryPrompt(activeUserName) : '';
       const effectiveWebSearch =
@@ -1866,7 +1918,7 @@ function AppContent() {
               )
             );
 
-            const persistedConvId = await userPersistPromise;
+            const persistedConvId = await userPersistPromise.catch(() => null);
             if (user && persistedConvId && !isEphemeral) {
               const savedAiId = await addMessage(persistedConvId, user.uid, {
                 role: 'model',
@@ -1875,8 +1927,13 @@ function AppContent() {
                 groundingLinks:
                   streamGroundingLinks.length > 0 ? streamGroundingLinks : undefined,
                 launchAction: finalLaunchAction ? { ...finalLaunchAction } : undefined,
+              }).catch((persistErr) => {
+                console.warn('Stream AI message Firestore sync warning:', persistErr);
+                return '';
               });
-              reconcileLocalMessageId(streamAiId, savedAiId);
+              if (savedAiId) {
+                reconcileLocalMessageId(streamAiId, savedAiId);
+              }
             } else {
               setGuestMessages((prev) =>
                 prev.map((m) =>
@@ -2050,7 +2107,7 @@ function AppContent() {
           executeLaunch(finalLaunchAction);
         }
 
-        const persistedConvId = await userPersistPromise;
+        const persistedConvId = await userPersistPromise.catch(() => null);
         const citedFallbackText = injectGroundingCitations(
           data.text || 'Tidak ada teks yang dihasilkan.',
           data.groundingLinks,
@@ -2078,8 +2135,15 @@ function AppContent() {
             groundingLinks: modelMessageObj.groundingLinks,
             audioUri: modelMessageObj.audioUri,
             launchAction: modelMessageObj.launchAction ? { ...modelMessageObj.launchAction } : undefined,
+          }).catch((persistErr) => {
+            console.warn('Fallback AI message Firestore sync warning:', persistErr);
+            return '';
           });
-          appendSavedCloudMessage(savedId, modelMessageObj);
+          if (savedId) {
+            appendSavedCloudMessage(savedId, modelMessageObj);
+          } else {
+            setMessages((prev) => [...prev, modelMessageObj]);
+          }
         } else {
           setGuestMessages((prev) => [...prev, modelMessageObj]);
           setMessages((prev) => [...prev, modelMessageObj]);
@@ -2285,7 +2349,7 @@ function AppContent() {
   );
   const activeLiveVoiceName =
     livePersonaObj?.geminiVoice || settings.geminiVoice || 'Aoede';
-  const activeLiveUserName = user?.displayName || settings.username || '';
+  const activeLiveUserName = resolveUserAccountName(user, settings);
   const activeLiveMemories =
     settings.memoryEnabled !== false
       ? userMemoryService.getFormattedMemoryPrompt(activeLiveUserName)

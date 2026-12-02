@@ -2622,32 +2622,6 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                     />
                   )}
 
-                  {/* Quick interactive prompt triggers when idle with no active board */}
-                  {liveTurns.length === 0 && !hasCenterMedia && status !== 'error' && (
-                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2 max-w-lg px-2">
-                      {(isEn
-                        ? [
-                            'Explain quadratic formula',
-                            'How DDoS mitigation works',
-                            'Plot sin(x) wave',
-                          ]
-                        : [
-                            'Rumus persamaan kuadrat',
-                            'Cara kerja serangan DDoS',
-                            'Grafik fungsi sin(x)',
-                          ]
-                      ).map((sample) => (
-                        <button
-                          key={sample}
-                          type="button"
-                          onClick={() => dispatchLiveTextPrompt(sample)}
-                          className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/12 bg-slate-50/90 hover:bg-sky-50 hover:border-sky-300 dark:bg-white/[0.04] dark:hover:bg-sky-500/12 dark:hover:border-sky-400/40 text-[11px] sm:text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
-                        >
-                          {sample}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )
             )}
