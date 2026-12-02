@@ -77,6 +77,23 @@ import {
   saveNotebooks,
 } from './lib/workspaceStore.ts';
 import { buildActiveConnectorsPayload } from './lib/pluginsCatalog.ts';
+import {
+  NetworkSnapshot,
+  ConnectionUiStatus,
+  OfflineOutboxItem,
+  readBrowserConnection,
+  probeServerLatency,
+  computeNetworkMode,
+  getAdaptiveProfile,
+  queryNeedsLiveSearch,
+  cacheConversationsLocally,
+  loadCachedConversations,
+  cacheMessagesLocally,
+  loadCachedMessages,
+  loadOfflineOutbox,
+  enqueueOfflineOutboxItem,
+  removeOfflineOutboxItem,
+} from './lib/networkAdaptive.ts';
 
 function AppContent() {
   const { user } = useAuth();
@@ -102,6 +119,24 @@ function AppContent() {
   const [activeMode, setActiveMode] = useState<AiMode>('search');
   const [isLiveActive, setIsLiveActive] = useState(false);
   const [manualSpyGuardAlert, setManualSpyGuardAlert] = useState(false);
+
+  // Adaptive Network Quality, Request Phase & Offline Outbox Queue
+  const [networkSnapshot, setNetworkSnapshot] = useState<NetworkSnapshot>(() => {
+    const online = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+    const browserInfo = readBrowserConnection();
+    return {
+      mode: computeNetworkMode(online, null, browserInfo),
+      online,
+      latencyMs: null,
+      browserInfo,
+      lastCheckedAt: Date.now(),
+    };
+  });
+  const [aiRequestPhase, setAiRequestPhase] = useState<
+    'idle' | 'waiting' | 'streaming' | 'reconnecting'
+  >('idle');
+  const [outboxItems, setOutboxItems] = useState<OfflineOutboxItem[]>(() => loadOfflineOutbox());
+  const isFlushingOutboxRef = useRef(false);
 
   // Modals & Drawers - default closed so chat has full focus and hamburger menu is clean
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
@@ -308,6 +343,72 @@ function AppContent() {
     };
   }, []);
 
+  // Adaptive Network Monitoring (browser connection API + lightweight /api/ping latency probe)
+  useEffect(() => {
+    let mounted = true;
+
+    const refreshNetwork = async () => {
+      const online = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+      const browserInfo = readBrowserConnection();
+      if (!online) {
+        if (!mounted) return;
+        setNetworkSnapshot({
+          mode: 'offline',
+          online: false,
+          latencyMs: null,
+          browserInfo,
+          lastCheckedAt: Date.now(),
+        });
+        return;
+      }
+
+      const probe = await probeServerLatency(4000);
+      if (!mounted) return;
+      const nowOnline = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+      setNetworkSnapshot({
+        mode: computeNetworkMode(nowOnline, probe.latencyMs, browserInfo, !probe.ok),
+        online: nowOnline,
+        latencyMs: probe.latencyMs,
+        browserInfo,
+        lastCheckedAt: Date.now(),
+      });
+    };
+
+    refreshNetwork();
+    const interval = setInterval(refreshNetwork, 45000);
+
+    const onOnline = () => {
+      refreshNetwork();
+    };
+    const onOffline = () => {
+      setNetworkSnapshot((prev) => ({
+        ...prev,
+        online: false,
+        mode: 'offline',
+        lastCheckedAt: Date.now(),
+      }));
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    const navConn =
+      typeof navigator !== 'undefined'
+        ? (navigator as any).connection ||
+          (navigator as any).mozConnection ||
+          (navigator as any).webkitConnection
+        : null;
+    navConn?.addEventListener?.('change', refreshNetwork);
+
+    return () => {
+      mounted = false;
+      clearInterval(interval);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      navConn?.removeEventListener?.('change', refreshNetwork);
+    };
+  }, []);
+
   // Local state messages for guest / unauthenticated preview
   const [guestMessages, setGuestMessages] = useState<Message[]>([]);
   const guestMessagesRef = useRef<Message[]>([]);
@@ -348,7 +449,7 @@ function AppContent() {
       });
   }, [user?.uid, setTheme]);
 
-  // 2. Subscribe to User's Firestore Conversations (keep New Chat home screen on open/refresh)
+  // 2. Subscribe to User's Firestore Conversations (with local offline fallback cache)
   useEffect(() => {
     if (!user) {
       activeConvIdRef.current = null;
@@ -357,9 +458,21 @@ function AppContent() {
       return;
     }
 
-    const unsubscribe = subscribeConversations(user.uid, (convs) => {
-      setConversations(convs);
-    });
+    const cachedConvs = loadCachedConversations(user.uid);
+    if (cachedConvs.length > 0) {
+      setConversations((prev) => (prev.length === 0 ? cachedConvs : prev));
+    }
+
+    const unsubscribe = subscribeConversations(
+      user.uid,
+      (convs) => {
+        setConversations(convs);
+        cacheConversationsLocally(user.uid, convs);
+      },
+      (err) => {
+        console.warn('Conversations Firestore sync fallback:', err);
+      }
+    );
 
     return () => unsubscribe();
   }, [user]);
@@ -412,7 +525,13 @@ function AppContent() {
     }
 
     if (prevCtx.convId && prevCtx.convId !== activeConvId) {
-      setMessages([]);
+      const cached = loadCachedMessages(activeConvId);
+      setMessages(cached);
+    } else if (!prevCtx.convId && activeConvId) {
+      const cached = loadCachedMessages(activeConvId);
+      if (cached.length > 0) {
+        setMessages((prev) => (prev.length === 0 ? cached : prev));
+      }
     }
     prevSubscribedConvRef.current = { uid: user.uid, convId: activeConvId };
 
@@ -424,53 +543,69 @@ function AppContent() {
       return Date.now();
     };
 
-    const unsubscribe = subscribeMessages(activeConvId, (msgs) => {
-      setMessages((prev) => {
-        const seenIds = new Set<string>();
-        const merged: Message[] = [];
-        for (const m of msgs) {
-          if (seenIds.has(m.id)) continue;
-          seenIds.add(m.id);
-          merged.push(m);
-        }
-
-        for (const localMsg of prev) {
-          if (localMsg.conversationId !== activeConvId) continue;
-          if (seenIds.has(localMsg.id)) continue;
-
-          const isOptimisticOrStreaming =
-            localMsg.isStreaming ||
-            localMsg.id.startsWith('usr_') ||
-            localMsg.id.startsWith('ai_') ||
-            localMsg.id.startsWith('err_');
-          if (!isOptimisticOrStreaming) continue;
-
-          const createdMs =
-            localMsg.createdAt instanceof Date ? localMsg.createdAt.getTime() : 0;
-          const isRecent = createdMs > 0 && Date.now() - createdMs < 25000;
-          if (!localMsg.isStreaming && !isRecent) continue;
-
-          const normalizedLocal = (localMsg.content || '').trim();
-          const alreadySyncedInMerged =
-            normalizedLocal.length > 0 &&
-            merged.some((m) => {
-              if (m.role !== localMsg.role) return false;
-              if ((m.content || '').trim() !== normalizedLocal) return false;
-              const remoteMs = getMessageMillis(m.createdAt);
-              return Math.abs(remoteMs - (createdMs || Date.now())) < 30000;
-            });
-
-          if (!alreadySyncedInMerged) {
-            seenIds.add(localMsg.id);
-            merged.push(localMsg);
+    const unsubscribe = subscribeMessages(
+      activeConvId,
+      (msgs) => {
+        setMessages((prev) => {
+          const seenIds = new Set<string>();
+          const merged: Message[] = [];
+          for (const m of msgs) {
+            if (seenIds.has(m.id)) continue;
+            seenIds.add(m.id);
+            merged.push(m);
           }
-        }
-        return merged;
-      });
-    });
+
+          for (const localMsg of prev) {
+            if (localMsg.conversationId !== activeConvId) continue;
+            if (seenIds.has(localMsg.id)) continue;
+
+            const isOptimisticOrStreaming =
+              localMsg.isStreaming ||
+              localMsg.isIncomplete ||
+              localMsg.isQueuedOffline ||
+              localMsg.id.startsWith('usr_') ||
+              localMsg.id.startsWith('ai_') ||
+              localMsg.id.startsWith('err_');
+            if (!isOptimisticOrStreaming) continue;
+
+            const createdMs =
+              localMsg.createdAt instanceof Date ? localMsg.createdAt.getTime() : 0;
+            const isRecent = createdMs > 0 && Date.now() - createdMs < 25000;
+            if (!localMsg.isStreaming && !localMsg.isIncomplete && !localMsg.isQueuedOffline && !isRecent) continue;
+
+            const normalizedLocal = (localMsg.content || '').trim();
+            const alreadySyncedInMerged =
+              normalizedLocal.length > 0 &&
+              merged.some((m) => {
+                if (m.role !== localMsg.role) return false;
+                if ((m.content || '').trim() !== normalizedLocal) return false;
+                const remoteMs = getMessageMillis(m.createdAt);
+                return Math.abs(remoteMs - (createdMs || Date.now())) < 30000;
+              });
+
+            if (!alreadySyncedInMerged) {
+              seenIds.add(localMsg.id);
+              merged.push(localMsg);
+            }
+          }
+          cacheMessagesLocally(activeConvId, merged);
+          return merged;
+        });
+      },
+      (err) => {
+        console.warn('Messages Firestore sync fallback:', err);
+      }
+    );
 
     return () => unsubscribe();
   }, [user?.uid, activeConvId]);
+
+  // Persist active conversation messages locally so offline reloads keep chat history readable
+  useEffect(() => {
+    if (!activeConvId || messages.length === 0) return;
+    if (messages.some((m) => m.isStreaming)) return;
+    cacheMessagesLocally(activeConvId, messages);
+  }, [activeConvId, messages]);
 
   const reconcileLocalMessageId = (localId: string, savedId: string) => {
     if (!savedId || localId === savedId) return;
@@ -1160,7 +1295,13 @@ function AppContent() {
     mode: AiMode = activeMode,
     imageConfig?: { imageSize: '1K' | '2K' | '4K'; aspectRatio: '1:1' | '16:9' | '9:16' | '4:3' | '3:4' },
     attachments?: MediaAttachment[],
-    webSearchEnabled: boolean = true
+    webSearchEnabled: boolean = true,
+    replayOptions?: {
+      skipUserAppend?: boolean;
+      replayQueueId?: string;
+      localMessageIdToUpdate?: string;
+      targetConvId?: string | null;
+    }
   ) => {
     if ((!content.trim() && (!attachments || attachments.length === 0)) || isLoading) return;
 
@@ -1168,6 +1309,64 @@ function AppContent() {
 
     // Pre-unlock audio context within user gesture
     speechService.unlockAudio();
+
+    const isEphemeral = Boolean(settings.temporaryChat) || settings.saveChatHistory === false;
+    let resolvedConvId: string | null =
+      replayOptions?.targetConvId !== undefined
+        ? replayOptions.targetConvId
+        : isEphemeral
+        ? null
+        : activeConvIdRef.current;
+
+    const isCurrentlyOffline =
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      networkSnapshot.mode === 'offline';
+
+    // Offline Guard: Queue text messages locally instead of failing, and auto-send upon reconnect
+    if (isCurrentlyOffline && !replayOptions?.skipUserAppend) {
+      if (attachments && attachments.length > 0) {
+        showGlobalToast(
+          settings.language === 'English'
+            ? 'Connection is offline. Media attachments require an internet connection.'
+            : 'Koneksi sedang terputus. Pengiriman lampiran media membutuhkan koneksi internet.'
+        );
+        return;
+      }
+
+      const offlineMsgId = `usr_${Date.now()}`;
+      const offlineMsg: Message = {
+        id: offlineMsgId,
+        conversationId: resolvedConvId || 'guest_conv',
+        userId: user ? user.uid : 'guest',
+        role: 'user',
+        content: safeContent,
+        mode,
+        isQueuedOffline: true,
+        createdAt: new Date(),
+      };
+      setMessages((prev) => [...prev, offlineMsg]);
+      if (!user || isEphemeral) {
+        setGuestMessages((prev) => [...prev, offlineMsg]);
+      }
+
+      const queueItem: OfflineOutboxItem = {
+        id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        userId: user ? user.uid : 'guest',
+        conversationId: resolvedConvId,
+        localMessageId: offlineMsgId,
+        content: safeContent,
+        mode,
+        webSearchEnabled,
+        createdAtMs: Date.now(),
+      };
+      setOutboxItems(enqueueOfflineOutboxItem(queueItem));
+      showGlobalToast(
+        settings.language === 'English'
+          ? 'You are offline. Message saved and will send automatically when back online.'
+          : 'Koneksi terputus. Pesan disimpan lokal dan akan terkirim otomatis saat online.'
+      );
+      return;
+    }
 
     // Detect Windows Open action (Music, Discord, YouTube, external sites)
     const launchAction = detectLaunchAction(safeContent);
@@ -1177,12 +1376,10 @@ function AppContent() {
     }
 
     setIsLoading(true);
+    setAiRequestPhase('waiting');
     setActiveView('chat');
 
-    const isEphemeral = Boolean(settings.temporaryChat) || settings.saveChatHistory === false;
-    let resolvedConvId: string | null = isEphemeral ? null : activeConvIdRef.current;
-
-    const userMsgId = `usr_${Date.now()}`;
+    const userMsgId = replayOptions?.localMessageIdToUpdate || `usr_${Date.now()}`;
     const userMessageObj: Message = {
       id: userMsgId,
       conversationId: resolvedConvId || 'guest_conv',
@@ -1191,13 +1388,24 @@ function AppContent() {
       content: safeContent,
       mode,
       attachments,
+      isQueuedOffline: false,
       createdAt: new Date(),
     };
 
-    // Show user message immediately in the UI (zero perceived latency)
-    setMessages((prev) => [...prev, userMessageObj]);
-    if (!user || isEphemeral) {
-      setGuestMessages((prev) => [...prev, userMessageObj]);
+    if (replayOptions?.skipUserAppend) {
+      if (replayOptions.localMessageIdToUpdate) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === replayOptions.localMessageIdToUpdate ? { ...m, isQueuedOffline: false } : m
+          )
+        );
+      }
+    } else {
+      // Show user message immediately in the UI (zero perceived latency)
+      setMessages((prev) => [...prev, userMessageObj]);
+      if (!user || isEphemeral) {
+        setGuestMessages((prev) => [...prev, userMessageObj]);
+      }
     }
 
     const streamAiId = `ai_${Date.now()}`;
@@ -1413,15 +1621,23 @@ function AppContent() {
           )
         : undefined;
 
-      // Prepare conversation history excluding the current message, preferring lightweight fileUris and capping base64
-      const filteredHistory = messages.filter(
-        (m) =>
-          m.id !== userMessageObj.id &&
-          (m.content.trim().length > 0 || (m.attachments && m.attachments.length > 0))
-      );
-      let remainingHistoryMediaBudget = 8 * 1024 * 1024;
+      const adaptiveProfile = getAdaptiveProfile(networkSnapshot.mode);
+      const effectiveServerNetworkMode =
+        networkSnapshot.mode === 'offline' ? 'slow' : networkSnapshot.mode;
+
+      // Prepare conversation history excluding the current message, bounded by current network quality
+      const filteredHistory = messages
+        .filter(
+          (m) =>
+            m.id !== userMessageObj.id &&
+            (m.content.trim().length > 0 || (m.attachments && m.attachments.length > 0))
+        )
+        .slice(-adaptiveProfile.maxHistoryTurns);
+      let remainingHistoryMediaBudget = adaptiveProfile.maxHistoryMediaBytes;
       const priorTurns = filteredHistory.map((m, idx) => {
-        const isVeryRecent = idx >= Math.max(0, filteredHistory.length - 2);
+        const isVeryRecent =
+          adaptiveProfile.maxMediaHistoryTurns > 0 &&
+          idx >= Math.max(0, filteredHistory.length - adaptiveProfile.maxMediaHistoryTurns);
         return {
           role: m.role as 'user' | 'model',
           content: m.content,
@@ -1437,9 +1653,10 @@ function AppContent() {
                 size: a.size,
               };
             }
-            const rawData = isVeryRecent
-              ? a.base64Data || getMediaBase64(a.id) || ''
-              : '';
+            const rawData =
+              isVeryRecent && remainingHistoryMediaBudget > 0
+                ? a.base64Data || getMediaBase64(a.id) || ''
+                : '';
             let safeData = '';
             if (rawData && rawData.length <= remainingHistoryMediaBudget) {
               safeData = rawData;
@@ -1488,7 +1705,9 @@ function AppContent() {
       const userMemories =
         settings.memoryEnabled !== false ? userMemoryService.getFormattedMemoryPrompt(activeUserName) : '';
       const effectiveWebSearch =
-        webSearchEnabled && (settings.enabledPlugins?.includes('google-search') ?? true);
+        webSearchEnabled &&
+        (settings.enabledPlugins?.includes('google-search') ?? true) &&
+        (mode === 'search' || adaptiveProfile.allowAutoExtraSearch || queryNeedsLiveSearch(safeContent));
       const customSystemInstruction = buildSettingsSystemAddendum(settings);
 
       // Stream SSE response for instant real-time tokens (Zero waiting time!)
@@ -1500,6 +1719,7 @@ function AppContent() {
       const activeConnectors = buildActiveConnectorsPayload(settings.enabledPlugins || []);
 
       let definitiveStreamError: string | null = null;
+      const streamAttemptStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
       try {
         const streamRes = await fetch('/api/chat-stream', {
           method: 'POST',
@@ -1516,7 +1736,21 @@ function AppContent() {
             userName: activeUserName,
             activeConnectors,
             autonomousMode: Boolean(settings.autonomousMode),
+            networkMode: effectiveServerNetworkMode,
           }),
+        });
+
+        const headerLatency = Math.max(
+          1,
+          Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - streamAttemptStartedAt)
+        );
+        const currentBrowserConn = readBrowserConnection();
+        setNetworkSnapshot({
+          mode: computeNetworkMode(true, headerLatency, currentBrowserConn),
+          online: true,
+          latencyMs: headerLatency,
+          browserInfo: currentBrowserConn,
+          lastCheckedAt: Date.now(),
         });
 
         const contentType = streamRes.headers.get('content-type') || '';
@@ -1539,6 +1773,7 @@ function AppContent() {
           let buffer = '';
 
           setIsLoading(false); // Release input lock cleanly as SSE stream opens
+          setAiRequestPhase('streaming');
 
           while (true) {
             const { done, value } = await reader.read();
@@ -1682,7 +1917,49 @@ function AppContent() {
           setGuestMessages((prev) => prev.filter((m) => m.id !== streamAiId));
         }
       } catch (streamErr) {
-        console.warn('Streaming failed, falling back to standard completion:', streamErr);
+        console.warn('Streaming interrupted:', streamErr);
+        // Smart Mid-Stream Recovery: NEVER wipe partial text or duplicate request if chunks already arrived
+        if (fullText.trim().length > 0) {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === streamAiId
+                ? {
+                    ...m,
+                    content: fullText,
+                    model: streamModel,
+                    groundingLinks: streamGroundingLinks.length > 0 ? streamGroundingLinks : m.groundingLinks,
+                    isStreaming: false,
+                    isIncomplete: true,
+                  }
+                : m
+            )
+          );
+          setGuestMessages((prev) =>
+            prev.map((m) =>
+              m.id === streamAiId
+                ? {
+                    ...m,
+                    content: fullText,
+                    model: streamModel,
+                    isStreaming: false,
+                    isIncomplete: true,
+                  }
+                : m
+            )
+          );
+          const persistedConvId = await userPersistPromise.catch(() => null);
+          if (user && persistedConvId && !isEphemeral) {
+            await addMessage(persistedConvId, user.uid, {
+              role: 'model',
+              content: fullText,
+              model: streamModel,
+            })
+              .then((savedId) => reconcileLocalMessageId(streamAiId, savedId))
+              .catch(() => {});
+          }
+          streamedSuccess = true;
+          return;
+        }
         setMessages((prev) => prev.filter((m) => m.id !== streamAiId));
         setGuestMessages((prev) => prev.filter((m) => m.id !== streamAiId));
       }
@@ -1692,14 +1969,18 @@ function AppContent() {
       }
 
       if (!streamedSuccess) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          throw new Error('Koneksi internet terputus. Silakan periksa jaringan Anda lalu coba kembali.');
+        }
         setIsLoading(true);
+        setAiRequestPhase('reconnecting');
         let response: Response | null = null;
         let lastNetworkErr: any = null;
 
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
             if (attempt > 0) {
-              await new Promise((r) => setTimeout(r, 700));
+              await new Promise((r) => setTimeout(r, adaptiveProfile.streamRetryDelayMs));
             }
             response = await fetch('/api/chat', {
               method: 'POST',
@@ -1719,6 +2000,7 @@ function AppContent() {
                 userName: activeUserName,
                 activeConnectors,
                 autonomousMode: Boolean(settings.autonomousMode),
+                networkMode: effectiveServerNetworkMode,
               }),
             });
             if (response.ok || (response.status >= 400 && response.status < 500)) break;
@@ -1858,8 +2140,84 @@ function AppContent() {
     } finally {
       setActiveConnectingAction(null);
       setIsLoading(false);
+      setAiRequestPhase('idle');
     }
   };
+
+  // Handler: Continue truncated/interrupted AI response from partial text without repeating
+  const handleContinueMessage = async (incompleteMsg: Message) => {
+    if (isLoading) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === incompleteMsg.id ? { ...m, isIncomplete: false } : m))
+    );
+    const tail = incompleteMsg.content.trim().slice(-140);
+    const continuePrompt =
+      settings.language === 'English'
+        ? `Continue your previous response directly from where it cut off without repeating earlier text. Ending snippet:\n"...${tail}"`
+        : `Lanjutkan jawabanmu sebelumnya secara langsung dari bagian terakhir berikut tanpa mengulang kalimat awal:\n"...${tail}"`;
+    await handleSendMessage(
+      continuePrompt,
+      incompleteMsg.mode || activeMode,
+      undefined,
+      undefined,
+      false
+    );
+  };
+
+  // Auto-flush locally queued offline messages once internet connection recovers
+  useEffect(() => {
+    const activeUid = user?.uid || 'guest';
+    const pendingForUser = outboxItems.filter((item) => item.userId === activeUid);
+    if (
+      !networkSnapshot.online ||
+      networkSnapshot.mode === 'offline' ||
+      pendingForUser.length === 0 ||
+      isLoading ||
+      isFlushingOutboxRef.current
+    ) {
+      return;
+    }
+
+    const nextItem = pendingForUser[0];
+    isFlushingOutboxRef.current = true;
+    setOutboxItems(removeOfflineOutboxItem(nextItem.id));
+
+    handleSendMessage(
+      nextItem.content,
+      nextItem.mode,
+      undefined,
+      undefined,
+      nextItem.webSearchEnabled,
+      {
+        skipUserAppend: true,
+        replayQueueId: nextItem.id,
+        localMessageIdToUpdate: nextItem.localMessageId,
+        targetConvId: nextItem.conversationId,
+      }
+    ).finally(() => {
+      isFlushingOutboxRef.current = false;
+    });
+  }, [networkSnapshot.online, networkSnapshot.mode, outboxItems, isLoading, user?.uid]);
+
+  const connectionUiStatus: ConnectionUiStatus =
+    !networkSnapshot.online || networkSnapshot.mode === 'offline'
+      ? 'offline'
+      : aiRequestPhase === 'reconnecting'
+      ? 'reconnecting'
+      : aiRequestPhase === 'waiting'
+      ? 'waiting'
+      : networkSnapshot.mode === 'slow' || networkSnapshot.mode === 'very-slow'
+      ? 'slow'
+      : 'connected';
+
+  const lowMotionMode =
+    networkSnapshot.mode === 'slow' ||
+    networkSnapshot.mode === 'very-slow' ||
+    networkSnapshot.mode === 'offline';
+
+  const activeOutboxCount = outboxItems.filter(
+    (item) => item.userId === (user?.uid || 'guest')
+  ).length;
 
   const liveConvCreatePromiseRef = useRef<Promise<string | null> | null>(null);
 
@@ -2052,6 +2410,10 @@ function AppContent() {
                 manualSpyGuardAlert,
               }).mood
             }
+            connectionStatus={connectionUiStatus}
+            outboxCount={activeOutboxCount}
+            lowMotionMode={lowMotionMode}
+            onContinueMessage={handleContinueMessage}
           />
         )}
 

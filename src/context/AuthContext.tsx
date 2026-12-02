@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User, onAuthStateChanged } from 'firebase/auth';
-import { auth, loginWithGoogle, logoutUser } from '../lib/firebase.ts';
+import {
+  auth,
+  loginWithGoogle,
+  logoutUser,
+  resolveRedirectSignIn,
+  syncUserProfile,
+} from '../lib/firebase.ts';
 
 interface AuthContextType {
   user: User | null;
@@ -8,6 +14,7 @@ interface AuthContextType {
   signIn: () => Promise<void>;
   signOut: () => Promise<void>;
   error: string | null;
+  clearError: () => void;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -16,7 +23,27 @@ const AuthContext = createContext<AuthContextType>({
   signIn: async () => {},
   signOut: async () => {},
   error: null,
+  clearError: () => {},
 });
+
+function formatAuthErrorMessage(err: any): string {
+  const code = String(err?.code || '');
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Login Google dibatalkan. Silakan coba lagi.';
+    case 'auth/popup-blocked':
+      return 'Popup login diblokir browser. Izinkan popup atau lanjutkan lewat redirect.';
+    case 'auth/network-request-failed':
+      return 'Koneksi internet terganggu saat masuk. Periksa jaringan Anda.';
+    case 'auth/unauthorized-domain':
+      return 'Domain website ini belum terdaftar di Firebase Authorized Domains.';
+    case 'auth/too-many-requests':
+      return 'Terlalu banyak percobaan masuk. Tunggu beberapa saat lalu coba lagi.';
+    default:
+      return err?.message || 'Gagal masuk dengan Google.';
+  }
+}
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -24,20 +51,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let mounted = true;
+
+    resolveRedirectSignIn().catch(() => {});
+
     const unsubscribe = onAuthStateChanged(
       auth,
       (currentUser) => {
+        if (!mounted) return;
         setUser(currentUser);
         setLoading(false);
+        if (currentUser) {
+          syncUserProfile(currentUser).catch(() => {});
+        }
       },
       (err) => {
         console.error('Auth state change error:', err);
-        setError(err.message);
+        if (!mounted) return;
+        setError(formatAuthErrorMessage(err));
         setLoading(false);
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      mounted = false;
+      unsubscribe();
+    };
   }, []);
 
   const signIn = async () => {
@@ -46,7 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await loginWithGoogle();
     } catch (err: any) {
       console.error('Sign in error:', err);
-      setError(err.message || 'Gagal masuk dengan Google.');
+      setError(formatAuthErrorMessage(err));
     }
   };
 
@@ -56,12 +95,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await logoutUser();
     } catch (err: any) {
       console.error('Sign out error:', err);
-      setError(err.message || 'Gagal keluar.');
+      setError(err?.message || 'Gagal keluar.');
     }
   };
 
+  const clearError = () => setError(null);
+
   return (
-    <AuthContext.Provider value={{ user, loading, signIn, signOut, error }}>
+    <AuthContext.Provider value={{ user, loading, signIn, signOut, error, clearError }}>
       {children}
     </AuthContext.Provider>
   );

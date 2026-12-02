@@ -90,6 +90,80 @@ body {
 }
 
 /* =========================================================
+   LIGHTWEIGHT EDITORIAL RESPONSE ANIMATION (STARBURST)
+   ========================================================= */
+@keyframes mariaStarburstSpin {
+  0% {
+    transform: rotate(0deg) scale(0.95);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(360deg) scale(0.95);
+  }
+}
+
+@keyframes mariaStarburstCorePulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes mariaStreamDotPulse {
+  0%, 100% {
+    opacity: 0.38;
+    transform: scale(0.84);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes mariaThinkingSweep {
+  0%, 100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.maria-starburst-spin {
+  animation: mariaStarburstSpin 4.2s linear infinite;
+  transform-origin: center;
+  will-change: transform;
+}
+
+.maria-starburst-core {
+  animation: mariaStarburstCorePulse 1.8s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.maria-stream-dot {
+  animation: mariaStreamDotPulse 1.05s ease-in-out infinite;
+}
+
+.maria-thinking-text {
+  animation: mariaThinkingSweep 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maria-starburst-spin,
+  .maria-starburst-core,
+  .maria-stream-dot,
+  .maria-thinking-text {
+    animation: none !important;
+  }
+}
+
+/* =========================================================
    SPARKLE / MARIA 2D ROBOT COMPANION (Reference Architecture)
 ========================================================= */
 

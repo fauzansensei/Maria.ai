@@ -840,12 +840,25 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
           'audio/ogg;codecs=opus',
         ];
         const supportedMime =
-          preferredMimes.find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+          typeof MediaRecorder.isTypeSupported === 'function'
+            ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+            : '';
 
-        const recorder = new MediaRecorder(stream, {
-          ...(supportedMime ? { mimeType: supportedMime } : {}),
-          audioBitsPerSecond: 32000,
-        });
+        let recorder: MediaRecorder;
+        try {
+          recorder = new MediaRecorder(stream, {
+            ...(supportedMime ? { mimeType: supportedMime } : {}),
+            audioBitsPerSecond: 32000,
+          });
+        } catch {
+          try {
+            recorder = supportedMime
+              ? new MediaRecorder(stream, { mimeType: supportedMime })
+              : new MediaRecorder(stream);
+          } catch {
+            recorder = new MediaRecorder(stream);
+          }
+        }
         vnMediaRecorderRef.current = recorder;
 
         // Live microphone amplitude analyzer for real waveform peaks

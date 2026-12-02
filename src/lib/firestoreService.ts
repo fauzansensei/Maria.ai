@@ -89,7 +89,11 @@ export function subscribeConversations(
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.LIST, collPath);
+      try {
+        handleFirestoreError(error, OperationType.LIST, collPath);
+      } catch (handledErr) {
+        console.warn('Conversation subscription fallback active:', handledErr);
+      }
     }
   );
 }
@@ -201,7 +205,11 @@ export function subscribeMessages(
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.LIST, collPath);
+      try {
+        handleFirestoreError(error, OperationType.LIST, collPath);
+      } catch (handledErr) {
+        console.warn('Message subscription fallback active:', handledErr);
+      }
     }
   );
 }
@@ -466,7 +474,11 @@ export function subscribeLibraryItems(
     },
     (error) => {
       onError?.(error);
-      handleFirestoreError(error, OperationType.LIST, collPath);
+      try {
+        handleFirestoreError(error, OperationType.LIST, collPath);
+      } catch (handledErr) {
+        console.warn('Library subscription fallback active:', handledErr);
+      }
     }
   );
 }

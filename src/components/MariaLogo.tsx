@@ -1,5 +1,76 @@
 import React, { useId } from 'react';
-import { MariaOrb3D } from './MariaOrb3D.tsx';
+
+interface MariaStarburstEmblemProps {
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  spinning?: boolean;
+  className?: string;
+}
+
+/**
+ * Lightweight 12-petal radial starburst emblem inspired by clean editorial AI interfaces.
+ * Uses pure SVG + GPU-accelerated CSS transforms (zero WebGL contexts, safe on all mobile/desktop devices).
+ */
+export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
+  size = 'sm',
+  spinning = true,
+  className = '',
+}) => {
+  const sizeClass =
+    size === 'xs'
+      ? 'w-4 h-4'
+      : size === 'sm'
+      ? 'w-[18px] h-[18px]'
+      : size === 'md'
+      ? 'w-6 h-6'
+      : 'w-7 h-7';
+
+  // 12 slender radial rays alternating slight outer radii for an organic geometric bloom
+  const rays = Array.from({ length: 12 }, (_, idx) => {
+    const angle = idx * 30;
+    const isMajor = idx % 2 === 0;
+    return {
+      angle,
+      y1: isMajor ? 11 : 14,
+      y2: isMajor ? 39 : 38,
+      width: isMajor ? 5.6 : 4.4,
+    };
+  });
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`relative inline-flex items-center justify-center shrink-0 ${sizeClass} ${className}`}
+    >
+      <svg
+        viewBox="0 0 100 100"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className={`w-full h-full ${spinning ? 'maria-starburst-spin' : ''}`}
+      >
+        <g stroke="var(--maria-accent, #d97757)" strokeLinecap="round">
+          {rays.map((ray) => (
+            <line
+              key={ray.angle}
+              x1="50"
+              y1={ray.y1}
+              x2="50"
+              y2={ray.y2}
+              strokeWidth={ray.width}
+              transform={`rotate(${ray.angle} 50 50)`}
+            />
+          ))}
+        </g>
+        <circle
+          cx="50"
+          cy="50"
+          r="7.5"
+          fill="var(--maria-accent, #d97757)"
+          className={spinning ? 'maria-starburst-core' : ''}
+        />
+      </svg>
+    </span>
+  );
+};
 
 interface MariaLogoProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'hero';
@@ -30,32 +101,29 @@ export const MariaLogo: React.FC<MariaLogoProps> = ({
 
   const currentSize = sizeMap[size];
 
+  if (isResponding) {
+    const emblemSize = size === 'xs' ? 'sm' : size === 'sm' ? 'md' : 'lg';
+    return (
+      <div
+        className={`relative inline-flex items-center justify-center shrink-0 ${currentSize} ${className}`}
+      >
+        <MariaStarburstEmblem size={emblemSize} spinning={true} />
+      </div>
+    );
+  }
+
   return (
     <div
       className={`relative inline-flex items-center justify-center shrink-0 ${currentSize} ${className} ${
         glow ? 'drop-shadow-[0_4px_16px_rgba(20,24,38,0.25)]' : ''
       }`}
     >
-      {/* True 3D WebGL Volumetric Orbital Sphere while Maria AI is responding */}
-      {isResponding && (
-        <div
-          aria-hidden="true"
-          className="absolute -inset-1.5 flex items-center justify-center pointer-events-none"
-        >
-          <MariaOrb3D className="w-full h-full" />
-        </div>
-      )}
-
       {/* Standard Maria AI Brand Logo */}
       <svg
         viewBox="0 0 100 100"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className={`w-full h-full transition-all duration-300 ease-out ${
-          isResponding
-            ? 'opacity-0 scale-75 pointer-events-none'
-            : 'opacity-100 scale-100'
-        }`}
+        className="w-full h-full transition-all duration-300 ease-out"
       >
         <defs>
           <linearGradient id={`maria-logo-bg-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">

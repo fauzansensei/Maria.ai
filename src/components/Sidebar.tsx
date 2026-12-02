@@ -111,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
     isPlus = false,
     onOpenPlusModal,
   }) => {
-    const { user, signIn, signOut } = useAuth();
+    const { user, signIn, signOut, error: authError, clearError } = useAuth();
     const { isEn } = useLanguage();
     const [searchQuery, setSearchQuery] = useState('');
     const [showSearchBar, setShowSearchBar] = useState(false);
@@ -665,6 +665,19 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                   <GoogleIcon className="w-4 h-4 shrink-0" />
                   <span>Continue with Google</span>
                 </button>
+                {authError && (
+                  <div className="flex items-start justify-between gap-2 px-2.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-500/30 text-[11px] text-rose-700 dark:text-rose-300 leading-snug">
+                    <span className="flex-1 break-words">{authError}</span>
+                    <button
+                      type="button"
+                      onClick={clearError}
+                      aria-label={isEn ? 'Dismiss error' : 'Tutup pesan'}
+                      className="p-0.5 text-rose-500 hover:text-rose-700 dark:hover:text-rose-200 cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
                 <div className="flex items-center justify-between gap-2 px-1">
                   <button
                     type="button"
@@ -701,15 +714,15 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                     />
                   ) : (
                     <div className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
-                      {(user.displayName || user.email || 'B')[0].toUpperCase()}
+                      {(user.displayName || user.email || 'U')[0].toUpperCase()}
                     </div>
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                      {user.displayName || (user.email ? user.email.split('@')[0] : 'basit fauzan')}
+                      {user.displayName || (user.email ? user.email.split('@')[0] : isEn ? 'Maria AI User' : 'Pengguna Maria AI')}
                     </div>
                     <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                      {user.email || 'basitfauzan42@gmail.com'}
+                      {user.email || ''}
                     </div>
                   </div>
                   <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />

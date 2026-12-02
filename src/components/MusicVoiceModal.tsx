@@ -55,6 +55,7 @@ Adalah melodi terindah dalam laguku`
   const [isRecording, setIsRecording] = useState(false);
   const [audioBlobUrl, setAudioBlobUrl] = useState<string | null>(null);
   const [recordDuration, setRecordDuration] = useState(0);
+  const [micError, setMicError] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<any>(null);
@@ -62,9 +63,21 @@ Adalah melodi terindah dalam laguku`
   if (!isOpen) return null;
 
   const handleStartRecording = async () => {
+    setMicError(null);
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setMicError('Browser atau perangkat ini belum mendukung perekaman memo suara.');
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream);
+      const preferredMimes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'];
+      const supportedMime =
+        typeof MediaRecorder.isTypeSupported === 'function'
+          ? preferredMimes.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+          : '';
+      const mediaRecorder = supportedMime
+        ? new MediaRecorder(stream, { mimeType: supportedMime })
+        : new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
       audioChunksRef.current = [];
 
@@ -73,7 +86,8 @@ Adalah melodi terindah dalam laguku`
       };
 
       mediaRecorder.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        const mimeType = mediaRecorder.mimeType || supportedMime || 'audio/webm';
+        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
         const url = URL.createObjectURL(audioBlob);
         setAudioBlobUrl(url);
         stream.getTracks().forEach((track) => track.stop());
@@ -87,7 +101,7 @@ Adalah melodi terindah dalam laguku`
         setRecordDuration((prev) => prev + 1);
       }, 1000);
     } catch {
-      alert('Izin mikrofon diperlukan untuk merekam memo suara.');
+      setMicError('Izin mikrofon diperlukan untuk merekam memo suara.');
     }
   };
 
@@ -341,11 +355,13 @@ Adalah melodi terindah dalam laguku`
 
           {activeTab === 'memo' && (
             <div className="space-y-4 text-center py-4">
-              <div className="w-20 h-20 rounded-full mx-auto flex items-center justify-center border-2 transition-all shadow-lg ${
-                isRecording
-                  ? 'bg-rose-600/20 border-rose-500 text-rose-400 animate-pulse'
-                  : 'bg-[#1c1e28] border-slate-700 text-slate-300'
-              }">
+              <div
+                className={`w-20 h-20 rounded-full mx-auto flex items-center justify-center border-2 transition-all shadow-lg ${
+                  isRecording
+                    ? 'bg-rose-600/20 border-rose-500 text-rose-400 animate-pulse'
+                    : 'bg-[#1c1e28] border-slate-700 text-slate-300'
+                }`}
+              >
                 {isRecording ? (
                   <Mic className="w-8 h-8 text-rose-500 animate-bounce" />
                 ) : (
@@ -363,6 +379,12 @@ Adalah melodi terindah dalam laguku`
                     : 'Rekam ide lagu, melodi vokal, atau catatan suara langsung'}
                 </p>
               </div>
+
+              {micError && (
+                <div className="max-w-sm mx-auto px-3 py-2 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs text-rose-300">
+                  {micError}
+                </div>
+              )}
 
               <div className="flex justify-center gap-2">
                 {!isRecording ? (

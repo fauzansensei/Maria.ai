@@ -27,15 +27,8 @@ class UserMemoryService {
           this.memories = parsed;
         }
       } else {
-        // Default initial memory based on user profile
+        // Neutral preference default for new users across devices
         this.memories = [
-          {
-            id: 'mem_init_1',
-            text: 'Pengguna bernama Basit Fauzan (@basitfauzan42).',
-            category: 'personal',
-            timestamp: new Date().toISOString(),
-            source: 'auto',
-          },
           {
             id: 'mem_init_2',
             text: 'Menyukai jawaban yang jelas, sopan, to the point, dan terstruktur.',

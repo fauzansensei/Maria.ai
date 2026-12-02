@@ -15,16 +15,18 @@ import {
   X,
   User as UserIcon,
   Archive,
+  ChevronRight,
 } from 'lucide-react';
 import { Message, Conversation, AiMode, MediaAttachment, VoicePersonaGender, LaunchAction } from '../types/index.ts';
 import { PROMPT_STARTERS } from '../constants.ts';
 import { MessageItem } from './MessageItem.tsx';
 import { ChatInput } from './ChatInput.tsx';
-import { MariaLogo } from './MariaLogo.tsx';
+import { MariaLogo, MariaStarburstEmblem } from './MariaLogo.tsx';
 import { GeminiLiveOverlay, type GeminiLiveConfig } from './GeminiLiveOverlay.tsx';
 import { speechService } from '../lib/speechService.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
 import type { MariaMood } from '../lib/mariaContextAnalyzer.ts';
+import type { ConnectionUiStatus } from '../lib/networkAdaptive.ts';
 
 interface ChatAreaProps {
   activeConversation: Conversation | null;
@@ -73,6 +75,10 @@ interface ChatAreaProps {
   onChangeLiveVoice?: (voiceName: string) => void;
   spyGuardAlert?: boolean;
   liveMood?: MariaMood;
+  connectionStatus?: ConnectionUiStatus;
+  outboxCount?: number;
+  lowMotionMode?: boolean;
+  onContinueMessage?: (message: Message) => void;
 }
 
 interface NotificationItem {
@@ -121,6 +127,10 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   onChangeLiveVoice,
   spyGuardAlert = false,
   liveMood = 'neutral',
+  connectionStatus = 'connected',
+  outboxCount = 0,
+  lowMotionMode = false,
+  onContinueMessage,
 }) => {
   const { language, isEn } = useLanguage();
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -134,6 +144,11 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   const [shareToast, setShareToast] = useState<string | null>(null);
   const [loadedInputText, setLoadedInputText] = useState('');
   const [isLiveActive, setIsLiveActive] = useState(false);
+  const [showWaitingDetails, setShowWaitingDetails] = useState(false);
+
+  useEffect(() => {
+    if (!isLoading) setShowWaitingDetails(false);
+  }, [isLoading]);
 
   useEffect(() => {
     onLiveStateChange?.(isLiveActive);
@@ -377,6 +392,39 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
               <span className="font-bold text-sm sm:text-base tracking-tight text-[#0f172a] dark:text-white whitespace-nowrap shrink-0">
                 Maria AI
               </span>
+              <span
+                title={
+                  connectionStatus === 'offline'
+                    ? isEn ? 'Disconnected' : 'Terputus'
+                    : connectionStatus === 'slow'
+                    ? isEn ? 'Slow connection' : 'Koneksi lambat'
+                    : connectionStatus === 'reconnecting'
+                    ? isEn ? 'Reconnecting' : 'Menghubungkan kembali'
+                    : connectionStatus === 'waiting'
+                    ? isEn ? 'Waiting for AI response' : 'Menunggu respons AI'
+                    : isEn ? 'Connected' : 'Terhubung'
+                }
+                aria-label={
+                  connectionStatus === 'offline'
+                    ? isEn ? 'Disconnected' : 'Terputus'
+                    : connectionStatus === 'slow'
+                    ? isEn ? 'Slow connection' : 'Koneksi lambat'
+                    : connectionStatus === 'reconnecting'
+                    ? isEn ? 'Reconnecting' : 'Menghubungkan kembali'
+                    : connectionStatus === 'waiting'
+                    ? isEn ? 'Waiting for AI response' : 'Menunggu respons AI'
+                    : isEn ? 'Connected' : 'Terhubung'
+                }
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  connectionStatus === 'offline'
+                    ? 'bg-rose-500'
+                    : connectionStatus === 'slow' || connectionStatus === 'reconnecting'
+                    ? 'bg-amber-500'
+                    : connectionStatus === 'waiting'
+                    ? 'bg-blue-500'
+                    : 'bg-emerald-500'
+                }`}
+              />
               {isPlus ? (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#6366f1] text-white text-[9px] font-extrabold tracking-wide uppercase shrink-0">
                   <Sparkles className="w-2.5 h-2.5 fill-white" />
@@ -698,8 +746,10 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                 userPhoto={userPhoto}
                 userName={userName}
                 speechSpeed={speechSpeed}
+                lowMotionMode={lowMotionMode}
                 onEditMessage={onEditMessage}
                 onRegenerateMessage={onRegenerateMessage}
+                onContinueMessage={onContinueMessage}
                 onLoadToInput={handleLoadToInput}
                 onOpenImageStudio={onOpenImageStudio}
                 onSaveImageToLibrary={onSaveImageToLibrary}
@@ -708,17 +758,50 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
 
             {/* Loading Indicator (only when no active streaming MessageItem placeholder is already shown) */}
             {isLoading && !messages.some((m) => m.role === 'model' && m.isStreaming) && (
-              <div className="py-3 px-4 sm:px-6 flex items-center gap-3 animate-in fade-in">
-                <MariaLogo size="sm" isResponding={true} />
+              <div className="py-3 px-3 sm:px-6 max-w-3xl mx-auto w-full space-y-2 animate-in fade-in duration-150">
                 {activeConnectingAction ? (
-                  <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#1e2330] border border-slate-700 text-xs text-white shadow-sm">
-                    <span className="font-medium">{activeConnectingAction.statusText}...</span>
+                  <div className="flex items-center gap-3">
+                    <MariaStarburstEmblem size="md" spinning={!lowMotionMode} />
+                    <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#1e2330] border border-slate-700 text-xs text-white shadow-sm">
+                      <span className="font-medium">{activeConnectingAction.statusText}...</span>
+                    </div>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="font-medium">
-                      {isEn ? 'Maria is thinking & formulating a response...' : 'Maria sedang berpikir & merumuskan jawaban...'}
-                    </span>
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2.5">
+                      <MariaStarburstEmblem size="md" spinning={!lowMotionMode} />
+                      <button
+                        type="button"
+                        onClick={() => setShowWaitingDetails((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+                      >
+                        <span className="maria-thinking-text">
+                          {connectionStatus === 'reconnecting'
+                            ? isEn
+                              ? 'Reconnecting...'
+                              : 'Menghubungkan kembali...'
+                            : isEn
+                            ? 'Thinking...'
+                            : 'Berpikir...'}
+                        </span>
+                        <ChevronRight
+                          className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                            showWaitingDetails ? 'rotate-90' : ''
+                          }`}
+                        />
+                      </button>
+                    </div>
+                    {showWaitingDetails && (
+                      <div className="pl-3 ml-3 border-l-2 border-slate-200 dark:border-slate-700/70 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                        {connectionStatus === 'reconnecting'
+                          ? isEn
+                            ? 'Reconnecting to Maria AI server...'
+                            : 'Sedang menyambungkan ulang ke server Maria AI...'
+                          : isEn
+                          ? 'Preparing conversation context and response...'
+                          : 'Menyiapkan konteks percakapan & merangkai jawaban...'}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -728,6 +811,50 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {/* Quiet Human Connection Status Strip (only shown when non-normal state or queued offline items exist) */}
+      {(connectionStatus !== 'connected' || outboxCount > 0) && !isLiveActive && (
+        <div className="shrink-0 px-4 py-1.5 border-t border-slate-100 dark:border-[#1c1e26] bg-slate-50/80 dark:bg-[#13151c] flex items-center justify-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+          <span
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              connectionStatus === 'offline'
+                ? 'bg-rose-500'
+                : connectionStatus === 'slow' || connectionStatus === 'reconnecting'
+                ? 'bg-amber-500'
+                : 'bg-blue-500'
+            }`}
+          />
+          <span>
+            {connectionStatus === 'offline'
+              ? outboxCount > 0
+                ? isEn
+                  ? `Disconnected · ${outboxCount} message queued locally`
+                  : `Terputus · ${outboxCount} pesan disimpan untuk dikirim saat online`
+                : isEn
+                ? 'Disconnected · Showing saved conversation history'
+                : 'Terputus · Percakapan sebelumnya tetap tersedia'
+              : connectionStatus === 'reconnecting'
+              ? isEn
+                ? 'Reconnecting to server...'
+                : 'Menghubungkan kembali...'
+              : connectionStatus === 'waiting'
+              ? isEn
+                ? 'Waiting for AI response...'
+                : 'Menunggu respons AI...'
+              : connectionStatus === 'slow'
+              ? isEn
+                ? 'Slow connection · Text-first adaptive mode active'
+                : 'Koneksi lambat · Prioritas teks aktif agar tetap cepat'
+              : outboxCount > 0
+              ? isEn
+                ? `Sending ${outboxCount} queued message...`
+                : `Mengirim ${outboxCount} pesan tertunda...`
+              : isEn
+              ? 'Connected'
+              : 'Terhubung'}
+          </span>
+        </div>
+      )}
 
       {/* Bottom Chat Input Dock OR Maria Live Floating Bar */}
       <div className="shrink-0 pt-2 pb-2 border-t shadow-xs bg-white border-slate-200 dark:bg-[#0e0f12] dark:border-[#1e2028]">

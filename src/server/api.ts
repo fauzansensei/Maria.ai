@@ -41,6 +41,17 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
   });
 });
 
+// Lightweight Network Latency Probe
+apiRouter.head('/ping', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(204).end();
+});
+
+apiRouter.get('/ping', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  sendJson(res, 200, { ok: true, t: Date.now() });
+});
+
 // Test & Discover Remote MCP / REST Connector Endpoint
 apiRouter.post('/connectors/test', async (req: Request, res: Response) => {
   try {
@@ -168,6 +179,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
       userName,
       activeConnectors,
       autonomousMode,
+      networkMode,
     } = req.body || {};
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -200,6 +212,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
         userName,
         activeConnectors: Array.isArray(activeConnectors) ? activeConnectors : [],
         autonomousMode: Boolean(autonomousMode),
+        networkMode,
       });
 
       for await (const chunk of stream) {
@@ -247,6 +260,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
             userName,
             activeConnectors: Array.isArray(activeConnectors) ? activeConnectors : [],
             autonomousMode: Boolean(autonomousMode),
+            networkMode,
           });
 
           if (fallbackRes.text) {
@@ -302,6 +316,7 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
       userName,
       activeConnectors,
       autonomousMode,
+      networkMode,
     } = req.body || {};
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -324,6 +339,7 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
       userName,
       activeConnectors: Array.isArray(activeConnectors) ? activeConnectors : [],
       autonomousMode: Boolean(autonomousMode),
+      networkMode,
     });
 
     sendJson(res, 200, result);

@@ -40,6 +40,8 @@ export interface Message {
   audioUri?: string;
   launchAction?: LaunchAction;
   isStreaming?: boolean;
+  isIncomplete?: boolean;
+  isQueuedOffline?: boolean;
   editedAt?: any;
   createdAt: any;
 }

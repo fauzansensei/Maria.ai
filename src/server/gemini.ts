@@ -77,6 +77,7 @@ export interface GenerateOptions {
   userName?: string;
   activeConnectors?: ActiveConnectorConfig[];
   autonomousMode?: boolean;
+  networkMode?: 'fast' | 'normal' | 'slow' | 'very-slow';
 }
 
 // Helper to strip any emoji characters completely from text
@@ -674,13 +675,27 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
     userName,
     activeConnectors = [],
     autonomousMode = false,
+    networkMode = 'normal',
   } = options;
 
-  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+  const isConstrainedNetwork = networkMode === 'slow' || networkMode === 'very-slow';
+  const effectiveMessages =
+    networkMode === 'very-slow'
+      ? messages.slice(-5)
+      : networkMode === 'slow'
+      ? messages.slice(-8)
+      : networkMode === 'normal'
+      ? messages.slice(-14)
+      : messages;
+
+  const lastUserMsg = [...effectiveMessages].reverse().find((m) => m.role === 'user')?.content || '';
   const builtConnectors = buildConnectorTools(activeConnectors, lastUserMsg);
 
   const effectiveMode = builtConnectors.forceMapsMode ? 'maps' : mode;
-  const reasoningMode = autonomousMode && (effectiveMode === 'general' || effectiveMode === 'search') ? 'thinking' : effectiveMode;
+  const reasoningMode =
+    autonomousMode && !isConstrainedNetwork && (effectiveMode === 'general' || effectiveMode === 'search')
+      ? 'thinking'
+      : effectiveMode;
   const isSearchActive = webSearch !== false || Boolean(builtConnectors.forceWebSearch);
 
   const config: any = {};
@@ -690,7 +705,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
 
   if (effectiveMode === 'thinking') {
     config.thinkingConfig = {
-      thinkingLevel: ThinkingLevel.HIGH,
+      thinkingLevel: networkMode === 'very-slow' ? ThinkingLevel.LOW : ThinkingLevel.HIGH,
     };
   } else if (effectiveMode === 'maps') {
     config.tools = [{ googleMaps: {} }];
@@ -707,7 +722,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
 
   config.systemInstruction = activeSystemInstruction;
 
-  const contents = sanitizeConversationTurns(messages);
+  const contents = sanitizeConversationTurns(effectiveMessages);
   if (contents.length === 0) {
     contents.push({
       role: 'user',
@@ -984,13 +999,27 @@ export async function generateChatResponse(options: GenerateOptions) {
     userName,
     activeConnectors = [],
     autonomousMode = false,
+    networkMode = 'normal',
   } = options;
 
-  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+  const isConstrainedNetwork = networkMode === 'slow' || networkMode === 'very-slow';
+  const effectiveMessages =
+    networkMode === 'very-slow'
+      ? messages.slice(-5)
+      : networkMode === 'slow'
+      ? messages.slice(-8)
+      : networkMode === 'normal'
+      ? messages.slice(-14)
+      : messages;
+
+  const lastUserMsg = [...effectiveMessages].reverse().find((m) => m.role === 'user')?.content || '';
   const builtConnectors = buildConnectorTools(activeConnectors, lastUserMsg);
 
   const effectiveMode = builtConnectors.forceMapsMode ? 'maps' : mode;
-  const reasoningMode = autonomousMode && (effectiveMode === 'general' || effectiveMode === 'search') ? 'thinking' : effectiveMode;
+  const reasoningMode =
+    autonomousMode && !isConstrainedNetwork && (effectiveMode === 'general' || effectiveMode === 'search')
+      ? 'thinking'
+      : effectiveMode;
   const isSearchActive = webSearch !== false || Boolean(builtConnectors.forceWebSearch);
 
   const config: any = {};
@@ -1000,7 +1029,7 @@ export async function generateChatResponse(options: GenerateOptions) {
 
   if (effectiveMode === 'thinking') {
     config.thinkingConfig = {
-      thinkingLevel: ThinkingLevel.HIGH,
+      thinkingLevel: networkMode === 'very-slow' ? ThinkingLevel.LOW : ThinkingLevel.HIGH,
     };
   } else if (effectiveMode === 'maps') {
     config.tools = [{ googleMaps: {} }];
@@ -1017,7 +1046,7 @@ export async function generateChatResponse(options: GenerateOptions) {
 
   config.systemInstruction = activeSystemInstruction;
 
-  const contents = sanitizeConversationTurns(messages);
+  const contents = sanitizeConversationTurns(effectiveMessages);
   if (contents.length === 0) {
     contents.push({
       role: 'user',

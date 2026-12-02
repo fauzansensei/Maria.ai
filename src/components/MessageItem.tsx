@@ -9,6 +9,7 @@ import {
   Loader2,
   Lightbulb,
   ChevronDown,
+  ChevronRight,
   Globe,
   MapPin,
   ExternalLink,
@@ -36,7 +37,7 @@ import {
 } from 'lucide-react';
 import { Message, MediaAttachment } from '../types/index.ts';
 import { LaunchAction, detectLaunchAction } from '../lib/actionLauncher.ts';
-import { MariaLogo } from './MariaLogo.tsx';
+import { MariaLogo, MariaStarburstEmblem } from './MariaLogo.tsx';
 import { speechService, SpeechState } from '../lib/speechService.ts';
 import {
   formatBytes,
@@ -53,8 +54,10 @@ interface MessageItemProps {
   userPhoto?: string | null;
   userName?: string | null;
   speechSpeed?: string;
+  lowMotionMode?: boolean;
   onEditMessage?: (messageId: string, newContent: string, resend: boolean) => void;
   onRegenerateMessage?: (messageId: string) => void;
+  onContinueMessage?: (message: Message) => void;
   onLoadToInput?: (text: string) => void;
   onOpenImageStudio?: (baseImage?: string, prompt?: string) => void;
   onSaveImageToLibrary?: (data: { id: string; imageUrl: string; title: string; model?: string; sourceMessageId?: string }) => void;
@@ -62,6 +65,31 @@ interface MessageItemProps {
 
 import { autoFormatMarkdown, sanitizeModelText, stripInlineMarkersForPlainText } from '../lib/formatUtils.ts';
 export { autoFormatMarkdown };
+
+async function copyTextSafely(value: string): Promise<boolean> {
+  if (!value) return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {}
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = value;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 // Subcomponent to resolve and display the 100% full original resolution image
 const HighResImage: React.FC<{
@@ -958,8 +986,10 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   userPhoto,
   userName,
   speechSpeed = '1x',
+  lowMotionMode = false,
   onEditMessage,
   onRegenerateMessage,
+  onContinueMessage,
   onLoadToInput,
   onOpenImageStudio,
   onSaveImageToLibrary,
@@ -973,6 +1003,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   const [showSelectTextModal, setShowSelectTextModal] = useState(false);
   const [showSources, setShowSources] = useState(false);
   const [showThoughtDetails, setShowThoughtDetails] = useState(false);
+  const [showWaitingDetails, setShowWaitingDetails] = useState(false);
   const [speechState, setSpeechState] = useState<SpeechState>(() => speechService.getState());
   const [lightboxMedia, setLightboxMedia] = useState<LightboxMedia | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -1105,10 +1136,12 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
     [isModel, message.content]
   );
 
-  const handleCopyText = () => {
-    navigator.clipboard.writeText(isModel ? cleanModelRawContent : message.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopyText = async () => {
+    const ok = await copyTextSafely(isModel ? cleanModelRawContent : message.content);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
   };
 
   const handleShareText = async () => {
@@ -1120,9 +1153,11 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           text: shareText,
         });
       } else {
-        await navigator.clipboard.writeText(shareText);
-        setShared(true);
-        setTimeout(() => setShared(false), 2000);
+        const ok = await copyTextSafely(shareText);
+        if (ok) {
+          setShared(true);
+          setTimeout(() => setShared(false), 2000);
+        }
       }
     } catch {}
   };
@@ -1270,7 +1305,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
               <span className="text-blue-400 font-semibold">{match ? match[1] : 'code'}</span>
               <button
                 type="button"
-                onClick={() => navigator.clipboard.writeText(String(children).replace(/\n$/, ''))}
+                onClick={() => copyTextSafely(String(children).replace(/\n$/, ''))}
                 className="hover:text-white transition-colors flex items-center gap-1 text-[11px] cursor-pointer"
               >
                 <Copy className="w-3 h-3" />
@@ -1791,6 +1826,13 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
             </div>
           )}
 
+          {/* Offline Queued Status Notice */}
+          {message.isQueuedOffline && !isEditing && (
+            <div className="text-[11px] text-amber-600 dark:text-amber-400 font-medium px-1">
+              {isEn ? 'Saved locally · Waiting for connection' : 'Tersimpan lokal · Menunggu koneksi pulih'}
+            </div>
+          )}
+
           {/* Subtle User Bubble Quick Actions Beneath Bubble (Copy, Edit, Context Menu) */}
           {!isEditing && (
             <div className="flex items-center gap-0.5 text-slate-400 dark:text-slate-500">
@@ -1923,11 +1965,17 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         {/* Minimal Identity & Collapsible Thought Status Row (Zero Pill Clutter) */}
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex items-center gap-2 flex-wrap">
-            <MariaLogo
-              size="sm"
-              isResponding={Boolean(message.isStreaming || isThisSpeaking || isThisLoading)}
-              withOnlineDot={false}
-            />
+            {message.isStreaming || isThisSpeaking || isThisLoading ? (
+              <MariaStarburstEmblem
+                size="sm"
+                spinning={!lowMotionMode}
+              />
+            ) : (
+              <MariaLogo
+                size="sm"
+                withOnlineDot={false}
+              />
+            )}
             <span className="font-semibold text-slate-800 dark:text-slate-200 tracking-tight">
               Maria AI
             </span>
@@ -1953,11 +2001,11 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                 </button>
               </>
             )}
-            {message.isStreaming && (
+            {message.isStreaming && Boolean(sanitizedDisplayedModelText.trim()) && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center text-[11px] text-blue-600 dark:text-blue-400 font-medium">
-                  <span>{isEn ? 'Responding...' : 'Sedang menjawab...'}</span>
+                <span className="inline-flex items-center text-[11px] text-slate-500 dark:text-slate-400 font-medium maria-thinking-text">
+                  <span>{isEn ? 'Preparing response...' : 'Menyiapkan jawaban...'}</span>
                 </span>
               </>
             )}
@@ -1992,13 +2040,29 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         {/* Open Borderless Response Prose */}
         <div className="text-[15px] leading-[1.7] select-text break-words text-slate-800 dark:text-slate-100">
           {!sanitizedDisplayedModelText.trim() && message.isStreaming && (
-            <div className="flex items-center gap-2 py-1 text-slate-500 dark:text-slate-400 animate-in fade-in duration-200">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-blue-500 animate-bounce" style={{ animationDelay: '0ms' }} />
-                <span className="w-2 h-2 rounded-full bg-blue-400 animate-bounce" style={{ animationDelay: '150ms' }} />
-                <span className="w-2 h-2 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: '300ms' }} />
-              </div>
-              <span className="text-xs font-medium">{isEn ? 'Maria is formulating a response...' : 'Maria sedang merumuskan jawaban...'}</span>
+            <div className="py-1.5 space-y-2 animate-in fade-in duration-150">
+              <button
+                type="button"
+                onClick={() => setShowWaitingDetails((prev) => !prev)}
+                className="inline-flex items-center gap-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+              >
+                <span className="text-[13.5px] font-medium maria-thinking-text">
+                  {isEn ? 'Thinking...' : 'Berpikir...'}
+                </span>
+                <ChevronRight
+                  className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                    showWaitingDetails ? 'rotate-90' : ''
+                  }`}
+                />
+              </button>
+              {showWaitingDetails && (
+                <div className="pl-2 border-l-2 border-slate-200 dark:border-slate-700/70 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {message.thinkingProcess ||
+                    (isEn
+                      ? 'Preparing conversation context and streaming response from Maria AI...'
+                      : 'Menyiapkan konteks percakapan & merangkai jawaban secara bertahap...')}
+                </div>
+              )}
             </div>
           )}
 
@@ -2043,9 +2107,31 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
 
               {message.isStreaming && (
                 <span
-                  className="inline-block w-2 h-4 ml-1 bg-blue-500 rounded-xs animate-cursor-blink align-middle"
-                  title="Sedang mengetik..."
+                  className={`inline-block w-2 h-2 ml-1.5 rounded-full align-middle bg-[var(--maria-accent,#d97757)] ${
+                    lowMotionMode ? '' : 'maria-stream-dot'
+                  }`}
+                  title={isEn ? 'Writing...' : 'Sedang menulis...'}
                 />
+              )}
+
+              {message.isIncomplete && !message.isStreaming && (
+                <div className="mt-3 pt-2.5 border-t border-slate-200/70 dark:border-[#262934] flex items-center justify-between gap-3 flex-wrap text-xs">
+                  <span className="text-amber-600 dark:text-amber-400 font-medium">
+                    {isEn
+                      ? 'Connection dropped mid-response. Partial text is kept safe.'
+                      : 'Koneksi terputus di tengah jawaban. Teks sementara tetap tersimpan.'}
+                  </span>
+                  {onContinueMessage && (
+                    <button
+                      type="button"
+                      onClick={() => onContinueMessage(message)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Continue answer' : 'Lanjutkan jawaban'}</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

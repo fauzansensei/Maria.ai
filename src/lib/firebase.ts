@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   User,
 } from 'firebase/auth';
@@ -11,9 +13,11 @@ import {
   getFirestore,
   memoryLocalCache,
   doc,
+  getDoc,
   getDocFromServer,
   serverTimestamp,
   setDoc,
+  updateDoc,
   setLogLevel,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -44,6 +48,7 @@ try {
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // Standard Operation Types for security audit error handling
 export enum OperationType {
@@ -74,11 +79,16 @@ export interface FirestoreErrorInfo {
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): void {
   const errMessage = error instanceof Error ? error.message : String(error);
-  const isUnavailable =
-    (error as any)?.code === 'unavailable' ||
+  const errCode = String((error as any)?.code || '').toLowerCase();
+  const isTransientOrOffline =
+    errCode === 'unavailable' ||
+    errCode === 'cancelled' ||
+    errCode === 'aborted' ||
+    errCode === 'deadline-exceeded' ||
     errMessage.includes('Could not reach Cloud Firestore') ||
     errMessage.includes('unavailable') ||
-    errMessage.includes('client is offline');
+    errMessage.includes('client is offline') ||
+    errMessage.includes('network');
 
   const errInfo: FirestoreErrorInfo = {
     error: errMessage,
@@ -98,7 +108,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
     path,
   };
 
-  if (isUnavailable) {
+  if (isTransientOrOffline) {
     console.warn('Firestore Connection/Offline State Notice: ', JSON.stringify(errInfo));
     return; // Gracefully handle offline or transient connection failures without throwing fatal crashes
   }
@@ -119,29 +129,67 @@ export async function testConnection() {
 }
 testConnection();
 
-// Auth Helpers
-export async function loginWithGoogle(): Promise<User> {
+// Sync user profile safely while respecting Firestore security rules on create vs update
+export async function syncUserProfile(user: User): Promise<void> {
+  if (!user?.uid) return;
   try {
-    const result = await signInWithPopup(auth, googleProvider);
-    // Sync or initialize user profile record
-    if (result.user) {
-      const userRef = doc(db, 'users', result.user.uid);
-      await setDoc(
-        userRef,
-        {
-          userId: result.user.uid,
-          displayName: result.user.displayName || 'Pengguna',
-          email: result.user.email || '',
-          photoURL: result.user.photoURL || '',
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true }
-      ).catch((err) => {
-        console.warn('Failed to sync user profile to Firestore:', err);
+    const userRef = doc(db, 'users', user.uid);
+    const snap = await getDoc(userRef);
+    const safeDisplayName = (user.displayName || user.email?.split('@')[0] || 'Pengguna').slice(0, 100);
+    const safeEmail = (user.email || `${user.uid}@user.local`).slice(0, 150);
+    const safePhotoURL = (user.photoURL || '').slice(0, 500);
+
+    if (snap.exists()) {
+      await updateDoc(userRef, {
+        displayName: safeDisplayName,
+        photoURL: safePhotoURL,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(userRef, {
+        userId: user.uid,
+        displayName: safeDisplayName,
+        email: safeEmail,
+        photoURL: safePhotoURL,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
     }
+  } catch (err) {
+    console.warn('Failed to sync user profile to Firestore:', err);
+  }
+}
+
+export async function resolveRedirectSignIn(): Promise<User | null> {
+  try {
+    const result = await getRedirectResult(auth);
+    if (result?.user) {
+      await syncUserProfile(result.user);
+      return result.user;
+    }
+  } catch (err) {
+    console.warn('Redirect sign-in resolution notice:', err);
+  }
+  return null;
+}
+
+// Auth Helpers (popup with automatic redirect fallback for mobile/WebView browsers)
+export async function loginWithGoogle(): Promise<User | null> {
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    if (result.user) {
+      await syncUserProfile(result.user);
+    }
     return result.user;
-  } catch (error) {
+  } catch (error: any) {
+    const code = String(error?.code || '');
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
     console.error('Error signing in with Google:', error);
     throw error;
   }
