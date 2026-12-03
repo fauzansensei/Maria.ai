@@ -652,8 +652,8 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
 
       {/* Inline Share Toast */}
       {shareToast && (
-        <div className="fixed top-16 right-4 z-50 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-[#1d202b] text-white text-xs font-medium shadow-xl border border-slate-700 flex items-center gap-2 animate-in fade-in duration-150">
-          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+        <div className="fixed top-16 right-4 z-50 px-3.5 py-2 rounded-xl bg-white dark:bg-[#1d202b] text-slate-900 dark:text-white text-xs font-medium shadow-xl border border-slate-200 dark:border-slate-700 flex items-center gap-2 animate-in fade-in duration-150">
+          <Check className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
           <span>{shareToast}</span>
         </div>
       )}
@@ -762,7 +762,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                 {activeConnectingAction ? (
                   <div className="flex items-center gap-3">
                     <MariaStarburstEmblem size="md" spinning={!lowMotionMode} />
-                    <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#1e2330] border border-slate-700 text-xs text-white shadow-sm">
+                    <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-50 dark:bg-[#1e2330] border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-white shadow-sm">
                       <span className="font-medium">{activeConnectingAction.statusText}...</span>
                     </div>
                   </div>

@@ -953,15 +953,15 @@ const ServiceIcon: React.FC<{ icon: LaunchAction['icon']; className?: string }> 
 // Sleek Gemini Action Card (Windows Open Engine)
 const GeminiActionCard: React.FC<{ action: LaunchAction }> = ({ action }) => {
   return (
-    <div className="mt-3 p-3 sm:p-3.5 rounded-2xl bg-[#1e2330] border border-slate-700/60 shadow-md flex items-center justify-between gap-3 text-white animate-in fade-in">
+    <div className="mt-3 p-3 sm:p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1e2330] border border-slate-200 dark:border-slate-700/60 shadow-sm dark:shadow-md flex items-center justify-between gap-3 text-slate-900 dark:text-white animate-in fade-in">
       <div className="flex items-center gap-3 min-w-0">
         <ServiceIcon icon={action.icon} />
         <div className="min-w-0">
-          <div className="text-xs sm:text-sm font-bold text-white truncate">
+          <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
             {action.title}
           </div>
           {action.subtitle && (
-            <div className="text-[11px] text-slate-400 truncate">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
               {action.subtitle}
             </div>
           )}
@@ -972,10 +972,10 @@ const GeminiActionCard: React.FC<{ action: LaunchAction }> = ({ action }) => {
         href={action.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 active:bg-white/30 text-white font-semibold text-xs tracking-tight border border-white/20 transition-all cursor-pointer shrink-0 inline-flex items-center gap-1.5 no-underline"
+        className="px-4 py-1.5 rounded-full bg-white hover:bg-slate-100 active:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/20 dark:active:bg-white/30 text-slate-800 dark:text-white font-semibold text-xs tracking-tight border border-slate-200 dark:border-white/20 transition-all cursor-pointer shrink-0 inline-flex items-center gap-1.5 no-underline"
       >
         <span>Buka</span>
-        <ExternalLink className="w-3.5 h-3.5 text-slate-300" />
+        <ExternalLink className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
       </a>
     </div>
   );

@@ -60,16 +60,16 @@ export const ChatPopover: React.FC<ChatPopoverProps> = ({
         top: `${Math.min(position.top, window.innerHeight - 240)}px`,
         left: `${Math.min(position.left, window.innerWidth - 210)}px`,
       }}
-      className="fixed z-50 w-52 bg-[#171821] text-neutral-200 border border-[#2b2d3d] rounded-2xl shadow-2xl py-2 px-1 text-xs select-none animate-in fade-in zoom-in-95 duration-100"
+      className="fixed z-50 w-52 bg-white dark:bg-[#171821] text-slate-700 dark:text-neutral-200 border border-slate-200 dark:border-[#2b2d3d] rounded-2xl shadow-2xl py-2 px-1 text-xs select-none animate-in fade-in zoom-in-95 duration-100"
     >
       <button
         onClick={() => {
           onShare();
           onClose();
         }}
-        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[#222433] hover:text-white transition-colors text-left"
+        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#222433] dark:hover:text-white transition-colors text-left cursor-pointer"
       >
-        <Share2 className="w-4 h-4 text-neutral-400" />
+        <Share2 className="w-4 h-4 text-slate-500 dark:text-neutral-400" />
         <span>{isEn ? 'Share chat' : 'Bagikan percakapan'}</span>
       </button>
 
@@ -78,9 +78,9 @@ export const ChatPopover: React.FC<ChatPopoverProps> = ({
           onArchive();
           onClose();
         }}
-        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[#222433] hover:text-white transition-colors text-left"
+        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#222433] dark:hover:text-white transition-colors text-left cursor-pointer"
       >
-        <Archive className="w-4 h-4 text-neutral-400" />
+        <Archive className="w-4 h-4 text-slate-500 dark:text-neutral-400" />
         <span>{isEn ? 'Archive to Library' : 'Arsipkan ke Pustaka'}</span>
       </button>
 
@@ -89,16 +89,16 @@ export const ChatPopover: React.FC<ChatPopoverProps> = ({
           onTogglePin();
           onClose();
         }}
-        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[#222433] hover:text-white transition-colors text-left"
+        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#222433] dark:hover:text-white transition-colors text-left cursor-pointer"
       >
         {isPinned ? (
           <>
-            <PinOff className="w-4 h-4 text-amber-400" />
+            <PinOff className="w-4 h-4 text-amber-500 dark:text-amber-400" />
             <span>{isEn ? 'Unpin chat' : 'Lepas sematan'}</span>
           </>
         ) : (
           <>
-            <Pin className="w-4 h-4 text-neutral-400" />
+            <Pin className="w-4 h-4 text-slate-500 dark:text-neutral-400" />
             <span>{isEn ? 'Pin chat' : 'Sematkan obrolan'}</span>
           </>
         )}
@@ -109,20 +109,20 @@ export const ChatPopover: React.FC<ChatPopoverProps> = ({
           onRename();
           onClose();
         }}
-        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[#222433] hover:text-white transition-colors text-left"
+        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-[#222433] dark:hover:text-white transition-colors text-left cursor-pointer"
       >
-        <Edit3 className="w-4 h-4 text-neutral-400" />
+        <Edit3 className="w-4 h-4 text-slate-500 dark:text-neutral-400" />
         <span>{isEn ? 'Rename' : 'Ganti nama'}</span>
       </button>
 
-      <div className="h-px bg-[#262838] my-1 mx-2" />
+      <div className="h-px bg-slate-200 dark:bg-[#262838] my-1 mx-2" />
 
       <button
         onClick={() => {
           onDelete();
           onClose();
         }}
-        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-rose-500/10 text-rose-400 hover:text-rose-300 transition-colors text-left"
+        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-500/10 text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 transition-colors text-left cursor-pointer"
       >
         <Trash2 className="w-4 h-4" />
         <span>{isEn ? 'Delete' : 'Hapus'}</span>

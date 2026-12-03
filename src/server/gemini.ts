@@ -1,6 +1,11 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { sanitizeModelText } from '../lib/formatUtils.ts';
 import {
+  isPureLocalTimeDateQuery,
+  resolveAuthoritativeDeviceTime,
+  type DeviceTimeInfo,
+} from '../lib/timeUtils.ts';
+import {
   ActiveConnectorConfig,
   BuiltConnectorTools,
   buildConnectorTools,
@@ -55,12 +60,7 @@ export interface ChatMessageTurn {
   attachments?: ChatAttachment[];
 }
 
-export interface DeviceTimeInfo {
-  iso?: string;
-  localTime?: string;
-  localDate?: string;
-  timeZone?: string;
-}
+export type { DeviceTimeInfo };
 
 export interface GenerateOptions {
   messages: ChatMessageTurn[];
@@ -176,23 +176,24 @@ Selalu kenali dan panggil pengguna menggunakan nama akun "${cleanUserName}" seca
     instruction = `${instruction}\n\n${userMemories.trim()}`;
   }
 
-  if (deviceTime?.localTime || deviceTime?.localDate || deviceTime?.timeZone) {
-    const timeSnippet = `
-Informasi Waktu & Lokasi Perangkat Pengguna:
-- Hari & Tanggal Perangkat Pengguna: ${deviceTime.localDate || 'Hari ini'}
-- Jam / Waktu Terkini Perangkat Pengguna: ${deviceTime.localTime || 'Terkini'}
-- Zona Waktu Perangkat: ${deviceTime.timeZone || 'Asia/Jakarta'}
-Bila pengguna menanyakan waktu, jam berapa sekarang, hari apa, atau tanggal berapa saat ini, Anda WAJIB merujuk pada data waktu lokal perangkat pengguna di atas secara tepat dan akurat.
+  const resolvedTime = resolveAuthoritativeDeviceTime(deviceTime);
+  const timeSnippet = `
+Informasi Waktu Real-Time Perangkat Pengguna (ACUAN RESMI SAAT INI):
+- Hari & Tanggal Lokal (ID): ${resolvedTime.localDateId}
+- Hari & Tanggal Lokal (EN): ${resolvedTime.localDateEn}
+- Jam Lokal Tepat Saat Ini (Format 24 Jam): ${resolvedTime.localTime24}
+- Bacaan Jam Natural: ${resolvedTime.spokenTimeId} (${resolvedTime.spokenTimeEn})
+- Zona Waktu & Offset: ${resolvedTime.timeZone} (${resolvedTime.utcOffsetLabel})
+- Waktu UTC Referensi: ${resolvedTime.utcTime24}
+ATURAN WAJIB MEMBACA JAM & TANGGAL:
+- Bila pengguna menanyakan jam berapa sekarang, pukul berapa, hari apa, atau tanggal berapa saat ini di tempatnya: WAJIB langsung bacakan Jam Lokal Tepat Saat Ini di atas (${resolvedTime.localTimeShort}${resolvedTime.regionTimeLabel ? ' ' + resolvedTime.regionTimeLabel : ''}, ${resolvedTime.dayPeriodId}) secara presisi!
+- DILARANG mengonversi ulang waktu UTC, DILARANG mengira-ngira atau mengambil jam dari riwayat pesan chat sebelumnya, dan DILARANG memakai hasil pencarian web untuk jam lokal pengguna karena jam di atas adalah waktu aktual real-time detik ini.
 
 Informasi Status Cuaca Global & Lokal:
 - Anda memiliki kapabilitas membaca dan mengabarkan status cuaca terkini di seluruh penjuru dunia (cuaca global di berbagai kota dan negara) maupun cuaca di wilayah lokal perangkat pengguna.
 - Ketika pengguna menanyakan kondisi cuaca, suhu udara, kelembapan, prakiraan cuaca, atau kondisi langit di kota/negara manapun di dunia: manfaatkan mesin pencari Google Search untuk memperoleh laporan cuaca aktual paling baru, lalu jelaskan dengan ringkas, jelas, terstruktur (suhu dalam derajat Celsius, kondisi langit, dan saran singkat), tanpa emoji.`;
 
-    instruction = `${instruction}\n\n${timeSnippet}`;
-  } else {
-    instruction = `${instruction}\n\nInformasi Status Cuaca Global & Lokal:
-- Anda memiliki kapabilitas membaca dan mengabarkan status cuaca terkini di seluruh penjuru dunia (cuaca global) maupun cuaca lokal. Gunakan Google Search untuk mengambil data cuaca aktual terkini (suhu Celsius, kondisi cuaca, prakiraan) secara akurat tanpa emoji.`;
-  }
+  instruction = `${instruction}\n\n${timeSnippet}`;
 
   return instruction;
 }
@@ -708,7 +709,9 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
     autonomousMode && !isConstrainedNetwork && (effectiveMode === 'general' || effectiveMode === 'search')
       ? 'thinking'
       : effectiveMode;
-  const isSearchActive = webSearch !== false || Boolean(builtConnectors.forceWebSearch);
+  const isLocalClockQuery = isPureLocalTimeDateQuery(lastUserMsg);
+  const isSearchActive =
+    !isLocalClockQuery && (webSearch !== false || Boolean(builtConnectors.forceWebSearch));
 
   const config: any = {};
   const activeSystemInstruction =
@@ -1032,7 +1035,9 @@ export async function generateChatResponse(options: GenerateOptions) {
     autonomousMode && !isConstrainedNetwork && (effectiveMode === 'general' || effectiveMode === 'search')
       ? 'thinking'
       : effectiveMode;
-  const isSearchActive = webSearch !== false || Boolean(builtConnectors.forceWebSearch);
+  const isLocalClockQuery = isPureLocalTimeDateQuery(lastUserMsg);
+  const isSearchActive =
+    !isLocalClockQuery && (webSearch !== false || Boolean(builtConnectors.forceWebSearch));
 
   const config: any = {};
   const activeSystemInstruction =

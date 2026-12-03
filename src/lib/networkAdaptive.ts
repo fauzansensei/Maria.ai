@@ -1,4 +1,5 @@
 import type { AiMode, Conversation, Message } from '../types/index.ts';
+import { isPureLocalTimeDateQuery } from './timeUtils.ts';
 
 export type NetworkQualityMode = 'fast' | 'normal' | 'slow' | 'very-slow' | 'offline';
 
@@ -196,6 +197,7 @@ export function getAdaptiveProfile(mode: NetworkQualityMode): AdaptiveProfile {
 export function queryNeedsLiveSearch(text: string): boolean {
   const normalized = (text || '').trim().toLowerCase();
   if (!normalized) return false;
+  if (isPureLocalTimeDateQuery(normalized)) return false;
   if (/\b(https?:\/\/|cari\s+di\s+google|search\s+web|cek\s+situs)\b/i.test(normalized)) {
     return true;
   }
@@ -347,6 +349,35 @@ export function loadCachedMessages(convId: string): Message[] {
   } catch {
     return [];
   }
+}
+
+export function removeCachedConversation(userId: string, convId: string) {
+  if (!convId) return;
+  try {
+    localStorage.removeItem(`${MSGS_CACHE_PREFIX}${convId}`);
+    const rawIdx = localStorage.getItem(MSGS_CACHE_INDEX_KEY);
+    if (rawIdx) {
+      const parsedIdx: string[] = JSON.parse(rawIdx);
+      if (Array.isArray(parsedIdx)) {
+        localStorage.setItem(
+          MSGS_CACHE_INDEX_KEY,
+          JSON.stringify(parsedIdx.filter((id) => id !== convId))
+        );
+      }
+    }
+    if (userId) {
+      const rawConvs = localStorage.getItem(`${CONVS_CACHE_PREFIX}${userId}`);
+      if (rawConvs) {
+        const parsedConvs = JSON.parse(rawConvs);
+        if (Array.isArray(parsedConvs)) {
+          localStorage.setItem(
+            `${CONVS_CACHE_PREFIX}${userId}`,
+            JSON.stringify(parsedConvs.filter((c: any) => c?.id !== convId))
+          );
+        }
+      }
+    }
+  } catch {}
 }
 
 export function loadOfflineOutbox(userId?: string): OfflineOutboxItem[] {

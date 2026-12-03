@@ -29,6 +29,7 @@ import { optimizeCookies, pruneLocalStorageBloat } from './lib/storageOptimizer.
 import { detectLaunchAction, executeLaunch, LaunchAction } from './lib/actionLauncher.ts';
 import { isImageIntent, extractImagePrompt } from './lib/imageIntent.ts';
 import { injectGroundingCitations } from './lib/formatUtils.ts';
+import { buildClientDeviceTime } from './lib/timeUtils.ts';
 import {
   getMediaBase64,
   getMediaFileUri,
@@ -93,6 +94,7 @@ import {
   loadOfflineOutbox,
   enqueueOfflineOutboxItem,
   removeOfflineOutboxItem,
+  removeCachedConversation,
 } from './lib/networkAdaptive.ts';
 
 function AppContent() {
@@ -691,17 +693,21 @@ function AppContent() {
     setActiveView('notebooks');
   };
 
-  // Handler: Delete Conversation
+  // Handler: Delete Conversation (return to New Chat instead of jumping to the last opened chat)
   const handleDeleteConversation = async (convId: string) => {
-    // 1. Unbind active conversation if deleted to unsubscribe message listeners
+    const remaining = conversations.filter((c) => c.id !== convId);
     if (activeConvIdRef.current === convId) {
-      const remaining = conversations.filter((c) => c.id !== convId);
-      const nextId = remaining.length > 0 ? remaining[0].id : null;
-      activeConvIdRef.current = nextId;
-      setActiveConvId(nextId);
+      activeConvIdRef.current = null;
+      setActiveConvId(null);
+      setGuestMessages([]);
       setMessages([]);
+      setActiveView('chat');
     }
-    setConversations((prev) => prev.filter((c) => c.id !== convId));
+    setConversations(remaining);
+    if (user?.uid) {
+      cacheConversationsLocally(user.uid, remaining);
+    }
+    removeCachedConversation(user?.uid || '', convId);
 
     try {
       if (user) {
@@ -924,6 +930,13 @@ function AppContent() {
     setConversations([]);
     setMessages([]);
     setGuestMessages([]);
+    setActiveView('chat');
+    if (user?.uid) {
+      cacheConversationsLocally(user.uid, []);
+    }
+    for (const conv of toDelete) {
+      removeCachedConversation(user?.uid || '', conv.id);
+    }
 
     try {
       if (user) {
@@ -1093,13 +1106,7 @@ function AppContent() {
         }
       }
 
-      const editNow = new Date();
-      const editDeviceTime = {
-        iso: editNow.toISOString(),
-        localTime: editNow.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        localDate: editNow.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta',
-      };
+      const editDeviceTime = buildClientDeviceTime();
       const editUserName = resolveUserAccountName(user, settings);
       const editUserMemories =
         settings.memoryEnabled !== false ? userMemoryService.getFormattedMemoryPrompt(editUserName) : '';
@@ -1739,14 +1746,8 @@ function AppContent() {
       const personaObj = VOICE_PERSONAS.find((p) => p.id === (settings.voicePersona || 'wanita'));
       const activeVoiceName = personaObj?.geminiVoice || settings.geminiVoice || 'Aoede';
 
-      // Read device real-time clock and timezone for accurate temporal responses
-      const now = new Date();
-      const deviceTime = {
-        iso: now.toISOString(),
-        localTime: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        localDate: now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta',
-      };
+      // Read device real-time clock, UTC offset, and timezone for accurate temporal responses
+      const deviceTime = buildClientDeviceTime();
 
       // Auto-extract personal facts and preferences to Maria's permanent memory (only if memoryEnabled & not temporaryChat)
       const isEphemeralSession = Boolean(settings.temporaryChat) || settings.saveChatHistory === false;
@@ -2051,9 +2052,9 @@ function AppContent() {
                 voiceName: activeVoiceName,
                 personaId: settings.voicePersona || 'wanita',
                 webSearch: effectiveWebSearch,
-                allowEmojis,
-                deviceTime,
-                userMemories,
+              allowEmojis,
+              deviceTime: buildClientDeviceTime(),
+              userMemories,
                 userName: activeUserName,
                 activeConnectors,
                 autonomousMode: Boolean(settings.autonomousMode),
@@ -2824,7 +2825,7 @@ function AppContent() {
 
       {/* Global Non-Blocking Feedback Toast */}
       {globalToast && (
-        <div className="fixed bottom-5 right-4 sm:right-6 z-50 max-w-sm px-4 py-3 rounded-2xl bg-slate-900 dark:bg-[#171b28] text-white border border-slate-700/80 shadow-2xl flex items-center justify-between gap-3 text-xs animate-in fade-in duration-150">
+        <div className="fixed bottom-5 right-4 sm:right-6 z-50 max-w-sm px-4 py-3 rounded-2xl bg-white dark:bg-[#171b28] text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700/80 shadow-2xl flex items-center justify-between gap-3 text-xs animate-in fade-in duration-150">
           <span className="leading-snug">{globalToast.message}</span>
           {globalToast.actionLabel && globalToast.onAction && (
             <button

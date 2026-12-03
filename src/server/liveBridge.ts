@@ -13,6 +13,7 @@ import {
   getGeminiLiveClient,
   type DeviceTimeInfo,
 } from './gemini.ts';
+import { resolveAuthoritativeDeviceTime } from '../lib/timeUtils.ts';
 
 interface LiveSetupPayload {
   type: 'setup';
@@ -394,6 +395,21 @@ const generateVisualIllustrationTool: FunctionDeclaration = {
   },
 };
 
+const getCurrentTimeTool: FunctionDeclaration = {
+  name: 'get_current_time',
+  description:
+    'Get the exact real-time current local clock time, day, date, and timezone for the user right now. ALWAYS call this tool before answering whenever the user asks what time it is, what day/date it is today, or how late it is.',
+  parameters: {
+    type: Type.OBJECT,
+    properties: {
+      reason: {
+        type: Type.STRING,
+        description: 'Optional brief note (e.g., "user asked current time").',
+      },
+    },
+  },
+};
+
 function sendJson(ws: WebSocket, payload: Record<string, unknown>) {
   if (ws.readyState === WebSocket.OPEN) {
     try {
@@ -425,6 +441,7 @@ export function attachLiveWebSocketServer(httpServer: Server) {
     let activeSession: Session | null = null;
     let isClosing = false;
     let setupTimer: ReturnType<typeof setTimeout> | null = null;
+    let latestDeviceTime: DeviceTimeInfo | undefined;
 
     const cleanup = () => {
       if (isClosing) return;
@@ -455,6 +472,9 @@ export function attachLiveWebSocketServer(httpServer: Server) {
 
     const initializeLiveSession = (setup?: LiveSetupPayload) => {
       if (sessionPromise || isClosing) return;
+      if (setup?.deviceTime) {
+        latestDeviceTime = setup.deviceTime;
+      }
       if (setupTimer) {
         clearTimeout(setupTimer);
         setupTimer = null;
@@ -509,6 +529,7 @@ export function attachLiveWebSocketServer(httpServer: Server) {
       const liveSystemInstruction = `${baseInstruction}\n\nMODE PERCAKAPAN SUARA, EKSPRESI TUBUH MINI ROBOT & PAPAN VISUAL (MARIA LIVE):
 - Anda sedang terhubung dalam panggilan langsung real-time bersama pengguna.
 - WUJUD ANDA ADALAH MINI ROBOT MARIA DI LAYAR: Mini robot tersebut adalah diri Anda sendiri, bukan sekadar hiasan. Mulut robot otomatis bergerak mengikuti suara Anda, dan Anda dapat mengubah ekspresi wajah, alis, sikap menunjuk, serta balon kata singkat menggunakan tool \`set_maria_expression\` sesuai emosi dan suasana percakapan (misalnya curious saat menanya, happy saat menyapa, explaining/pointing saat menjelaskan, celebrating saat hasil ketemu).
+- JAM & WAKTU REAL-TIME (\`get_current_time\`): JANGAN pernah mengira-ngira jam atau memakai jam lama dari awal panggilan karena waktu terus berjalan selama panggilan. Kapan pun pengguna menanyakan jam berapa sekarang, pukul berapa, hari apa, atau tanggal berapa hari ini, Anda WAJIB memanggil tool \`get_current_time\` terlebih dahulu dan membacakan jam aktual terbaru dari hasil tool tersebut secara tepat!
 - WAJIB VISUALISASI STEP-BY-STEP (\`show_visual_explanation\`): Kapan pun pengguna bertanya tentang rumus matematika, cara menghitung/menyelesaikan soal langkah demi langkah, grafik fungsi, arsitektur sistem/jaringan (misalnya DDoS, firewall, server), alur proses/algoritma, atau perbandingan konsep, Anda WAJIB memanggil tool \`show_visual_explanation\` untuk menampilkan Papan Visual interaktif di sebelah mini robot Anda sembari Anda menjelaskannya secara lisan langkah demi langkah! Jangan hanya menjelaskan lewat suara saja tanpa papan visual.
 - Hanya panggil \`generate_visual_illustration\` jika pengguna secara spesifik meminta dibuatkan gambar/ilustrasi visual.
 - ${languageHint}
@@ -615,6 +636,25 @@ export function attachLiveWebSocketServer(httpServer: Server) {
                 },
               });
             }
+          } else if (name === 'get_current_time') {
+            const nowTime = resolveAuthoritativeDeviceTime(latestDeviceTime);
+            functionResponses.push({
+              id: call.id,
+              name,
+              response: {
+                ok: true,
+                localTime24h: nowTime.localTime24,
+                localTimeShort: nowTime.localTimeShort,
+                spokenTimeId: nowTime.spokenTimeId,
+                spokenTimeEn: nowTime.spokenTimeEn,
+                dateId: nowTime.localDateId,
+                dateEn: nowTime.localDateEn,
+                dayPeriodId: nowTime.dayPeriodId,
+                timeZone: nowTime.timeZone,
+                utcOffsetLabel: nowTime.utcOffsetLabel,
+                utcTime24h: nowTime.utcTime24,
+              },
+            });
           } else {
             functionResponses.push({
               id: call.id,
@@ -656,6 +696,7 @@ export function attachLiveWebSocketServer(httpServer: Server) {
                   showVisualExplanationTool,
                   setMariaExpressionTool,
                   generateVisualIllustrationTool,
+                  getCurrentTimeTool,
                 ],
               },
             ],
@@ -765,6 +806,11 @@ export function attachLiveWebSocketServer(httpServer: Server) {
 
       if (parsed?.type === 'setup') {
         initializeLiveSession(parsed as LiveSetupPayload);
+        return;
+      }
+
+      if (parsed?.type === 'timeSync' && parsed?.deviceTime) {
+        latestDeviceTime = parsed.deviceTime as DeviceTimeInfo;
         return;
       }
 

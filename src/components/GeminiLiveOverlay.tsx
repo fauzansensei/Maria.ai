@@ -38,6 +38,7 @@ import { GeminiLiveOrb } from './GeminiLiveOrb.tsx';
 import { MariaCharacter2D, type MariaCharacterState } from './MariaCharacter2D.tsx';
 import { LiveVisualBoard } from './LiveVisualBoard.tsx';
 import { analyzeMariaContext, type MariaMood } from '../lib/mariaContextAnalyzer.ts';
+import { buildClientDeviceTime } from '../lib/timeUtils.ts';
 import type { SidebarView } from './Sidebar.tsx';
 import type {
   LiveVisualBoard as LiveVisualBoardData,
@@ -460,24 +461,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
   const pushCurrentVideoFrameNowRef = useRef(pushCurrentVideoFrameNow);
   pushCurrentVideoFrameNowRef.current = pushCurrentVideoFrameNow;
 
-  const getDeviceTimePayload = () => {
-    const now = new Date();
-    return {
-      iso: now.toISOString(),
-      localTime: now.toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      }),
-      localDate: now.toLocaleDateString('id-ID', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      }),
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta',
-    };
-  };
+  const getDeviceTimePayload = () => buildClientDeviceTime();
 
   const sendHttpLiveTurn = useCallback(
     async (payload: {
@@ -1805,6 +1789,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
         wsReadyRef.current &&
         wsRef.current?.readyState === WebSocket.OPEN
       ) {
+        wsRef.current.send(JSON.stringify({ type: 'timeSync', deviceTime: getDeviceTimePayload() }));
         wsRef.current.send(JSON.stringify({ type: 'text', text: clean }));
       } else {
         sendHttpLiveTurn({ textPrompt: clean });
