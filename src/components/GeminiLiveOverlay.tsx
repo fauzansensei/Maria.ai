@@ -2115,7 +2115,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   }`}
                 >
                   {effectiveAlert
-                    ? 'Spy Guard Alert'
+                    ? 'Maria Alert'
                     : liveTranslation
                     ? isEn
                       ? 'Live Translate'

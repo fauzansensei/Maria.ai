@@ -31,8 +31,8 @@ const THREAT_PATTERNS: Array<{ pattern: RegExp; id: string; en: string }> = [
   },
   {
     pattern: /(\bserangan\b|\bddos\b|\bbrute\s*force\b|\bmalware\b|\bransomware\b|\bphishing\b|\bexploit\b|\bbreach\b|\bintrusion\b|\bspy\s*guard\s*(alert|bahaya|merah|serangan)\b)/i,
-    id: 'Peringatan ancaman keamanan Spy Guard',
-    en: 'Spy Guard security threat warning',
+    id: 'Peringatan ancaman keamanan Maria',
+    en: 'Maria security threat warning',
   },
   {
     pattern: /(api[_-]?key\s*[:=]\s*['"][A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|sk-[A-Za-z0-9]{20,})/i,
@@ -87,9 +87,9 @@ export function analyzeMariaContext(params: {
     return {
       mood: 'alert',
       spyGuardThreat: true,
-      threatReason: 'Simulasi Alert Spy Guard Aktif',
-      statusLabelId: 'Spy Guard: Mode Siaga Merah',
-      statusLabelEn: 'Spy Guard: Red Alert Active',
+      threatReason: 'Simulasi Alert Maria Aktif',
+      statusLabelId: 'Maria: Mode Siaga Merah',
+      statusLabelEn: 'Maria: Red Alert Active',
     };
   }
 
@@ -99,8 +99,8 @@ export function analyzeMariaContext(params: {
         mood: 'alert',
         spyGuardThreat: true,
         threatReason: rule.id,
-        statusLabelId: `Spy Guard: ${rule.id}`,
-        statusLabelEn: `Spy Guard: ${rule.en}`,
+        statusLabelId: `Maria: ${rule.id}`,
+        statusLabelEn: `Maria: ${rule.en}`,
       };
     }
   }

@@ -131,7 +131,7 @@ export const MariaCompanionDock: React.FC<MariaCompanionDockProps> = ({
             <Sparkles className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />
           )}
           <span className="whitespace-nowrap">
-            {isAlert ? 'Spy Guard Alert' : 'Maria'}
+            {isAlert ? 'Maria Alert' : 'Maria'}
           </span>
         </button>
       </div>
@@ -157,11 +157,11 @@ export const MariaCompanionDock: React.FC<MariaCompanionDockProps> = ({
             title={
               isAlert
                 ? isEn
-                  ? 'Clear Spy Guard Red Alert'
-                  : 'Matikan Mode Siaga Merah Spy Guard'
+                  ? 'Clear Maria Red Alert'
+                  : 'Matikan Mode Siaga Merah Maria'
                 : isEn
-                ? 'Test Spy Guard Threat Alert'
-                : 'Simulasi Peringatan Ancaman Spy Guard'
+                ? 'Test Maria Threat Alert'
+                : 'Simulasi Peringatan Ancaman Maria'
             }
             className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-semibold cursor-pointer transition-colors ${
               isAlert
@@ -174,7 +174,7 @@ export const MariaCompanionDock: React.FC<MariaCompanionDockProps> = ({
             ) : (
               <ShieldCheck className="w-3 h-3 text-sky-500 dark:text-sky-400 shrink-0" />
             )}
-            <span>Spy Guard</span>
+            <span>Maria</span>
           </button>
 
           <button
