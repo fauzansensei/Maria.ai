@@ -90,28 +90,153 @@ body {
 }
 
 /* =========================================================
-   LIGHTWEIGHT EDITORIAL RESPONSE ANIMATION (STARBURST)
+   GLOWING 3D ORBITAL LOGO RESPONSE ANIMATION
    ========================================================= */
-@keyframes mariaStarburstSpin {
-  0% {
-    transform: rotate(0deg) scale(0.95);
+@keyframes mariaOrbStageTilt {
+  0%, 14% {
+    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
   }
-  50% {
-    transform: rotate(180deg) scale(1.06);
+  26% {
+    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1.03);
   }
-  100% {
-    transform: rotate(360deg) scale(0.95);
+  34% {
+    transform: perspective(180px) rotateX(46deg) rotateY(-56deg) rotateZ(18deg) scale(0.97);
+  }
+  40% {
+    transform: perspective(180px) rotateX(68deg) rotateY(-88deg) rotateZ(26deg) scale(0.92);
+  }
+  48% {
+    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1.02);
+  }
+  66% {
+    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
+  }
+  74% {
+    transform: perspective(180px) rotateX(-44deg) rotateY(58deg) rotateZ(-18deg) scale(0.97);
+  }
+  81% {
+    transform: perspective(180px) rotateX(-64deg) rotateY(88deg) rotateZ(-24deg) scale(0.92);
+  }
+  90%, 100% {
+    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
   }
 }
 
-@keyframes mariaStarburstCorePulse {
-  0%, 100% {
-    opacity: 0.72;
-    transform: scale(0.9);
+@keyframes mariaOrbSplitArcSpin {
+  0% {
+    opacity: 0;
+    transform: rotate(-20deg) scale(0.98);
   }
-  50% {
+  6% {
     opacity: 1;
-    transform: scale(1.12);
+    transform: rotate(70deg) scale(1.01);
+  }
+  16% {
+    opacity: 0.95;
+    transform: rotate(200deg) scale(1);
+  }
+  22%, 100% {
+    opacity: 0;
+    transform: rotate(280deg) scale(0.98);
+  }
+}
+
+@keyframes mariaOrbFullRingPulse {
+  0%, 4% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  8%, 16% {
+    opacity: 0.25;
+    transform: scale(0.98);
+  }
+  22%, 44% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  48%, 68% {
+    opacity: 0.98;
+    transform: scale(1.02);
+  }
+  78%, 100% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+}
+
+@keyframes mariaOrbInnerWhisper {
+  0%, 3% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  8%, 14% {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  20%, 100% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes mariaOrbCenterDot {
+  0%, 14% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+  22% {
+    opacity: 1;
+    transform: translateY(2px) scale(1.16);
+  }
+  30%, 44% {
+    opacity: 1;
+    transform: translateY(0px) scale(1.05);
+  }
+  48% {
+    opacity: 0.2;
+    transform: translateY(8px) scale(0.65);
+  }
+  66% {
+    opacity: 0.15;
+    transform: translateY(6px) scale(0.6);
+  }
+  72%, 100% {
+    opacity: 1;
+    transform: translateY(0px) scale(1);
+  }
+}
+
+@keyframes mariaOrbTeardrop {
+  0%, 45% {
+    opacity: 0;
+    transform: translateY(10px) scaleY(0.35) scaleX(0.75);
+  }
+  51% {
+    opacity: 1;
+    transform: translateY(0px) scaleY(1.04) scaleX(1);
+  }
+  58% {
+    opacity: 1;
+    transform: translateY(-1px) scaleY(0.96) scaleX(1.02);
+  }
+  64% {
+    opacity: 1;
+    transform: translateY(0px) scaleY(1.02) scaleX(1);
+  }
+  70%, 100% {
+    opacity: 0;
+    transform: translateY(10px) scaleY(0.35) scaleX(0.75);
+  }
+}
+
+@keyframes mariaOrbHaloBreath {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(0.96);
+  }
+  24%, 56% {
+    opacity: 0.95;
+    transform: scale(1.06);
   }
 }
 
@@ -135,15 +260,40 @@ body {
   }
 }
 
-.maria-starburst-spin {
-  animation: mariaStarburstSpin 4.2s linear infinite;
-  transform-origin: center;
+.maria-orb-stage {
+  transform-style: preserve-3d;
+  animation: mariaOrbStageTilt 5.2s cubic-bezier(0.45, 0.05, 0.25, 0.95) infinite;
   will-change: transform;
 }
 
-.maria-starburst-core {
-  animation: mariaStarburstCorePulse 1.8s ease-in-out infinite;
-  transform-origin: center;
+.maria-orb-halo {
+  animation: mariaOrbHaloBreath 5.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.maria-orb-full-ring {
+  transform-origin: 50% 50%;
+  animation: mariaOrbFullRingPulse 5.2s ease-in-out infinite;
+}
+
+.maria-orb-split-arc {
+  transform-origin: 50% 50%;
+  animation: mariaOrbSplitArcSpin 5.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.maria-orb-inner-ring {
+  transform-origin: 50% 50%;
+  animation: mariaOrbInnerWhisper 5.2s ease-in-out infinite;
+}
+
+.maria-orb-dot {
+  transform-origin: 50% 50%;
+  animation: mariaOrbCenterDot 5.2s ease-in-out infinite;
+}
+
+.maria-orb-teardrop {
+  transform-origin: 50% 82%;
+  animation: mariaOrbTeardrop 5.2s cubic-bezier(0.34, 1.35, 0.64, 1) infinite;
 }
 
 .maria-stream-dot {
@@ -155,13 +305,19 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .maria-starburst-spin,
-  .maria-starburst-core,
+  .maria-orb-stage,
+  .maria-orb-halo,
+  .maria-orb-full-ring,
+  .maria-orb-split-arc,
+  .maria-orb-inner-ring,
+  .maria-orb-dot,
+  .maria-orb-teardrop,
   .maria-stream-dot,
   .maria-thinking-text {
     animation: none !important;
   }
 }
+
 
 /* =========================================================
    SPARKLE / MARIA 2D ROBOT COMPANION (Reference Architecture)

@@ -2032,7 +2032,12 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                           setIsReloadingMemorySummary(true);
                           setMemoryNotice(null);
                           try {
-                            const activeName = settings.username || user?.displayName || '';
+                            const activeName =
+                              user?.displayName?.trim() ||
+                              user?.email?.split('@')[0]?.trim() ||
+                              (settings.username && settings.username.toLowerCase() !== 'user'
+                                ? settings.username.trim()
+                                : '');
                             const res = await fetch('/api/memory-summary', {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
@@ -2066,7 +2071,12 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                               isEn ? 'Memory summary refreshed.' : 'Ringkasan memori diperbarui.'
                             );
                           } catch {
-                            const activeName = settings.username || user?.displayName || '';
+                            const activeName =
+                              user?.displayName?.trim() ||
+                              user?.email?.split('@')[0]?.trim() ||
+                              (settings.username && settings.username.toLowerCase() !== 'user'
+                                ? settings.username.trim()
+                                : '');
                             const fallbackSections = buildStructuredMemorySummary(memories, activeName, isEn);
                             handleUpdate({
                               memorySummarySections: fallbackSections,

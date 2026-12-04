@@ -37,7 +37,7 @@ import {
 } from 'lucide-react';
 import { Message, MediaAttachment } from '../types/index.ts';
 import { LaunchAction, detectLaunchAction } from '../lib/actionLauncher.ts';
-import { MariaLogo, MariaStarburstEmblem } from './MariaLogo.tsx';
+import { MariaLogo } from './MariaLogo.tsx';
 import { speechService, SpeechState } from '../lib/speechService.ts';
 import {
   formatBytes,
@@ -1965,17 +1965,12 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         {/* Minimal Identity & Collapsible Thought Status Row (Zero Pill Clutter) */}
         <div className="flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
           <div className="flex items-center gap-2 flex-wrap">
-            {message.isStreaming || isThisSpeaking || isThisLoading ? (
-              <MariaStarburstEmblem
-                size="sm"
-                spinning={!lowMotionMode}
-              />
-            ) : (
-              <MariaLogo
-                size="sm"
-                withOnlineDot={false}
-              />
-            )}
+            <MariaLogo
+              size="sm"
+              withOnlineDot={false}
+              isResponding={Boolean(message.isStreaming || isThisSpeaking || isThisLoading)}
+              lowMotion={lowMotionMode}
+            />
             <span className="font-semibold text-slate-800 dark:text-slate-200 tracking-tight">
               Maria AI
             </span>

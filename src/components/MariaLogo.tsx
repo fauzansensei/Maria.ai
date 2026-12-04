@@ -7,66 +7,156 @@ interface MariaStarburstEmblemProps {
 }
 
 /**
- * Lightweight 12-petal radial starburst emblem inspired by clean editorial AI interfaces.
- * Uses pure SVG + GPU-accelerated CSS transforms (zero WebGL contexts, safe on all mobile/desktop devices).
+ * Minimalist 3D glowing orbital clock-disc emblem for active Maria AI responses.
+ * Recreates the luminous cobalt-blue outer halo, sweeping crescent ring arcs,
+ * morphing liquid teardrop hand, and 3D perspective tilt using GPU-only transforms.
  */
 export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
   size = 'sm',
   spinning = true,
   className = '',
 }) => {
+  const rawId = useId();
+  const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
+
   const sizeClass =
     size === 'xs'
-      ? 'w-4 h-4'
+      ? 'w-5 h-5'
       : size === 'sm'
-      ? 'w-[18px] h-[18px]'
+      ? 'w-7 h-7'
       : size === 'md'
-      ? 'w-6 h-6'
-      : 'w-7 h-7';
-
-  // 12 slender radial rays alternating slight outer radii for an organic geometric bloom
-  const rays = Array.from({ length: 12 }, (_, idx) => {
-    const angle = idx * 30;
-    const isMajor = idx % 2 === 0;
-    return {
-      angle,
-      y1: isMajor ? 11 : 14,
-      y2: isMajor ? 39 : 38,
-      width: isMajor ? 5.6 : 4.4,
-    };
-  });
+      ? 'w-8 h-8'
+      : 'w-10 h-10';
 
   return (
     <span
       aria-hidden="true"
       className={`relative inline-flex items-center justify-center shrink-0 ${sizeClass} ${className}`}
     >
+      {/* Soft ambient cobalt-blue outer aura */}
+      <span
+        className={`absolute inset-0 rounded-full bg-blue-500/35 blur-[5px] pointer-events-none ${
+          spinning ? 'maria-orb-halo' : ''
+        }`}
+      />
+
+      {/* 3D Perspective Stage */}
       <svg
         viewBox="0 0 100 100"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className={`w-full h-full ${spinning ? 'maria-starburst-spin' : ''}`}
+        className={`relative w-full h-full overflow-visible ${
+          spinning ? 'maria-orb-stage' : ''
+        }`}
       >
-        <g stroke="var(--maria-accent, #d97757)" strokeLinecap="round">
-          {rays.map((ray) => (
-            <line
-              key={ray.angle}
-              x1="50"
-              y1={ray.y1}
-              x2="50"
-              y2={ray.y2}
-              strokeWidth={ray.width}
-              transform={`rotate(${ray.angle} 50 50)`}
-            />
-          ))}
-        </g>
+        <defs>
+          <radialGradient id={`maria-orb-disc-${uid}`} cx="50%" cy="46%" r="54%">
+            <stop offset="0%" stopColor="#111b36" />
+            <stop offset="68%" stopColor="#070c1b" />
+            <stop offset="100%" stopColor="#03050c" />
+          </radialGradient>
+
+          <radialGradient id={`maria-orb-core-${uid}`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="65%" stopColor="#dbeafe" />
+            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
+          </radialGradient>
+
+          <linearGradient id={`maria-orb-drop-${uid}`} x1="50%" y1="40%" x2="50%" y2="86%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="68%" stopColor="#dbeafe" />
+            <stop offset="100%" stopColor="#93c5fd" />
+          </linearGradient>
+        </defs>
+
+        {/* Deep obsidian sphere face (ensures crisp contrast in both light & dark modes) */}
         <circle
           cx="50"
           cy="50"
-          r="7.5"
-          fill="var(--maria-accent, #d97757)"
-          className={spinning ? 'maria-starburst-core' : ''}
+          r="37"
+          fill={`url(#maria-orb-disc-${uid})`}
         />
+
+        {/* Subtle inner tracking ring (appears briefly during arc split) */}
+        <circle
+          cx="50"
+          cy="50"
+          r="24"
+          stroke="#bfdbfe"
+          strokeOpacity="0.45"
+          strokeWidth="1.6"
+          fill="none"
+          className={spinning ? 'maria-orb-inner-ring' : 'opacity-0'}
+        />
+
+        {/* Cobalt blue outer rim glow + crisp luminous white outer ring */}
+        <g className={spinning ? 'maria-orb-full-ring' : ''}>
+          <circle
+            cx="50"
+            cy="50"
+            r="37"
+            stroke="#2563eb"
+            strokeOpacity="0.58"
+            strokeWidth="9.5"
+            fill="none"
+          />
+          <circle
+            cx="50"
+            cy="50"
+            r="37"
+            stroke="#f0f7ff"
+            strokeWidth="4.2"
+            fill="none"
+          />
+        </g>
+
+        {/* Opposite sweeping luminous crescent arcs */}
+        {spinning && (
+          <g className="maria-orb-split-arc">
+            <circle
+              cx="50"
+              cy="50"
+              r="37"
+              stroke="#3b82f6"
+              strokeOpacity="0.7"
+              strokeWidth="8.5"
+              strokeDasharray="64 52"
+              strokeLinecap="round"
+              fill="none"
+            />
+            <circle
+              cx="50"
+              cy="50"
+              r="37"
+              stroke="#ffffff"
+              strokeWidth="4.4"
+              strokeDasharray="64 52"
+              strokeLinecap="round"
+              fill="none"
+            />
+          </g>
+        )}
+
+        {/* Luminous center orb */}
+        <g className={spinning ? 'maria-orb-dot' : ''}>
+          <circle cx="50" cy="50" r="14" fill={`url(#maria-orb-core-${uid})`} opacity="0.55" />
+          <circle cx="50" cy="50" r="7.5" fill="#ffffff" />
+        </g>
+
+        {/* Morphing bottom-anchored liquid pendulum / clock-hand droplet */}
+        {spinning && (
+          <g className="maria-orb-teardrop">
+            <path
+              d="M36.5 84.5 C43.5 81.5 46.2 71.5 44.8 57.5 C43.6 48.5 44.5 40.5 50 40.5 C55.5 40.5 56.4 48.5 55.2 57.5 C53.8 71.5 56.5 81.5 63.5 84.5 Q50 86.5 36.5 84.5 Z"
+              fill="#3b82f6"
+              opacity="0.38"
+            />
+            <path
+              d="M38.5 84.5 C44.5 81.5 46.8 71.5 45.5 57.8 C44.5 49 45.2 42 50 42 C54.8 42 55.5 49 54.5 57.8 C53.2 71.5 55.5 81.5 61.5 84.5 Q50 85.8 38.5 84.5 Z"
+              fill={`url(#maria-orb-drop-${uid})`}
+            />
+          </g>
+        )}
       </svg>
     </span>
   );
@@ -78,6 +168,7 @@ interface MariaLogoProps {
   glow?: boolean;
   withOnlineDot?: boolean;
   isResponding?: boolean;
+  lowMotion?: boolean;
 }
 
 export const MariaLogo: React.FC<MariaLogoProps> = ({
@@ -86,6 +177,7 @@ export const MariaLogo: React.FC<MariaLogoProps> = ({
   glow = false,
   withOnlineDot = false,
   isResponding = false,
+  lowMotion = false,
 }) => {
   const rawId = useId();
   const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -100,30 +192,25 @@ export const MariaLogo: React.FC<MariaLogoProps> = ({
   };
 
   const currentSize = sizeMap[size];
-
-  if (isResponding) {
-    const emblemSize = size === 'xs' ? 'sm' : size === 'sm' ? 'md' : 'lg';
-    return (
-      <div
-        className={`relative inline-flex items-center justify-center shrink-0 ${currentSize} ${className}`}
-      >
-        <MariaStarburstEmblem size={emblemSize} spinning={true} />
-      </div>
-    );
-  }
+  const orbSize: 'xs' | 'sm' | 'md' | 'lg' =
+    size === 'xs' ? 'xs' : size === 'sm' ? 'sm' : size === 'md' ? 'md' : 'lg';
 
   return (
     <div
       className={`relative inline-flex items-center justify-center shrink-0 ${currentSize} ${className} ${
-        glow ? 'drop-shadow-[0_4px_16px_rgba(20,24,38,0.25)]' : ''
+        glow && !isResponding ? 'drop-shadow-[0_4px_16px_rgba(20,24,38,0.25)]' : ''
       }`}
     >
-      {/* Standard Maria AI Brand Logo */}
+      {/* Standard Maria AI Brand Logo (smoothly morphs out when responding) */}
       <svg
         viewBox="0 0 100 100"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className="w-full h-full transition-all duration-300 ease-out"
+        className={`w-full h-full transition-all duration-300 ease-out ${
+          isResponding
+            ? 'opacity-0 scale-75 -rotate-12 pointer-events-none'
+            : 'opacity-100 scale-100 rotate-0'
+        }`}
       >
         <defs>
           <linearGradient id={`maria-logo-bg-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -185,8 +272,21 @@ export const MariaLogo: React.FC<MariaLogoProps> = ({
         />
       </svg>
 
+      {/* Active Glowing 3D Orbital Response Emblem (smoothly morphs in when responding) */}
+      <div
+        className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ease-out ${
+          isResponding
+            ? 'opacity-100 scale-100 rotate-0'
+            : 'opacity-0 scale-75 rotate-12 pointer-events-none'
+        }`}
+      >
+        {isResponding && (
+          <MariaStarburstEmblem size={orbSize} spinning={!lowMotion} />
+        )}
+      </div>
+
       {/* Online indicator dot on the corner */}
-      {withOnlineDot && (
+      {withOnlineDot && !isResponding && (
         <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#10b981] ring-2 ring-white dark:ring-[#111218]" />
       )}
     </div>
