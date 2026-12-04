@@ -1364,3 +1364,35 @@ body {
     animation: none !important;
   }
 }
+
+/* =========================================================
+   TYPEWRITER PROMPT STARTER EMERGE ANIMATION
+   ========================================================= */
+@keyframes mariaTypewriterEmerge {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 36px, 0) scale(0.95);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.maria-typewriter-pill {
+  transform-origin: bottom left;
+  animation: mariaTypewriterEmerge 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maria-typewriter-pill {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

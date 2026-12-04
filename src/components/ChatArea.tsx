@@ -681,32 +681,38 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
       {/* Main Chat Scrollable Content Area */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col">
         {messages.length === 0 ? (
-          /* Empty State Hero */
-          <div className="flex-1 flex flex-col items-center justify-center px-4 -mt-10 sm:-mt-16 select-none">
-            <div className="mb-6">
-              <MariaLogo size="hero" glow={false} />
+          /* Empty State Hero + Bottom-Left Typewriter Prompt Starters */
+          <div className="flex-1 flex flex-col justify-between min-h-full select-none">
+            <div className="flex-1 flex flex-col items-center justify-center px-4 pt-6 pb-2">
+              <div className="mb-6">
+                <MariaLogo size="hero" glow={false} />
+              </div>
+
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-center text-[#0f172a] dark:text-white">
+                {isEn ? 'Where should we start?' : 'Dari mana kita harus mulai?'}
+              </h1>
             </div>
 
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-center text-[#0f172a] dark:text-white">
-              {isEn ? 'Where should we start?' : 'Dari mana kita harus mulai?'}
-            </h1>
-
-            {homepageSuggestions && (
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-w-xl">
-                {PROMPT_STARTERS.map((starter) => {
-                  const sTitle = isEn && enStarters[starter.id] ? enStarters[starter.id].title : starter.title;
-                  const sText = isEn && enStarters[starter.id] ? enStarters[starter.id].text : starter.text;
-                  return (
-                    <button
-                      key={starter.id}
-                      type="button"
-                      onClick={() => onSendMessage(sText, activeMode, undefined, undefined, webSearchDefault)}
-                      className="px-3 py-1.5 rounded-full border text-xs font-medium cursor-pointer bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-[#171920] dark:hover:bg-[#1f222b] dark:border-[#2a2d3a] dark:text-slate-200"
-                    >
-                      {sTitle}
-                    </button>
-                  );
-                })}
+            {homepageSuggestions && !isLiveActive && (
+              <div className="max-w-3xl mx-auto w-full px-3 sm:px-4 pb-3 pt-1 overflow-hidden">
+                <div className="flex flex-col items-start gap-1.5">
+                  {PROMPT_STARTERS.map((starter, idx) => {
+                    const sTitle = isEn && enStarters[starter.id] ? enStarters[starter.id].title : starter.title;
+                    const sText = isEn && enStarters[starter.id] ? enStarters[starter.id].text : starter.text;
+                    const staggerMs = (PROMPT_STARTERS.length - 1 - idx) * 85;
+                    return (
+                      <button
+                        key={starter.id}
+                        type="button"
+                        onClick={() => onSendMessage(sText, activeMode, undefined, undefined, webSearchDefault)}
+                        style={{ animationDelay: `${staggerMs}ms` }}
+                        className="maria-typewriter-pill px-3.5 py-2 rounded-2xl border text-xs font-medium cursor-pointer bg-slate-50/95 hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-[#171920] dark:hover:bg-[#1f222b] dark:border-[#2a2d3a] dark:text-slate-200 shadow-xs transition-colors text-left max-w-full"
+                      >
+                        {sTitle}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
