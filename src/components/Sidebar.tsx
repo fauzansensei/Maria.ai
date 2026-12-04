@@ -751,12 +751,6 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                 {/* Account Quick Menu Popover */}
                 {showAccountMenu && (
                   <div className="absolute bottom-full left-0 right-0 mb-2 bg-white dark:bg-[#141724] border border-slate-200 dark:border-[#262a3d] rounded-2xl shadow-2xl p-1.5 text-xs text-slate-700 dark:text-slate-200 space-y-1 z-50">
-                    <div className="px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-[#202436]">
-                      Status:{' '}
-                      <span className="text-blue-600 dark:text-blue-400 font-medium">
-                        {isEn ? 'Cloud Firestore Connected' : 'Cloud Firestore Terhubung'}
-                      </span>
-                    </div>
                     <button
                       type="button"
                       onClick={() => {

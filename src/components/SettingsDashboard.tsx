@@ -2846,29 +2846,6 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
               {/* TAB 4: CONNECTORS */}
               {activeTab === 'connectors' && (
                 <div className={`divide-y ${isDark ? 'divide-[#212333]' : 'divide-slate-100'}`}>
-                  <div className="py-3 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <div className={titleCls}>Google Cloud Firestore</div>
-                      <div className={descCls}>{isEn ? 'Real-time cloud history & library synchronization.' : 'Sinkronisasi riwayat chat, profil & pustaka real-time.'}</div>
-                    </div>
-                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-500 shrink-0">
-                      {isEn ? 'Connected' : 'Terhubung'}
-                    </span>
-                  </div>
-
-                  <div className="py-3 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <div className={titleCls}>Gemini 4 Hydrogen &amp; 3.8 Flash</div>
-                      <div className={descCls}>{isEn ? 'Core text, multimodal vision, TTS & Maria Live engine.' : 'Mesin pemrosesan teks, visual multimodal, suara TTS & Live.'}</div>
-                    </div>
-                    <span
-                      style={{ backgroundColor: `${activeAccentHex}18`, color: activeAccentHex }}
-                      className="text-[11px] font-semibold px-2.5 py-1 rounded-lg shrink-0"
-                    >
-                      {isEn ? 'Active' : 'Aktif'}
-                    </span>
-                  </div>
-
                   <div className="py-3.5 flex items-center justify-between gap-4">
                     <div className="min-w-0">
                       <div className={titleCls}>{isEn ? 'Plugins & External Connectors' : 'Plugin & Konektor Eksternal'}</div>
@@ -4760,16 +4737,6 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                     >
                       {settings.isPlus ? (isEn ? 'Manage' : 'Kelola') : isEn ? 'Upgrade PLUS' : 'Upgrade PLUS'}
                     </button>
-                  </div>
-
-                  <div className="py-3.5 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <div className={titleCls}>{isEn ? 'Smart Model Quota Routing' : 'Routing Kuota Model AI'}</div>
-                      <div className={descCls}>Gemini 4 Hydrogen · 3.1 Flash Lite · 3.8 Flash (TTS &amp; Live)</div>
-                    </div>
-                    <span className="text-[11px] font-semibold text-emerald-500 shrink-0">
-                      {isEn ? 'Optimal' : 'Optimal'}
-                    </span>
                   </div>
                 </div>
               )}
