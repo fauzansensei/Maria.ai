@@ -190,7 +190,16 @@ export async function loginWithGoogle(): Promise<User | null> {
       await signInWithRedirect(auth, googleProvider);
       return null;
     }
-    console.error('Error signing in with Google:', error);
+    if (
+      code === 'auth/unauthorized-domain' ||
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request' ||
+      code === 'auth/network-request-failed'
+    ) {
+      console.warn('Google sign-in notice:', code);
+    } else {
+      console.error('Error signing in with Google:', error);
+    }
     throw error;
   }
 }

@@ -36,8 +36,12 @@ function formatAuthErrorMessage(err: any): string {
       return 'Popup login diblokir browser. Izinkan popup atau lanjutkan lewat redirect.';
     case 'auth/network-request-failed':
       return 'Koneksi internet terganggu saat masuk. Periksa jaringan Anda.';
-    case 'auth/unauthorized-domain':
-      return 'Domain website ini belum terdaftar di Firebase Authorized Domains.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      return host
+        ? `Domain "${host}" belum terdaftar di Firebase Authorized Domains.`
+        : 'Domain website ini belum terdaftar di Firebase Authorized Domains.';
+    }
     case 'auth/too-many-requests':
       return 'Terlalu banyak percobaan masuk. Tunggu beberapa saat lalu coba lagi.';
     default:
@@ -84,7 +88,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setError(null);
       await loginWithGoogle();
     } catch (err: any) {
-      console.error('Sign in error:', err);
+      const code = String(err?.code || '');
+      if (
+        code === 'auth/unauthorized-domain' ||
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request' ||
+        code === 'auth/network-request-failed'
+      ) {
+        console.warn('Sign in notice:', code);
+      } else {
+        console.error('Sign in error:', err);
+      }
       setError(formatAuthErrorMessage(err));
     }
   };

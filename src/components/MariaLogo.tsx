@@ -31,134 +31,91 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
   return (
     <span
       aria-hidden="true"
-      className={`relative inline-flex items-center justify-center shrink-0 ${sizeClass} ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 maria-orb-perspective ${sizeClass} ${className}`}
     >
-      {/* Soft ambient cobalt-blue outer aura */}
+      {/* Ambient cobalt-blue outer aura */}
       <span
-        className={`absolute inset-0 rounded-full bg-blue-600/45 blur-[6px] pointer-events-none ${
+        className={`absolute -inset-0.5 rounded-full bg-blue-600/50 blur-[6px] pointer-events-none ${
           spinning ? 'maria-orb-halo' : ''
         }`}
       />
 
-      {/* 3D Perspective Stage */}
-      <svg
-        viewBox="0 0 100 100"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className={`relative w-full h-full overflow-visible drop-shadow-[0_0_5px_rgba(37,99,235,0.65)] ${
+      {/* HTML 3D Orbital Stage (reliable across Android WebView & desktop browsers) */}
+      <span
+        className={`relative w-[84%] h-[84%] rounded-full flex items-center justify-center ${
           spinning ? 'maria-orb-stage' : ''
         }`}
       >
-        <defs>
-          <radialGradient id={`maria-orb-disc-${uid}`} cx="50%" cy="46%" r="54%">
-            <stop offset="0%" stopColor="#121d3b" />
-            <stop offset="68%" stopColor="#070c1b" />
-            <stop offset="100%" stopColor="#02040a" />
-          </radialGradient>
-
-          <radialGradient id={`maria-orb-core-${uid}`} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#ffffff" />
-            <stop offset="62%" stopColor="#dbeafe" />
-            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
-          </radialGradient>
-
-          <linearGradient id={`maria-orb-drop-${uid}`} x1="50%" y1="38%" x2="50%" y2="86%">
-            <stop offset="0%" stopColor="#ffffff" />
-            <stop offset="66%" stopColor="#e0f2fe" />
-            <stop offset="100%" stopColor="#93c5fd" />
-          </linearGradient>
-        </defs>
-
-        {/* Deep obsidian sphere face (ensures crisp contrast in both light & dark modes) */}
-        <circle
-          cx="50"
-          cy="50"
-          r="37"
-          fill={`url(#maria-orb-disc-${uid})`}
+        {/* Obsidian sphere face */}
+        <span
+          className="absolute inset-0 rounded-full"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 44%, #132042 0%, #070d1d 68%, #02040a 100%)',
+            boxShadow:
+              '0 0 10px rgba(37, 99, 235, 0.85), inset 0 0 8px rgba(59, 130, 246, 0.4)',
+          }}
         />
 
-        {/* Subtle inner tracking ring (appears briefly during arc split) */}
-        <circle
-          cx="50"
-          cy="50"
-          r="23.5"
-          stroke="#bfdbfe"
-          strokeOpacity="0.6"
-          strokeWidth="1.8"
-          fill="none"
-          className={spinning ? 'maria-orb-inner-ring' : 'opacity-0'}
+        {/* Subtle inner tracking ring (appears during crescent arc split) */}
+        <span
+          className={`absolute inset-[22%] rounded-full border border-blue-200/70 pointer-events-none ${
+            spinning ? 'maria-orb-inner-ring' : 'opacity-0'
+          }`}
         />
 
-        {/* Cobalt blue outer rim glow + crisp luminous white outer ring */}
-        <g className={spinning ? 'maria-orb-full-ring' : ''}>
-          <circle
-            cx="50"
-            cy="50"
-            r="37"
-            stroke="#2563eb"
-            strokeOpacity="0.7"
-            strokeWidth="10"
-            fill="none"
-          />
-          <circle
-            cx="50"
-            cy="50"
-            r="37"
-            stroke="#f4f9ff"
-            strokeWidth="4.6"
-            fill="none"
-          />
-        </g>
+        {/* Luminous white + cobalt-blue outer ring */}
+        <span
+          className={`absolute inset-0 rounded-full border-[2.2px] border-[#f4f9ff] pointer-events-none ${
+            spinning ? 'maria-orb-full-ring' : ''
+          }`}
+          style={{
+            boxShadow:
+              '0 0 8px 1px rgba(59, 130, 246, 0.9), inset 0 0 5px rgba(96, 165, 250, 0.65)',
+          }}
+        />
 
-        {/* Opposite sweeping luminous crescent arcs */}
+        {/* Two opposite sweeping luminous crescent arcs */}
         {spinning && (
-          <g className="maria-orb-split-arc">
-            <circle
-              cx="50"
-              cy="50"
-              r="37"
-              stroke="#3b82f6"
-              strokeOpacity="0.82"
-              strokeWidth="9"
-              strokeDasharray="66 50"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <circle
-              cx="50"
-              cy="50"
-              r="37"
-              stroke="#ffffff"
-              strokeWidth="4.8"
-              strokeDasharray="66 50"
-              strokeLinecap="round"
-              fill="none"
-            />
-          </g>
+          <span
+            className="absolute inset-0 rounded-full border-[2.5px] border-transparent border-t-white border-b-white pointer-events-none maria-orb-split-arc"
+            style={{
+              filter: 'drop-shadow(0 0 4px rgba(59, 130, 246, 0.95))',
+            }}
+          />
         )}
 
-        {/* Luminous center orb */}
-        <g className={spinning ? 'maria-orb-dot' : ''}>
-          <circle cx="50" cy="50" r="15" fill={`url(#maria-orb-core-${uid})`} opacity="0.65" />
-          <circle cx="50" cy="50" r="8" fill="#ffffff" />
-        </g>
+        {/* Glowing white center orb */}
+        <span
+          className={`absolute left-1/2 top-1/2 w-[24%] h-[24%] rounded-full bg-white pointer-events-none ${
+            spinning ? 'maria-orb-dot' : '-translate-x-1/2 -translate-y-1/2'
+          }`}
+          style={{
+            boxShadow:
+              '0 0 6px 2px rgba(255, 255, 255, 0.95), 0 0 12px 4px rgba(59, 130, 246, 0.85)',
+          }}
+        />
 
-        {/* Morphing bottom-anchored liquid pendulum / clock-hand droplet + 6-o'clock blue flare */}
+        {/* Morphing bottom-anchored liquid pendulum / clock-hand droplet + 6-o'clock cobalt flare */}
         {spinning && (
-          <g className="maria-orb-teardrop">
-            <circle cx="50" cy="85" r="12" fill="#3b82f6" opacity="0.55" />
-            <path
-              d="M35.5 84.5 C43 81.2 46 71 44.5 56.5 C43.2 47 44.2 38.5 50 38.5 C55.8 38.5 56.8 47 55.5 56.5 C54 71 57 81.2 64.5 84.5 Q50 86.8 35.5 84.5 Z"
-              fill="#3b82f6"
-              opacity="0.48"
-            />
-            <path
-              d="M38 84.5 C44.2 81.2 46.6 71 45.2 56.8 C44.2 47.8 45 40 50 40 C55 40 55.8 47.8 54.8 56.8 C53.4 71 55.8 81.2 62 84.5 Q50 86 38 84.5 Z"
-              fill={`url(#maria-orb-drop-${uid})`}
-            />
-          </g>
+          <span className="absolute inset-0 pointer-events-none maria-orb-teardrop">
+            <svg viewBox="0 0 100 100" fill="none" className="w-full h-full overflow-visible">
+              <defs>
+                <linearGradient id={`maria-orb-drop-${uid}`} x1="50%" y1="34%" x2="50%" y2="92%">
+                  <stop offset="0%" stopColor="#ffffff" />
+                  <stop offset="68%" stopColor="#e0f2fe" />
+                  <stop offset="100%" stopColor="#93c5fd" />
+                </linearGradient>
+              </defs>
+              <circle cx="50" cy="92" r="14" fill="#3b82f6" opacity="0.7" />
+              <path
+                d="M32 94 C41 88 45 74 43.2 56 C41.8 44 43 34 50 34 C57 34 58.2 44 56.8 56 C55 74 59 88 68 94 Q50 97 32 94 Z"
+                fill={`url(#maria-orb-drop-${uid})`}
+              />
+            </svg>
+          </span>
         )}
-      </svg>
+      </span>
     </span>
   );
 };
