@@ -2,19 +2,19 @@ import React, { useState } from 'react';
 import {
   Compass,
   Sparkles,
-  Code2,
   Palette,
   GraduationCap,
-  Briefcase,
   Dna,
-  Bot,
+  Laptop,
+  BarChart3,
+  ShieldCheck,
   Search,
   MessageSquare,
   ArrowRight,
   Star,
   Users,
-  Zap,
   Menu,
+  type LucideIcon,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
@@ -25,7 +25,8 @@ interface AgentCard {
   category: string;
   tagline: string;
   description: string;
-  avatarIcon: string;
+  avatarIcon: LucideIcon;
+  iconStyle: string;
   rating: string;
   usageCount: string;
   promptStarter: string;
@@ -39,7 +40,8 @@ const AGENTS: AgentCard[] = [
     category: 'science',
     tagline: 'Spesialis Biomedis & Genomik',
     description: 'Analisis urutan protein, interaksi ligan-reseptor, dan pencarian literatur PubMed terbaru.',
-    avatarIcon: '🧬',
+    avatarIcon: Dna,
+    iconStyle: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400',
     rating: '4.9',
     usageCount: '18.4k',
     promptStarter: 'Analisis struktur mutasi hotspot TP53 dan dampak perubahannya pada ikatan afinitas DNA target.',
@@ -51,7 +53,8 @@ const AGENTS: AgentCard[] = [
     category: 'coding',
     tagline: 'Arsitektur Kode, Refactor & Debug',
     description: 'Membantu optimasi performa React, TypeScript, sistem konkurensi, dan keamanan database.',
-    avatarIcon: '💻',
+    avatarIcon: Laptop,
+    iconStyle: 'bg-cyan-500/10 border-cyan-500/20 text-cyan-600 dark:text-cyan-400',
     rating: '5.0',
     usageCount: '34.2k',
     promptStarter: 'Bantu rancang arsitektur clean micro-frontend dengan state management terdistribusi dan zero latency.',
@@ -63,7 +66,8 @@ const AGENTS: AgentCard[] = [
     category: 'creative',
     tagline: 'Copywriting Persuasif & Storytelling',
     description: 'Membuat narasi peluncuran produk, hook viral media sosial, dan naskah video cinematic.',
-    avatarIcon: '🎨',
+    avatarIcon: Palette,
+    iconStyle: 'bg-fuchsia-500/10 border-fuchsia-500/20 text-fuchsia-600 dark:text-fuchsia-400',
     rating: '4.8',
     usageCount: '27.1k',
     promptStarter: 'Buatkan skrip video peluncuran aplikasi asisten AI dengan storytelling yang emosional dan elegan.',
@@ -75,7 +79,8 @@ const AGENTS: AgentCard[] = [
     category: 'education',
     tagline: 'Pemahaman Konsep Kompleks Cepat',
     description: 'Menjelaskan fisika kuantum, matematika lanjutan, kalkulus, dan metodologi riset dengan metode Feynman.',
-    avatarIcon: '🎓',
+    avatarIcon: GraduationCap,
+    iconStyle: 'bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400',
     rating: '4.9',
     usageCount: '22.8k',
     promptStarter: 'Jelaskan konsep dasar Quantum Computing dan qubit seperti saya adalah mahasiswa pemula.',
@@ -87,7 +92,8 @@ const AGENTS: AgentCard[] = [
     category: 'productivity',
     tagline: 'Rencana Bisnis, OKR & Eksekusi',
     description: 'Merumuskan validasi pasar produk, analisis unit economics, dan peta jalan fitur triwulanan.',
-    avatarIcon: '📊',
+    avatarIcon: BarChart3,
+    iconStyle: 'bg-violet-500/10 border-violet-500/20 text-violet-600 dark:text-violet-400',
     rating: '4.9',
     usageCount: '15.6k',
     promptStarter: 'Buatkan rencana go-to-market produk B2B SaaS dengan budget bootstrap dalam 90 hari.',
@@ -99,7 +105,8 @@ const AGENTS: AgentCard[] = [
     category: 'security',
     tagline: 'Audit Keamanan & Zero-Trust',
     description: 'Memeriksa celah keamanan API, audit aturan Firestore, mitigasi injection, dan isolasi identitas.',
-    avatarIcon: '🛡️',
+    avatarIcon: ShieldCheck,
+    iconStyle: 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400',
     rating: '5.0',
     usageCount: '11.3k',
     promptStarter: 'Audit konfigurasi aturan keamanan cloud firestore berikut dan tunjukkan potensi bypass hak akses.',
@@ -230,16 +237,18 @@ export const DiscoverArea: React.FC<DiscoverAreaProps> = React.memo(({ onBackToC
       {/* Agents Grid */}
       <div className="flex-1 overflow-y-auto p-6">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4.5">
-          {filteredAgents.map((agent) => (
-            <div
-              key={agent.id}
-              className={`border hover:border-purple-500/40 rounded-2xl p-5 flex flex-col justify-between shadow-lg group ${isDark ? 'bg-[#14151f] border-[#232536]' : 'bg-white border-slate-200'}`}
-            >
-              <div>
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className={`text-3xl p-2.5 rounded-2xl border shadow-inner ${isDark ? 'bg-neutral-900 border-[#2d3045]' : 'bg-slate-100 border-slate-200'}`}>
-                    {agent.avatarIcon}
-                  </div>
+          {filteredAgents.map((agent) => {
+            const IconComponent = agent.avatarIcon;
+            return (
+              <div
+                key={agent.id}
+                className={`border hover:border-purple-500/40 rounded-2xl p-5 flex flex-col justify-between shadow-lg group ${isDark ? 'bg-[#14151f] border-[#232536]' : 'bg-white border-slate-200'}`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-3 mb-3">
+                    <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center shadow-inner ${agent.iconStyle}`}>
+                      <IconComponent className="w-6 h-6" aria-hidden="true" />
+                    </div>
                   <div className="flex items-center gap-2 text-[11px] text-neutral-400">
                     <span className="flex items-center gap-1 text-amber-500 dark:text-amber-400 font-semibold">
                       <Star className="w-3.5 h-3.5 fill-amber-400" />
@@ -276,8 +285,9 @@ export const DiscoverArea: React.FC<DiscoverAreaProps> = React.memo(({ onBackToC
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>
