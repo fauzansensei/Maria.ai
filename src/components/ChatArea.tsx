@@ -761,7 +761,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
               <div className="py-3 px-3 sm:px-6 max-w-3xl mx-auto w-full space-y-2 animate-in fade-in duration-150">
                 {activeConnectingAction ? (
                   <div className="flex items-center gap-3">
-                    <MariaLogo size="sm" isResponding={true} lowMotion={lowMotionMode} />
+                    <MariaLogo size="sm" isResponding={true} />
                     <div className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-50 dark:bg-[#1e2330] border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-white shadow-sm">
                       <span className="font-medium">{activeConnectingAction.statusText}...</span>
                     </div>
@@ -769,7 +769,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                 ) : (
                   <div className="space-y-2">
                     <div className="flex items-center gap-2.5">
-                      <MariaLogo size="sm" isResponding={true} lowMotion={lowMotionMode} />
+                      <MariaLogo size="sm" isResponding={true} />
                       <button
                         type="button"
                         onClick={() => setShowWaitingDetails((prev) => !prev)}

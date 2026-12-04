@@ -93,73 +93,67 @@ body {
    GLOWING 3D ORBITAL LOGO RESPONSE ANIMATION
    ========================================================= */
 @keyframes mariaOrbStageTilt {
-  0%, 14% {
-    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
+  0%, 20% {
+    transform: perspective(86px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
   }
-  26% {
-    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1.03);
+  28% {
+    transform: perspective(86px) rotateX(54deg) rotateY(-58deg) rotateZ(22deg) scale(0.96);
   }
   34% {
-    transform: perspective(180px) rotateX(46deg) rotateY(-56deg) rotateZ(18deg) scale(0.97);
+    transform: perspective(86px) rotateX(74deg) rotateY(-82deg) rotateZ(28deg) scale(0.92);
   }
-  40% {
-    transform: perspective(180px) rotateX(68deg) rotateY(-88deg) rotateZ(26deg) scale(0.92);
+  42%, 62% {
+    transform: perspective(86px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1.03);
   }
-  48% {
-    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1.02);
+  70% {
+    transform: perspective(86px) rotateX(-52deg) rotateY(60deg) rotateZ(-22deg) scale(0.96);
   }
-  66% {
-    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
+  78% {
+    transform: perspective(86px) rotateX(-72deg) rotateY(84deg) rotateZ(-28deg) scale(0.92);
   }
-  74% {
-    transform: perspective(180px) rotateX(-44deg) rotateY(58deg) rotateZ(-18deg) scale(0.97);
-  }
-  81% {
-    transform: perspective(180px) rotateX(-64deg) rotateY(88deg) rotateZ(-24deg) scale(0.92);
-  }
-  90%, 100% {
-    transform: perspective(180px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
+  87%, 100% {
+    transform: perspective(86px) rotateX(0deg) rotateY(0deg) rotateZ(0deg) scale(1);
   }
 }
 
 @keyframes mariaOrbSplitArcSpin {
   0% {
     opacity: 0;
-    transform: rotate(-20deg) scale(0.98);
+    transform: rotate(-35deg) scale(0.98);
   }
-  6% {
+  5% {
     opacity: 1;
-    transform: rotate(70deg) scale(1.01);
+    transform: rotate(35deg) scale(1.01);
   }
   16% {
-    opacity: 0.95;
-    transform: rotate(200deg) scale(1);
+    opacity: 1;
+    transform: rotate(195deg) scale(1);
   }
-  22%, 100% {
+  21%, 100% {
     opacity: 0;
-    transform: rotate(280deg) scale(0.98);
+    transform: rotate(255deg) scale(0.98);
   }
 }
 
 @keyframes mariaOrbFullRingPulse {
-  0%, 4% {
-    opacity: 0.92;
-    transform: scale(1);
-  }
-  8%, 16% {
-    opacity: 0.25;
-    transform: scale(0.98);
-  }
-  22%, 44% {
+  0%, 3% {
     opacity: 1;
     transform: scale(1);
   }
-  48%, 68% {
-    opacity: 0.98;
-    transform: scale(1.02);
+  6%, 16% {
+    opacity: 0;
+    transform: scale(0.97);
   }
-  78%, 100% {
-    opacity: 0.95;
+  21%, 40% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  44%, 64% {
+    opacity: 1;
+    transform: scale(1.01);
+  }
+  74%, 100% {
+    opacity: 1;
     transform: scale(1);
   }
 }
@@ -169,8 +163,8 @@ body {
     opacity: 0;
     transform: scale(0.75);
   }
-  8%, 14% {
-    opacity: 0.6;
+  7%, 15% {
+    opacity: 0.72;
     transform: scale(1);
   }
   20%, 100% {
@@ -180,63 +174,63 @@ body {
 }
 
 @keyframes mariaOrbCenterDot {
-  0%, 14% {
+  0%, 16% {
     opacity: 1;
-    transform: translateY(0px) scale(1);
+    transform: translateY(0px) scale(0.92);
   }
-  22% {
+  21% {
     opacity: 1;
-    transform: translateY(2px) scale(1.16);
+    transform: translateY(3px) scale(1.18);
   }
-  30%, 44% {
+  28%, 38% {
     opacity: 1;
     transform: translateY(0px) scale(1.05);
   }
-  48% {
-    opacity: 0.2;
-    transform: translateY(8px) scale(0.65);
+  43% {
+    opacity: 0.12;
+    transform: translateY(10px) scale(0.55);
   }
-  66% {
-    opacity: 0.15;
-    transform: translateY(6px) scale(0.6);
+  62% {
+    opacity: 0.1;
+    transform: translateY(8px) scale(0.55);
   }
-  72%, 100% {
+  68%, 100% {
     opacity: 1;
     transform: translateY(0px) scale(1);
   }
 }
 
 @keyframes mariaOrbTeardrop {
-  0%, 45% {
+  0%, 40% {
     opacity: 0;
-    transform: translateY(10px) scaleY(0.35) scaleX(0.75);
+    transform: translateY(12px) scaleY(0.25) scaleX(0.7);
   }
-  51% {
+  46% {
     opacity: 1;
-    transform: translateY(0px) scaleY(1.04) scaleX(1);
+    transform: translateY(0px) scaleY(1.06) scaleX(1);
   }
-  58% {
+  53% {
     opacity: 1;
-    transform: translateY(-1px) scaleY(0.96) scaleX(1.02);
+    transform: translateY(-1px) scaleY(0.95) scaleX(1.03);
   }
-  64% {
+  60% {
     opacity: 1;
-    transform: translateY(0px) scaleY(1.02) scaleX(1);
+    transform: translateY(0px) scaleY(1.03) scaleX(1);
   }
-  70%, 100% {
+  66%, 100% {
     opacity: 0;
-    transform: translateY(10px) scaleY(0.35) scaleX(0.75);
+    transform: translateY(12px) scaleY(0.25) scaleX(0.7);
   }
 }
 
 @keyframes mariaOrbHaloBreath {
   0%, 100% {
-    opacity: 0.65;
+    opacity: 0.72;
     transform: scale(0.96);
   }
-  24%, 56% {
-    opacity: 0.95;
-    transform: scale(1.06);
+  24%, 54% {
+    opacity: 1;
+    transform: scale(1.1);
   }
 }
 
@@ -262,38 +256,38 @@ body {
 
 .maria-orb-stage {
   transform-style: preserve-3d;
-  animation: mariaOrbStageTilt 5.2s cubic-bezier(0.45, 0.05, 0.25, 0.95) infinite;
+  animation: mariaOrbStageTilt 3.2s cubic-bezier(0.42, 0.05, 0.25, 0.95) infinite;
   will-change: transform;
 }
 
 .maria-orb-halo {
-  animation: mariaOrbHaloBreath 5.2s ease-in-out infinite;
+  animation: mariaOrbHaloBreath 3.2s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
 .maria-orb-full-ring {
   transform-origin: 50% 50%;
-  animation: mariaOrbFullRingPulse 5.2s ease-in-out infinite;
+  animation: mariaOrbFullRingPulse 3.2s ease-in-out infinite;
 }
 
 .maria-orb-split-arc {
   transform-origin: 50% 50%;
-  animation: mariaOrbSplitArcSpin 5.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: mariaOrbSplitArcSpin 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .maria-orb-inner-ring {
   transform-origin: 50% 50%;
-  animation: mariaOrbInnerWhisper 5.2s ease-in-out infinite;
+  animation: mariaOrbInnerWhisper 3.2s ease-in-out infinite;
 }
 
 .maria-orb-dot {
   transform-origin: 50% 50%;
-  animation: mariaOrbCenterDot 5.2s ease-in-out infinite;
+  animation: mariaOrbCenterDot 3.2s ease-in-out infinite;
 }
 
 .maria-orb-teardrop {
-  transform-origin: 50% 82%;
-  animation: mariaOrbTeardrop 5.2s cubic-bezier(0.34, 1.35, 0.64, 1) infinite;
+  transform-origin: 50% 84%;
+  animation: mariaOrbTeardrop 3.2s cubic-bezier(0.34, 1.35, 0.64, 1) infinite;
 }
 
 .maria-stream-dot {

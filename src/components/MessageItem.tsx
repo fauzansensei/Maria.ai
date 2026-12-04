@@ -1969,7 +1969,6 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
               size="sm"
               withOnlineDot={false}
               isResponding={Boolean(message.isStreaming || isThisSpeaking || isThisLoading)}
-              lowMotion={lowMotionMode}
             />
             <span className="font-semibold text-slate-800 dark:text-slate-200 tracking-tight">
               Maria AI

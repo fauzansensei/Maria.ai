@@ -21,12 +21,12 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
 
   const sizeClass =
     size === 'xs'
-      ? 'w-5 h-5'
+      ? 'w-6 h-6'
       : size === 'sm'
-      ? 'w-7 h-7'
-      : size === 'md'
       ? 'w-8 h-8'
-      : 'w-10 h-10';
+      : size === 'md'
+      ? 'w-10 h-10'
+      : 'w-12 h-12';
 
   return (
     <span
@@ -35,7 +35,7 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
     >
       {/* Soft ambient cobalt-blue outer aura */}
       <span
-        className={`absolute inset-0 rounded-full bg-blue-500/35 blur-[5px] pointer-events-none ${
+        className={`absolute inset-0 rounded-full bg-blue-600/45 blur-[6px] pointer-events-none ${
           spinning ? 'maria-orb-halo' : ''
         }`}
       />
@@ -45,26 +45,26 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
         viewBox="0 0 100 100"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
-        className={`relative w-full h-full overflow-visible ${
+        className={`relative w-full h-full overflow-visible drop-shadow-[0_0_5px_rgba(37,99,235,0.65)] ${
           spinning ? 'maria-orb-stage' : ''
         }`}
       >
         <defs>
           <radialGradient id={`maria-orb-disc-${uid}`} cx="50%" cy="46%" r="54%">
-            <stop offset="0%" stopColor="#111b36" />
+            <stop offset="0%" stopColor="#121d3b" />
             <stop offset="68%" stopColor="#070c1b" />
-            <stop offset="100%" stopColor="#03050c" />
+            <stop offset="100%" stopColor="#02040a" />
           </radialGradient>
 
           <radialGradient id={`maria-orb-core-${uid}`} cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#ffffff" />
-            <stop offset="65%" stopColor="#dbeafe" />
+            <stop offset="62%" stopColor="#dbeafe" />
             <stop offset="100%" stopColor="#3b82f6" stopOpacity="0" />
           </radialGradient>
 
-          <linearGradient id={`maria-orb-drop-${uid}`} x1="50%" y1="40%" x2="50%" y2="86%">
+          <linearGradient id={`maria-orb-drop-${uid}`} x1="50%" y1="38%" x2="50%" y2="86%">
             <stop offset="0%" stopColor="#ffffff" />
-            <stop offset="68%" stopColor="#dbeafe" />
+            <stop offset="66%" stopColor="#e0f2fe" />
             <stop offset="100%" stopColor="#93c5fd" />
           </linearGradient>
         </defs>
@@ -81,10 +81,10 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
         <circle
           cx="50"
           cy="50"
-          r="24"
+          r="23.5"
           stroke="#bfdbfe"
-          strokeOpacity="0.45"
-          strokeWidth="1.6"
+          strokeOpacity="0.6"
+          strokeWidth="1.8"
           fill="none"
           className={spinning ? 'maria-orb-inner-ring' : 'opacity-0'}
         />
@@ -96,16 +96,16 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
             cy="50"
             r="37"
             stroke="#2563eb"
-            strokeOpacity="0.58"
-            strokeWidth="9.5"
+            strokeOpacity="0.7"
+            strokeWidth="10"
             fill="none"
           />
           <circle
             cx="50"
             cy="50"
             r="37"
-            stroke="#f0f7ff"
-            strokeWidth="4.2"
+            stroke="#f4f9ff"
+            strokeWidth="4.6"
             fill="none"
           />
         </g>
@@ -118,9 +118,9 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
               cy="50"
               r="37"
               stroke="#3b82f6"
-              strokeOpacity="0.7"
-              strokeWidth="8.5"
-              strokeDasharray="64 52"
+              strokeOpacity="0.82"
+              strokeWidth="9"
+              strokeDasharray="66 50"
               strokeLinecap="round"
               fill="none"
             />
@@ -129,8 +129,8 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
               cy="50"
               r="37"
               stroke="#ffffff"
-              strokeWidth="4.4"
-              strokeDasharray="64 52"
+              strokeWidth="4.8"
+              strokeDasharray="66 50"
               strokeLinecap="round"
               fill="none"
             />
@@ -139,20 +139,21 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
 
         {/* Luminous center orb */}
         <g className={spinning ? 'maria-orb-dot' : ''}>
-          <circle cx="50" cy="50" r="14" fill={`url(#maria-orb-core-${uid})`} opacity="0.55" />
-          <circle cx="50" cy="50" r="7.5" fill="#ffffff" />
+          <circle cx="50" cy="50" r="15" fill={`url(#maria-orb-core-${uid})`} opacity="0.65" />
+          <circle cx="50" cy="50" r="8" fill="#ffffff" />
         </g>
 
-        {/* Morphing bottom-anchored liquid pendulum / clock-hand droplet */}
+        {/* Morphing bottom-anchored liquid pendulum / clock-hand droplet + 6-o'clock blue flare */}
         {spinning && (
           <g className="maria-orb-teardrop">
+            <circle cx="50" cy="85" r="12" fill="#3b82f6" opacity="0.55" />
             <path
-              d="M36.5 84.5 C43.5 81.5 46.2 71.5 44.8 57.5 C43.6 48.5 44.5 40.5 50 40.5 C55.5 40.5 56.4 48.5 55.2 57.5 C53.8 71.5 56.5 81.5 63.5 84.5 Q50 86.5 36.5 84.5 Z"
+              d="M35.5 84.5 C43 81.2 46 71 44.5 56.5 C43.2 47 44.2 38.5 50 38.5 C55.8 38.5 56.8 47 55.5 56.5 C54 71 57 81.2 64.5 84.5 Q50 86.8 35.5 84.5 Z"
               fill="#3b82f6"
-              opacity="0.38"
+              opacity="0.48"
             />
             <path
-              d="M38.5 84.5 C44.5 81.5 46.8 71.5 45.5 57.8 C44.5 49 45.2 42 50 42 C54.8 42 55.5 49 54.5 57.8 C53.2 71.5 55.5 81.5 61.5 84.5 Q50 85.8 38.5 84.5 Z"
+              d="M38 84.5 C44.2 81.2 46.6 71 45.2 56.8 C44.2 47.8 45 40 50 40 C55 40 55.8 47.8 54.8 56.8 C53.4 71 55.8 81.2 62 84.5 Q50 86 38 84.5 Z"
               fill={`url(#maria-orb-drop-${uid})`}
             />
           </g>
