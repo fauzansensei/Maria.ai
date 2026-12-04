@@ -246,6 +246,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
 
         {/* Sidebar Container */}
         <aside
+          aria-label={isEn ? 'Navigation sidebar' : 'Menu navigasi'}
+          aria-hidden={!isOpen}
+          inert={!isOpen ? true : undefined}
           onClick={(e) => e.stopPropagation()}
           className={`fixed inset-y-0 left-0 z-50 w-[82vw] max-w-[310px] sm:w-80 bg-white dark:bg-[#0b0d13] text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-[#1c1f2b] flex flex-col transition-transform duration-150 ease-out will-change-transform select-none shadow-2xl ${
             isOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
@@ -255,9 +258,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-[#191c26] shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <MariaLogo size="sm" glow={true} />
-              <h1 className="font-bold text-base tracking-tight text-slate-900 dark:text-white truncate">
+              <span className="font-bold text-base tracking-tight text-slate-900 dark:text-white truncate">
                 Maria <span className="text-[var(--maria-accent,#2563eb)]">AI</span>
-              </h1>
+              </span>
             </div>
 
             <div className="flex items-center gap-1">
@@ -307,14 +310,16 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  aria-label={isEn ? 'Search chat history' : 'Cari riwayat obrolan'}
                   placeholder={isEn ? 'Search chat history...' : 'Cari riwayat obrolan...'}
-                  className="w-full pl-9 pr-8 py-2 bg-slate-100 dark:bg-[#151822] border border-slate-200 dark:border-[#242838] rounded-xl text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-blue-500"
+                  className="w-full pl-9 pr-8 py-2 bg-slate-100 dark:bg-[#151822] border border-slate-200 dark:border-[#242838] rounded-xl text-xs text-slate-900 dark:text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                    aria-label={isEn ? 'Clear search' : 'Hapus pencarian'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 dark:hover:text-white cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -616,6 +621,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                             <input
                               type="text"
                               value={editTitle}
+                              aria-label={isEn ? 'Conversation title' : 'Judul obrolan'}
                               autoFocus
                               onClick={(e) => e.stopPropagation()}
                               onChange={(e) => setEditTitle(e.target.value)}
@@ -635,7 +641,8 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                           type="button"
                           onClick={(e) => handleOpenPopover(e, conv.id, false)}
                           title={isEn ? 'Chat options' : 'Opsi obrolan'}
-                          className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-white rounded-lg cursor-pointer shrink-0"
+                          aria-label={isEn ? 'Chat options' : 'Opsi obrolan'}
+                          className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 p-1.5 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white rounded-lg cursor-pointer shrink-0"
                         >
                           <MoreHorizontal className="w-3.5 h-3.5" />
                         </button>

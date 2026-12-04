@@ -1,0 +1,20 @@
+# Maria AI
+
+> Maria AI — Asisten AI cerdas untuk mendampingi produktivitas Anda dengan percakapan real-time, pencarian informasi terintegrasi, analisis data & media, serta dukungan suara AI.
+
+Maria AI membantu pengguna mencari informasi akurat, menganalisis gambar/video/dokumen, menulis kode dan catatan terstruktur, serta berdiskusi secara langsung melalui mode suara Maria Live dalam Bahasa Indonesia maupun English.
+
+## Capabilities
+
+- **Chat & Research**: Pencarian web real-time, penalaran mendalam, dan jawaban terstruktur.
+- **Maria Live**: Mode interaksi suara dan video real-time multi-bahasa.
+- **Media & Studio**: Pembuatan gambar, analisis dokumen/foto/video, Canvas kode, dan Music/Voice Studio.
+- **Workspace**: Notebooks, Projects, Library, Discover, Students, dan Skills.
+
+## Pages & Documentation
+
+- [Maria AI Workspace](https://maria-ai-tau.vercel.app/): Halaman utama asisten AI interaktif.
+- [Help Center](https://maria-ai-tau.vercel.app/help.html): Pusat bantuan dan panduan penggunaan Maria AI.
+- [Privacy Policy](https://maria-ai-tau.vercel.app/privacy.html): Kebijakan privasi pengguna dan perlindungan data.
+- [Terms of Service](https://maria-ai-tau.vercel.app/terms.html): Ketentuan layanan penggunaan Maria AI.
+- [Cookies Policy](https://maria-ai-tau.vercel.app/cookies.html): Informasi penggunaan cookie dan penyimpanan lokal.

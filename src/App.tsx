@@ -1,27 +1,64 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ThemeProvider, useThemeActions } from './context/ThemeContext.tsx';
 import { LanguageProvider } from './context/LanguageContext.tsx';
 import { Sidebar, SidebarView } from './components/Sidebar.tsx';
 import { ChatArea } from './components/ChatArea.tsx';
-import { LibraryArea } from './components/LibraryArea.tsx';
-import { DiscoverArea } from './components/DiscoverArea.tsx';
-import { NotebookArea } from './components/NotebookArea.tsx';
-import { ImagesArea, GalleryImageRecord } from './components/ImagesArea.tsx';
-import { ProjectsArea } from './components/ProjectsArea.tsx';
-import { PluginsArea } from './components/PluginsArea.tsx';
-import { StudentsArea } from './components/StudentsArea.tsx';
-import { SkillsArea } from './components/SkillsArea.tsx';
-import { VideoArea } from './components/VideoArea.tsx';
-import { ScienceScoutModal } from './components/ScienceScoutModal.tsx';
-import { SettingsDashboard } from './components/SettingsDashboard.tsx';
-import { TwoFactorModal } from './components/TwoFactorModal.tsx';
-import { ImageStudioModal } from './components/ImageStudioModal.tsx';
-import { MusicVoiceModal } from './components/MusicVoiceModal.tsx';
-import { CanvasCodeModal } from './components/CanvasCodeModal.tsx';
-import { MariaPlusModal } from './components/MariaPlusModal.tsx';
-import { MariaCompanionDock } from './components/MariaCompanionDock.tsx';
+import { registerMariaWebMcpTools } from './lib/webMcp.ts';
 import { analyzeMariaContext } from './lib/mariaContextAnalyzer.ts';
+import type { GalleryImageRecord } from './components/ImagesArea.tsx';
+
+const LibraryArea = React.lazy(() =>
+  import('./components/LibraryArea.tsx').then((m) => ({ default: m.LibraryArea }))
+);
+const DiscoverArea = React.lazy(() =>
+  import('./components/DiscoverArea.tsx').then((m) => ({ default: m.DiscoverArea }))
+);
+const NotebookArea = React.lazy(() =>
+  import('./components/NotebookArea.tsx').then((m) => ({ default: m.NotebookArea }))
+);
+const ImagesArea = React.lazy(() =>
+  import('./components/ImagesArea.tsx').then((m) => ({ default: m.ImagesArea }))
+);
+const ProjectsArea = React.lazy(() =>
+  import('./components/ProjectsArea.tsx').then((m) => ({ default: m.ProjectsArea }))
+);
+const PluginsArea = React.lazy(() =>
+  import('./components/PluginsArea.tsx').then((m) => ({ default: m.PluginsArea }))
+);
+const StudentsArea = React.lazy(() =>
+  import('./components/StudentsArea.tsx').then((m) => ({ default: m.StudentsArea }))
+);
+const SkillsArea = React.lazy(() =>
+  import('./components/SkillsArea.tsx').then((m) => ({ default: m.SkillsArea }))
+);
+const VideoArea = React.lazy(() =>
+  import('./components/VideoArea.tsx').then((m) => ({ default: m.VideoArea }))
+);
+const ScienceScoutModal = React.lazy(() =>
+  import('./components/ScienceScoutModal.tsx').then((m) => ({ default: m.ScienceScoutModal }))
+);
+const SettingsDashboard = React.lazy(() =>
+  import('./components/SettingsDashboard.tsx').then((m) => ({ default: m.SettingsDashboard }))
+);
+const TwoFactorModal = React.lazy(() =>
+  import('./components/TwoFactorModal.tsx').then((m) => ({ default: m.TwoFactorModal }))
+);
+const ImageStudioModal = React.lazy(() =>
+  import('./components/ImageStudioModal.tsx').then((m) => ({ default: m.ImageStudioModal }))
+);
+const MusicVoiceModal = React.lazy(() =>
+  import('./components/MusicVoiceModal.tsx').then((m) => ({ default: m.MusicVoiceModal }))
+);
+const CanvasCodeModal = React.lazy(() =>
+  import('./components/CanvasCodeModal.tsx').then((m) => ({ default: m.CanvasCodeModal }))
+);
+const MariaPlusModal = React.lazy(() =>
+  import('./components/MariaPlusModal.tsx').then((m) => ({ default: m.MariaPlusModal }))
+);
+const MariaCompanionDock = React.lazy(() =>
+  import('./components/MariaCompanionDock.tsx').then((m) => ({ default: m.MariaCompanionDock }))
+);
 import { Conversation, Message, AiMode, UserSettings, MediaAttachment } from './types/index.ts';
 import { DEFAULT_SETTINGS, VOICE_PERSONAS, resolveEffectiveAccent } from './constants.ts';
 import { speechService } from './lib/speechService.ts';
@@ -2358,6 +2395,24 @@ function AppContent() {
 
   const isEnApp = settings.language === 'English';
 
+  const sendMessageRef = useRef(handleSendMessage);
+  sendMessageRef.current = handleSendMessage;
+  const newConvRef = useRef(handleNewConversation);
+  newConvRef.current = handleNewConversation;
+
+  useEffect(() => {
+    return registerMariaWebMcpTools({
+      onAskMaria: async (prompt, mode = 'search') => {
+        setActiveView('chat');
+        await sendMessageRef.current(prompt, mode);
+      },
+      onNewChat: () => {
+        setActiveView('chat');
+        newConvRef.current();
+      },
+    });
+  }, []);
+
   return (
     <LanguageProvider language={settings.language || 'Indonesia'}>
     <div className="flex h-[100dvh] w-screen overflow-hidden font-sans bg-white text-slate-900 dark:bg-[#0e0f12] dark:text-white">
@@ -2483,344 +2538,392 @@ function AppContent() {
         )}
 
         {activeView === 'library' && (
-          <LibraryArea
-            items={libraryItems}
-            onBackToChat={() => setActiveView('chat')}
-            onOpenSidebar={() => setIsSidebarOpen(true)}
-            onDeleteItem={handleDeleteLibraryItem}
-            onRestoreArchivedChat={handleRestoreArchivedChat}
-            onOpenImageStudio={handleOpenImageStudio}
-            onSendImageToChat={(imageUrl, prompt, model) => {
-              setActiveView('chat');
-              handleSendStudioImageToChat(imageUrl, prompt, model);
-            }}
-            onSelectPrompt={(prompt) => {
-              setActiveView('chat');
-              handleSendMessage(prompt, 'general');
-            }}
-          />
+          <Suspense fallback={null}>
+            <LibraryArea
+              items={libraryItems}
+              onBackToChat={() => setActiveView('chat')}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+              onDeleteItem={handleDeleteLibraryItem}
+              onRestoreArchivedChat={handleRestoreArchivedChat}
+              onOpenImageStudio={handleOpenImageStudio}
+              onSendImageToChat={(imageUrl, prompt, model) => {
+                setActiveView('chat');
+                handleSendStudioImageToChat(imageUrl, prompt, model);
+              }}
+              onSelectPrompt={(prompt) => {
+                setActiveView('chat');
+                handleSendMessage(prompt, 'general');
+              }}
+            />
+          </Suspense>
         )}
 
         {activeView === 'discover' && (
-          <DiscoverArea
-            onBackToChat={() => setActiveView('chat')}
-            onOpenSidebar={() => setIsSidebarOpen(true)}
-            onLaunchAgent={(prompt) => {
-              handleNewConversation();
-              setActiveView('chat');
-              handleSendMessage(prompt, 'thinking');
-            }}
-          />
+          <Suspense fallback={null}>
+            <DiscoverArea
+              onBackToChat={() => setActiveView('chat')}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+              onLaunchAgent={(prompt) => {
+                handleNewConversation();
+                setActiveView('chat');
+                handleSendMessage(prompt, 'thinking');
+              }}
+            />
+          </Suspense>
         )}
 
         {activeView === 'notebooks' && (
-          <NotebookArea
-            onBackToChat={() => setActiveView('chat')}
-            onOpenSidebar={() => setIsSidebarOpen(true)}
-            selectedNotebookId={selectedNotebookId}
-            onSendPromptToChat={(prompt) => {
-              setActiveView('chat');
-              handleSendMessage(prompt, 'thinking');
-            }}
-          />
+          <Suspense fallback={null}>
+            <NotebookArea
+              onBackToChat={() => setActiveView('chat')}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+              selectedNotebookId={selectedNotebookId}
+              onSendPromptToChat={(prompt) => {
+                setActiveView('chat');
+                handleSendMessage(prompt, 'thinking');
+              }}
+            />
+          </Suspense>
         )}
 
         {activeView === 'images' && (
-          <ImagesArea
-            messages={messages}
-            onBackToChat={() => setActiveView('chat')}
-            onOpenSidebar={() => setIsSidebarOpen(true)}
-            onOpenImageStudio={handleOpenImageStudio}
-            onMoveImageToLibrary={handleMoveImageToLibrary}
-            onMoveAllImagesToLibrary={handleMoveAllImagesToLibrary}
-            onOpenLibrary={() => setActiveView('library')}
-            onSendImageToChat={(imageUrl, prompt, model) => {
-              setActiveView('chat');
-              handleSendStudioImageToChat(imageUrl, prompt, model);
-            }}
-          />
+          <Suspense fallback={null}>
+            <ImagesArea
+              messages={messages}
+              onBackToChat={() => setActiveView('chat')}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+              onOpenImageStudio={handleOpenImageStudio}
+              onMoveImageToLibrary={handleMoveImageToLibrary}
+              onMoveAllImagesToLibrary={handleMoveAllImagesToLibrary}
+              onOpenLibrary={() => setActiveView('library')}
+              onSendImageToChat={(imageUrl, prompt, model) => {
+                setActiveView('chat');
+                handleSendStudioImageToChat(imageUrl, prompt, model);
+              }}
+            />
+          </Suspense>
         )}
 
         {activeView === 'projects' && (
-          <ProjectsArea
-            activeProjectId={activeProject?.id || null}
-            onSelectActiveProject={setActiveProject}
-            onStartProjectChat={(project) => {
-              setActiveProject(project);
-              handleNewConversation();
-              setActiveView('chat');
-            }}
-            onBackToChat={() => setActiveView('chat')}
-            onOpenSidebar={() => setIsSidebarOpen(true)}
-          />
+          <Suspense fallback={null}>
+            <ProjectsArea
+              activeProjectId={activeProject?.id || null}
+              onSelectActiveProject={setActiveProject}
+              onStartProjectChat={(project) => {
+                setActiveProject(project);
+                handleNewConversation();
+                setActiveView('chat');
+              }}
+              onBackToChat={() => setActiveView('chat')}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+            />
+          </Suspense>
         )}
 
         {activeView === 'plugins' && (
-          <PluginsArea
-            settings={settings}
-            onUpdateSettings={handleUpdateSettings}
-            onBackToChat={() => setActiveView('chat')}
-            onOpenSidebar={() => setIsSidebarOpen(true)}
-            onLaunchConnectorPrompt={(prompt) => {
-              setActiveView('chat');
-              handleSendMessage(prompt, 'general');
-            }}
-            onOpenScienceScout={() => setIsScienceScoutOpen(true)}
-            onOpenImageStudio={() => handleOpenImageStudio()}
-            onOpenCanvasCode={() => setIsCanvasCodeOpen(true)}
-            onNavigateView={(view) => setActiveView(view)}
-          />
+          <Suspense fallback={null}>
+            <PluginsArea
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
+              onBackToChat={() => setActiveView('chat')}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+              onLaunchConnectorPrompt={(prompt) => {
+                setActiveView('chat');
+                handleSendMessage(prompt, 'general');
+              }}
+              onOpenScienceScout={() => setIsScienceScoutOpen(true)}
+              onOpenImageStudio={() => handleOpenImageStudio()}
+              onOpenCanvasCode={() => setIsCanvasCodeOpen(true)}
+              onNavigateView={(view) => setActiveView(view)}
+            />
+          </Suspense>
         )}
 
         {activeView === 'students' && (
-          <StudentsArea
-            onBackToChat={() => setActiveView('chat')}
-            onOpenSidebar={() => setIsSidebarOpen(true)}
-            onStartTutorChat={(prompt) => {
-              handleNewConversation();
-              setActiveView('chat');
-              handleSendMessage(prompt, 'thinking');
-            }}
-          />
+          <Suspense fallback={null}>
+            <StudentsArea
+              onBackToChat={() => setActiveView('chat')}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+              onStartTutorChat={(prompt) => {
+                handleNewConversation();
+                setActiveView('chat');
+                handleSendMessage(prompt, 'thinking');
+              }}
+            />
+          </Suspense>
         )}
 
         {activeView === 'skills' && (
-          <SkillsArea
-            settings={settings}
-            onUpdateSettings={handleUpdateSettings}
-            onRunSkillInChat={(skill: SkillItem, taskInput: string) => {
-              const fullPrompt = taskInput.trim()
-                ? `${skill.promptTemplate}\n\nTugas:\n${taskInput.trim()}`
-                : skill.promptTemplate;
-              handleNewConversation();
-              setActiveView('chat');
-              handleSendMessage(fullPrompt, 'thinking');
-            }}
-            onBackToChat={() => setActiveView('chat')}
-            onOpenSidebar={() => setIsSidebarOpen(true)}
-            onNavigateView={(view) => setActiveView(view)}
-          />
+          <Suspense fallback={null}>
+            <SkillsArea
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
+              onRunSkillInChat={(skill: SkillItem, taskInput: string) => {
+                const fullPrompt = taskInput.trim()
+                  ? `${skill.promptTemplate}\n\nTugas:\n${taskInput.trim()}`
+                  : skill.promptTemplate;
+                handleNewConversation();
+                setActiveView('chat');
+                handleSendMessage(fullPrompt, 'thinking');
+              }}
+              onBackToChat={() => setActiveView('chat')}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+              onNavigateView={(view) => setActiveView(view)}
+            />
+          </Suspense>
         )}
 
         {activeView === 'video' && (
-          <VideoArea
-            onBackToChat={() => setActiveView('chat')}
-            onOpenSidebar={() => setIsSidebarOpen(true)}
-            onAnalyzeVideoInChat={(prompt, attachment) => {
-              setActiveView('chat');
-              handleSendMessage(prompt, 'general', undefined, [attachment], false);
-            }}
-            onSendPromptToChat={(prompt) => {
-              setActiveView('chat');
-              handleSendMessage(prompt, 'general');
-            }}
-          />
+          <Suspense fallback={null}>
+            <VideoArea
+              onBackToChat={() => setActiveView('chat')}
+              onOpenSidebar={() => setIsSidebarOpen(true)}
+              onAnalyzeVideoInChat={(prompt, attachment) => {
+                setActiveView('chat');
+                handleSendMessage(prompt, 'general', undefined, [attachment], false);
+              }}
+              onSendPromptToChat={(prompt) => {
+                setActiveView('chat');
+                handleSendMessage(prompt, 'general');
+              }}
+            />
+          </Suspense>
         )}
       </main>
 
       {/* Science Scout Modal */}
-      <ScienceScoutModal
-        isOpen={isScienceScoutOpen}
-        onClose={() => setIsScienceScoutOpen(false)}
-        onSelectPrompt={(prompt) => {
-          setActiveMode('science');
-          setActiveView('chat');
-          handleSendMessage(prompt, 'science');
-        }}
-      />
+      {isScienceScoutOpen && (
+        <Suspense fallback={null}>
+          <ScienceScoutModal
+            isOpen={isScienceScoutOpen}
+            onClose={() => setIsScienceScoutOpen(false)}
+            onSelectPrompt={(prompt) => {
+              setActiveMode('science');
+              setActiveView('chat');
+              handleSendMessage(prompt, 'science');
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Settings Dashboard */}
-      <SettingsDashboard
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        onClearHistoryRequest={() => setIs2FAOpen(true)}
-        settings={settings}
-        onUpdateSettings={handleUpdateSettings}
-        onOpenPlusModal={() => setIsPlusModalOpen(true)}
-        onOpenPluginsDirectory={() => setActiveView('plugins')}
-        conversations={conversations}
-        messages={messages}
-        libraryItems={libraryItems}
-        onDeleteLibraryItem={handleDeleteLibraryItem}
-        onSendStorageItemsToChat={async (payload) => {
-          setIsSettingsOpen(false);
-          setActiveView('chat');
-          const builtAttachments: MediaAttachment[] = [];
+      {isSettingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsDashboard
+            isOpen={isSettingsOpen}
+            onClose={() => setIsSettingsOpen(false)}
+            onClearHistoryRequest={() => setIs2FAOpen(true)}
+            settings={settings}
+            onUpdateSettings={handleUpdateSettings}
+            onOpenPlusModal={() => setIsPlusModalOpen(true)}
+            onOpenPluginsDirectory={() => setActiveView('plugins')}
+            conversations={conversations}
+            messages={messages}
+            libraryItems={libraryItems}
+            onDeleteLibraryItem={handleDeleteLibraryItem}
+            onSendStorageItemsToChat={async (payload) => {
+              setIsSettingsOpen(false);
+              setActiveView('chat');
+              const builtAttachments: MediaAttachment[] = [];
 
-          for (const media of payload.mediaItems) {
-            const keyCandidate = media.localKeys[0] || media.name;
-            let fileUri = getMediaFileUri(keyCandidate) || getMediaFileUri(media.name);
-            let base64Data = '';
+              for (const media of payload.mediaItems) {
+                const keyCandidate = media.localKeys[0] || media.name;
+                let fileUri = getMediaFileUri(keyCandidate) || getMediaFileUri(media.name);
+                let base64Data = '';
 
-            if (media.mediaType === 'video') {
-              if (!fileUri) {
-                const blob =
-                  (await resolveOriginalBlob(keyCandidate)) ||
-                  (await resolveOriginalBlob(media.name));
-                if (blob) {
-                  try {
-                    const up = await uploadMediaToGemini(blob, media.name, media.mimeType);
-                    fileUri = up.fileUri;
-                    storeMediaFileUri(keyCandidate, fileUri);
-                  } catch {
-                    if (blob.size <= 10 * 1024 * 1024) {
+                if (media.mediaType === 'video') {
+                  if (!fileUri) {
+                    const blob =
+                      (await resolveOriginalBlob(keyCandidate)) ||
+                      (await resolveOriginalBlob(media.name));
+                    if (blob) {
+                      try {
+                        const up = await uploadMediaToGemini(blob, media.name, media.mimeType);
+                        fileUri = up.fileUri;
+                        storeMediaFileUri(keyCandidate, fileUri);
+                      } catch {
+                        if (blob.size <= 10 * 1024 * 1024) {
+                          const dataUrl = await readFileAsDataUrl(blob as File);
+                          base64Data = extractBase64(dataUrl);
+                        }
+                      }
+                    }
+                  }
+                } else if (media.mediaType === 'document') {
+                  const blob =
+                    (await resolveOriginalBlob(keyCandidate)) ||
+                    (await resolveOriginalBlob(media.name));
+                  if (blob && blob.size > 6 * 1024 * 1024) {
+                    if (!fileUri) {
+                      try {
+                        const up = await uploadMediaToGemini(blob, media.name, media.mimeType);
+                        fileUri = up.fileUri;
+                        storeMediaFileUri(keyCandidate, fileUri);
+                      } catch {
+                        if (blob.size <= 10 * 1024 * 1024) {
+                          const dataUrl = await readFileAsDataUrl(blob as File);
+                          base64Data = extractBase64(dataUrl);
+                        }
+                      }
+                    }
+                  } else {
+                    base64Data =
+                      (await resolveMediaBase64(keyCandidate)) ||
+                      (await resolveMediaBase64(media.name)) ||
+                      '';
+                    if (!base64Data && blob) {
                       const dataUrl = await readFileAsDataUrl(blob as File);
                       base64Data = extractBase64(dataUrl);
                     }
-                  }
-                }
-              }
-            } else if (media.mediaType === 'document') {
-              const blob =
-                (await resolveOriginalBlob(keyCandidate)) ||
-                (await resolveOriginalBlob(media.name));
-              if (blob && blob.size > 6 * 1024 * 1024) {
-                if (!fileUri) {
-                  try {
-                    const up = await uploadMediaToGemini(blob, media.name, media.mimeType);
-                    fileUri = up.fileUri;
-                    storeMediaFileUri(keyCandidate, fileUri);
-                  } catch {
-                    if (blob.size <= 10 * 1024 * 1024) {
-                      const dataUrl = await readFileAsDataUrl(blob as File);
-                      base64Data = extractBase64(dataUrl);
+                    if (!base64Data && media.previewUrl?.startsWith('data:')) {
+                      base64Data = extractBase64(media.previewUrl);
+                    }
+                    if (!base64Data && media.noteText) {
+                      try {
+                        const utf8Bytes = new TextEncoder().encode(media.noteText);
+                        let bin = '';
+                        utf8Bytes.forEach((b) => {
+                          bin += String.fromCharCode(b);
+                        });
+                        base64Data = btoa(bin);
+                      } catch {}
                     }
                   }
+                } else {
+                  base64Data =
+                    (await resolveMediaBase64(keyCandidate)) ||
+                    (await resolveMediaBase64(media.name)) ||
+                    '';
+                  if (!base64Data && media.previewUrl?.startsWith('data:')) {
+                    base64Data = extractBase64(media.previewUrl);
+                  }
                 }
-              } else {
-                base64Data =
-                  (await resolveMediaBase64(keyCandidate)) ||
-                  (await resolveMediaBase64(media.name)) ||
-                  '';
-                if (!base64Data && blob) {
-                  const dataUrl = await readFileAsDataUrl(blob as File);
-                  base64Data = extractBase64(dataUrl);
-                }
-                if (!base64Data && media.previewUrl?.startsWith('data:')) {
-                  base64Data = extractBase64(media.previewUrl);
-                }
-                if (!base64Data && media.noteText) {
-                  try {
-                    const utf8Bytes = new TextEncoder().encode(media.noteText);
-                    let bin = '';
-                    utf8Bytes.forEach((b) => {
-                      bin += String.fromCharCode(b);
-                    });
-                    base64Data = btoa(bin);
-                  } catch {}
-                }
+
+                builtAttachments.push({
+                  id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  name: media.name,
+                  size: media.sizeBytes,
+                  mimeType: media.mimeType,
+                  type: media.mediaType === 'document' ? 'file' : media.mediaType,
+                  previewUrl: media.previewUrl,
+                  originalUrl: media.previewUrl,
+                  base64Data,
+                  fileUri,
+                });
               }
-            } else {
-              base64Data =
-                (await resolveMediaBase64(keyCandidate)) ||
-                (await resolveMediaBase64(media.name)) ||
-                '';
-              if (!base64Data && media.previewUrl?.startsWith('data:')) {
-                base64Data = extractBase64(media.previewUrl);
+
+              const promptParts: string[] = [];
+              if (payload.memoryTexts.length > 0) {
+                promptParts.push(
+                  settings.language === 'English'
+                    ? `Please review and use these memory notes:\n${payload.memoryTexts.map((t) => `- ${t}`).join('\n')}`
+                    : `Tolong bahas dan gunakan catatan file memory berikut:\n${payload.memoryTexts.map((t) => `- ${t}`).join('\n')}`
+                );
               }
-            }
+              if (builtAttachments.length > 0 && promptParts.length === 0) {
+                const hasDoc = builtAttachments.some((a) => a.type === 'file');
+                promptParts.push(
+                  settings.language === 'English'
+                    ? `Analyze ${builtAttachments.length > 1 ? 'these files' : builtAttachments[0].name} from Storage.`
+                    : hasDoc
+                    ? `Tolong baca dan analisis ${builtAttachments.length > 1 ? `${builtAttachments.length} file dari Storage` : `dokumen ${builtAttachments[0].name}`} ini.`
+                    : `Tolong analisis ${builtAttachments.length > 1 ? `${builtAttachments.length} media` : builtAttachments[0].name} dari Storage ini.`
+                );
+              }
 
-            builtAttachments.push({
-              id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              name: media.name,
-              size: media.sizeBytes,
-              mimeType: media.mimeType,
-              type: media.mediaType === 'document' ? 'file' : media.mediaType,
-              previewUrl: media.previewUrl,
-              originalUrl: media.previewUrl,
-              base64Data,
-              fileUri,
-            });
-          }
-
-          const promptParts: string[] = [];
-          if (payload.memoryTexts.length > 0) {
-            promptParts.push(
-              settings.language === 'English'
-                ? `Please review and use these memory notes:\n${payload.memoryTexts.map((t) => `- ${t}`).join('\n')}`
-                : `Tolong bahas dan gunakan catatan file memory berikut:\n${payload.memoryTexts.map((t) => `- ${t}`).join('\n')}`
-            );
-          }
-          if (builtAttachments.length > 0 && promptParts.length === 0) {
-            const hasDoc = builtAttachments.some((a) => a.type === 'file');
-            promptParts.push(
-              settings.language === 'English'
-                ? `Analyze ${builtAttachments.length > 1 ? 'these files' : builtAttachments[0].name} from Storage.`
-                : hasDoc
-                ? `Tolong baca dan analisis ${builtAttachments.length > 1 ? `${builtAttachments.length} file dari Storage` : `dokumen ${builtAttachments[0].name}`} ini.`
-                : `Tolong analisis ${builtAttachments.length > 1 ? `${builtAttachments.length} media` : builtAttachments[0].name} dari Storage ini.`
-            );
-          }
-
-          await handleSendMessage(
-            promptParts.join('\n\n'),
-            'general',
-            undefined,
-            builtAttachments.length > 0 ? builtAttachments : undefined,
-            true
-          );
-        }}
-      />
+              await handleSendMessage(
+                promptParts.join('\n\n'),
+                'general',
+                undefined,
+                builtAttachments.length > 0 ? builtAttachments : undefined,
+                true
+              );
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* 2FA Security Modal for Purging History */}
-      <TwoFactorModal
-        isOpen={is2FAOpen}
-        onClose={() => setIs2FAOpen(false)}
-        title={isEnApp ? '2FA Security Authentication' : 'Otentikasi Keamanan 2FA'}
-        description={
-          isEnApp
-            ? 'Enter your 6-digit security PIN to confirm permanent deletion of all chat history from Cloud Firestore.'
-            : 'Masukkan PIN keamanan 6-digit untuk mengonfirmasi penghapusan seluruh riwayat obrolan secara permanen dari server database Cloud Firestore.'
-        }
-        expectedPin={settings.securityPin}
-        onConfirm={handleConfirmPurgeAllHistory}
-      />
+      {is2FAOpen && (
+        <Suspense fallback={null}>
+          <TwoFactorModal
+            isOpen={is2FAOpen}
+            onClose={() => setIs2FAOpen(false)}
+            title={isEnApp ? '2FA Security Authentication' : 'Otentikasi Keamanan 2FA'}
+            description={
+              isEnApp
+                ? 'Enter your 6-digit security PIN to confirm permanent deletion of all chat history from Cloud Firestore.'
+                : 'Masukkan PIN keamanan 6-digit untuk mengonfirmasi penghapusan seluruh riwayat obrolan secara permanen dari server database Cloud Firestore.'
+            }
+            expectedPin={settings.securityPin}
+            onConfirm={handleConfirmPurgeAllHistory}
+          />
+        </Suspense>
+      )}
 
       {/* Maria AI Image Creation & Editing Studio */}
-      <ImageStudioModal
-        isOpen={isImageStudioOpen}
-        onClose={() => setIsImageStudioOpen(false)}
-        onSendToChat={handleSendStudioImageToChat}
-        initialBaseImage={studioBaseImage}
-        initialPrompt={studioPrompt}
-      />
+      {isImageStudioOpen && (
+        <Suspense fallback={null}>
+          <ImageStudioModal
+            isOpen={isImageStudioOpen}
+            onClose={() => setIsImageStudioOpen(false)}
+            onSendToChat={handleSendStudioImageToChat}
+            initialBaseImage={studioBaseImage}
+            initialPrompt={studioPrompt}
+          />
+        </Suspense>
+      )}
 
       {/* Maria AI Music & Voice Audio Studio Modal */}
-      <MusicVoiceModal
-        isOpen={isMusicVoiceOpen}
-        onClose={() => setIsMusicVoiceOpen(false)}
-        onSendToChat={(prompt) => {
-          handleSendMessage(prompt, 'general');
-        }}
-      />
+      {isMusicVoiceOpen && (
+        <Suspense fallback={null}>
+          <MusicVoiceModal
+            isOpen={isMusicVoiceOpen}
+            onClose={() => setIsMusicVoiceOpen(false)}
+            onSendToChat={(prompt) => {
+              handleSendMessage(prompt, 'general');
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Maria AI Interactive Canvas & Code Modal */}
-      <CanvasCodeModal
-        isOpen={isCanvasCodeOpen}
-        onClose={() => setIsCanvasCodeOpen(false)}
-        onSendToChat={(content) => {
-          handleSendMessage(content, 'general');
-        }}
-      />
+      {isCanvasCodeOpen && (
+        <Suspense fallback={null}>
+          <CanvasCodeModal
+            isOpen={isCanvasCodeOpen}
+            onClose={() => setIsCanvasCodeOpen(false)}
+            onSendToChat={(content) => {
+              handleSendMessage(content, 'general');
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Maria PLUS Subscription & Plan Upgrade Modal */}
-      <MariaPlusModal
-        isOpen={isPlusModalOpen}
-        onClose={() => setIsPlusModalOpen(false)}
-        isPlus={Boolean(settings.isPlus)}
-        onTogglePlus={handleTogglePlus}
-      />
+      {isPlusModalOpen && (
+        <Suspense fallback={null}>
+          <MariaPlusModal
+            isOpen={isPlusModalOpen}
+            onClose={() => setIsPlusModalOpen(false)}
+            isPlus={Boolean(settings.isPlus)}
+            onTogglePlus={handleTogglePlus}
+          />
+        </Suspense>
+      )}
 
       {/* Context-Aware Sparkle Companion Dock — visible only while Live Mode is active */}
       {isLiveActive && (
-        <MariaCompanionDock
-          messages={messages}
-          isLoading={isLoading}
-          activeView={activeView}
-          isLiveActive={isLiveActive}
-          manualSpyGuardAlert={manualSpyGuardAlert}
-          onToggleSpyGuardAlert={() => setManualSpyGuardAlert((prev) => !prev)}
-        />
+        <Suspense fallback={null}>
+          <MariaCompanionDock
+            messages={messages}
+            isLoading={isLoading}
+            activeView={activeView}
+            isLiveActive={isLiveActive}
+            manualSpyGuardAlert={manualSpyGuardAlert}
+            onToggleSpyGuardAlert={() => setManualSpyGuardAlert((prev) => !prev)}
+          />
+        </Suspense>
       )}
 
       {/* Global Non-Blocking Feedback Toast */}

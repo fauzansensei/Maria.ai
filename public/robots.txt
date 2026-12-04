@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://maria-ai-tau.vercel.app/sitemap.xml

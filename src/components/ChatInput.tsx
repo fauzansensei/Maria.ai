@@ -1,6 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import React, { useState, useRef, useEffect, useCallback, Suspense } from 'react';
 import {
   Send,
   Plus,
@@ -42,9 +40,18 @@ import {
   storeMediaFileUri,
   uploadMediaToGemini,
 } from '../lib/mediaUtils.ts';
-import { MediaLightboxModal, LightboxMedia } from './MediaLightboxModal.tsx';
-import { ActionBottomSheet } from './ActionBottomSheet.tsx';
+import type { LightboxMedia } from './MediaLightboxModal.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
+
+const LiveFormatPreview = React.lazy(() =>
+  import('./LiveFormatPreview.tsx').then((m) => ({ default: m.LiveFormatPreview }))
+);
+const MediaLightboxModal = React.lazy(() =>
+  import('./MediaLightboxModal.tsx').then((m) => ({ default: m.MediaLightboxModal }))
+);
+const ActionBottomSheet = React.lazy(() =>
+  import('./ActionBottomSheet.tsx').then((m) => ({ default: m.ActionBottomSheet }))
+);
 import { loadEnabledConnectors } from '../lib/workspaceStore.ts';
 import {
   getAllPlugins,
@@ -1139,10 +1146,14 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
           ))}
         </div>
       )}
-      <MediaLightboxModal
-        media={lightboxMedia}
-        onClose={() => setLightboxMedia(null)}
-      />
+      {lightboxMedia && (
+        <Suspense fallback={null}>
+          <MediaLightboxModal
+            media={lightboxMedia}
+            onClose={() => setLightboxMedia(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Hidden file inputs with full multi-file capability */}
       <input
@@ -1150,6 +1161,8 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
         type="file"
         accept="*/*"
         multiple
+        tabIndex={-1}
+        aria-hidden="true"
         className="hidden"
         onChange={handleMediaFileChange}
       />
@@ -1158,6 +1171,8 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
         type="file"
         accept="image/*,video/*"
         multiple
+        tabIndex={-1}
+        aria-hidden="true"
         className="hidden"
         onChange={handleMediaFileChange}
       />
@@ -1166,6 +1181,8 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
         type="file"
         accept="video/mp4,video/webm,video/quicktime,video/*"
         multiple
+        tabIndex={-1}
+        aria-hidden="true"
         className="hidden"
         onChange={handleMediaFileChange}
       />
@@ -1174,6 +1191,8 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
         type="file"
         accept="image/*"
         capture="environment"
+        tabIndex={-1}
+        aria-hidden="true"
         className="hidden"
         onChange={handleMediaFileChange}
       />
@@ -1182,11 +1201,11 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
         type="file"
         accept="*/*"
         multiple
+        tabIndex={-1}
+        aria-hidden="true"
         className="hidden"
         onChange={handleMediaFileChange}
       />
-
-
 
       {/* Live WhatsApp Format Preview Badge */}
       {isFormattingActive && (
@@ -1195,62 +1214,53 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             {isEn ? 'Live Format:' : 'Format Langsung:'}
           </span>
           <div className="text-white font-medium text-xs leading-none">
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                p: ({ children }) => <span>{children}</span>,
-                strong: ({ children }) => <strong className="font-bold text-white">{children}</strong>,
-                em: ({ children }) => <em className="italic text-white">{children}</em>,
-                del: ({ children }) => <del className="line-through text-white/80">{children}</del>,
-                code: ({ children }) => (
-                  <code className="px-1 py-0.5 rounded bg-white/20 font-mono text-[11px] text-emerald-300">
-                    {children}
-                  </code>
-                ),
-              }}
-            >
-              {autoFormatMarkdown(text)}
-            </ReactMarkdown>
+            <Suspense fallback={<span>{text}</span>}>
+              <LiveFormatPreview content={autoFormatMarkdown(text)} />
+            </Suspense>
           </div>
         </div>
       )}
 
       {/* Action Bottom Sheet (Image 2 Design with full interactive controls) */}
-      <ActionBottomSheet
-        isOpen={isAttachmentOpen}
-        onClose={() => setIsAttachmentOpen(false)}
-        onSelectPhotosVideos={() => mediaInputRef.current?.click()}
-        onSelectCamera={() => cameraInputRef.current?.click()}
-        onSelectVoice={() => {
-          setIsAttachmentOpen(false);
-          toggleRecording();
-        }}
-        onSelectFiles={() => allFileInputRef.current?.click()}
-        onOpenImageStudio={() => {
-          setIsAttachmentOpen(false);
-          onOpenImageStudio?.();
-        }}
-        onOpenMusicVoice={() => {
-          setIsAttachmentOpen(false);
-          onOpenMusicVoice?.();
-        }}
-        onOpenCanvasCode={() => {
-          setIsAttachmentOpen(false);
-          onOpenCanvasCode?.();
-        }}
-        deepResearchActive={activeMode === 'thinking'}
-        onToggleDeepResearch={() => {
-          if (activeMode === 'thinking') {
-            onModeChange(webSearchActive ? 'search' : 'general');
-          } else {
-            onModeChange('thinking');
-          }
-        }}
-        webSearchActive={webSearchActive}
-        onToggleWebSearch={toggleWebSearch}
-        isPlus={isPlus}
-        onOpenPlusModal={onOpenPlusModal}
-      />
+      {isAttachmentOpen && (
+        <Suspense fallback={null}>
+          <ActionBottomSheet
+            isOpen={isAttachmentOpen}
+            onClose={() => setIsAttachmentOpen(false)}
+            onSelectPhotosVideos={() => mediaInputRef.current?.click()}
+            onSelectCamera={() => cameraInputRef.current?.click()}
+            onSelectVoice={() => {
+              setIsAttachmentOpen(false);
+              toggleRecording();
+            }}
+            onSelectFiles={() => allFileInputRef.current?.click()}
+            onOpenImageStudio={() => {
+              setIsAttachmentOpen(false);
+              onOpenImageStudio?.();
+            }}
+            onOpenMusicVoice={() => {
+              setIsAttachmentOpen(false);
+              onOpenMusicVoice?.();
+            }}
+            onOpenCanvasCode={() => {
+              setIsAttachmentOpen(false);
+              onOpenCanvasCode?.();
+            }}
+            deepResearchActive={activeMode === 'thinking'}
+            onToggleDeepResearch={() => {
+              if (activeMode === 'thinking') {
+                onModeChange(webSearchActive ? 'search' : 'general');
+              } else {
+                onModeChange('thinking');
+              }
+            }}
+            webSearchActive={webSearchActive}
+            onToggleWebSearch={toggleWebSearch}
+            isPlus={isPlus}
+            onOpenPlusModal={onOpenPlusModal}
+          />
+        </Suspense>
+      )}
 
       {/* File Processing / Upload Error Banner */}
       {uploadAlert && (
@@ -1273,6 +1283,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             onClick={() => setUploadAlert(null)}
             className="p-1 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-200/60 dark:hover:bg-rose-900/50 shrink-0 cursor-pointer"
             title={isEn ? 'Dismiss notice' : 'Tutup notifikasi'}
+            aria-label={isEn ? 'Dismiss notice' : 'Tutup notifikasi'}
           >
             <X className="w-4 h-4" />
           </button>
@@ -1457,6 +1468,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
               type="button"
               onClick={() => stopVoiceNote('cancel')}
               title={isEn ? 'Discard voice note' : 'Hapus rekaman suara'}
+              aria-label={isEn ? 'Discard voice note' : 'Hapus rekaman suara'}
               className="w-8 h-8 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/15 active:scale-95 cursor-pointer transition-colors"
             >
               <Trash2 className="w-4 h-4" />
@@ -1507,6 +1519,15 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                   ? 'Pause recording'
                   : 'Jeda rekaman'
               }
+              aria-label={
+                vnPaused
+                  ? isEn
+                    ? 'Resume recording'
+                    : 'Lanjutkan rekaman'
+                  : isEn
+                  ? 'Pause recording'
+                  : 'Jeda rekaman'
+              }
               className="w-8 h-8 rounded-full border border-slate-200 dark:border-[#343846] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer active:scale-95"
             >
               {vnPaused ? <Mic className="w-4 h-4 text-rose-500" /> : <Pause className="w-3.5 h-3.5" />}
@@ -1515,6 +1536,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
               type="button"
               onClick={() => stopVoiceNote('send')}
               title={isEn ? 'Send voice note' : 'Kirim pesan suara'}
+              aria-label={isEn ? 'Send voice note' : 'Kirim pesan suara'}
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] hover:brightness-110 text-white shadow-md flex items-center justify-center cursor-pointer active:scale-95 transition"
             >
               <Send className="w-4 h-4 ml-0.5" />
@@ -1522,13 +1544,27 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
           </div>
         </div>
       ) : (
-        <div className="relative flex items-center gap-2 px-3 sm:px-4 py-2 rounded-full border-2 shadow-sm bg-white border-slate-300 hover:border-slate-400 focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-200 dark:bg-[#171920] dark:border-[#2a2d3a] dark:hover:border-[#383c4c] dark:focus-within:border-blue-500/70 dark:focus-within:ring-blue-500/20">
+        <form
+          name="maria_chat_prompt"
+          aria-label={isEn ? 'Ask Maria AI' : 'Tanya Maria AI'}
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSubmit();
+          }}
+          {...({
+            toolname: 'ask_maria',
+            tooldescription: 'Send a prompt or question to Maria AI assistant.',
+          } as Record<string, string>)}
+          className="relative flex items-center gap-2 px-3 sm:px-4 py-2 rounded-full border-2 shadow-sm bg-white border-slate-300 hover:border-slate-400 focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-200 dark:bg-[#171920] dark:border-[#2a2d3a] dark:hover:border-[#383c4c] dark:focus-within:border-blue-500/70 dark:focus-within:ring-blue-500/20"
+        >
           {/* Plus Button (+) */}
           <button
             type="button"
             onClick={() => setIsAttachmentOpen((prev) => !prev)}
             title={isEn ? 'Attachments & Media' : 'Lampiran & Media'}
-            className="w-8 h-8 rounded-full bg-transparent border flex items-center justify-center shrink-0 shadow-xs border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:border-[#343846] dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white"
+            aria-label={isEn ? 'Attachments & Media' : 'Lampiran & Media'}
+            aria-expanded={isAttachmentOpen}
+            className="w-8 h-8 rounded-full bg-transparent border flex items-center justify-center shrink-0 shadow-xs border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:border-[#343846] dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white cursor-pointer"
           >
             <Plus
               className={`w-4 h-4 transition-transform duration-150 ${
@@ -1547,6 +1583,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                 type="button"
                 onClick={() => applyExecCommand('bold')}
                 title={isEn ? 'Bold (*text*)' : 'Tebal (*teks*)'}
+                aria-label={isEn ? 'Bold (*text*)' : 'Tebal (*teks*)'}
                 className="px-2.5 h-7 rounded-lg font-bold text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center gap-1 border border-slate-200 dark:border-slate-700"
               >
                 <span>B</span>
@@ -1556,6 +1593,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                 type="button"
                 onClick={() => applyExecCommand('italic')}
                 title={isEn ? 'Italic (_text_)' : 'Miring (_teks_)'}
+                aria-label={isEn ? 'Italic (_text_)' : 'Miring (_teks_)'}
                 className="px-2.5 h-7 rounded-lg italic font-serif text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center gap-1 border border-slate-200 dark:border-slate-700"
               >
                 <span>I</span>
@@ -1565,6 +1603,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                 type="button"
                 onClick={() => applyExecCommand('strikeThrough')}
                 title={isEn ? 'Strikethrough (~text~)' : 'Coret (~teks~)'}
+                aria-label={isEn ? 'Strikethrough (~text~)' : 'Coret (~teks~)'}
                 className="px-2.5 h-7 rounded-lg line-through text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center gap-1 border border-slate-200 dark:border-slate-700"
               >
                 <span>S</span>
@@ -1574,6 +1613,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                 type="button"
                 onClick={applyCodeFormat}
                 title={isEn ? 'Code (`text`)' : 'Kode (`teks`)'}
+                aria-label={isEn ? 'Code (`text`)' : 'Kode (`teks`)'}
                 className="px-2 h-7 rounded-lg font-mono text-[11px] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center border border-slate-200 dark:border-slate-700"
               >
                 &lt;/&gt;
@@ -1587,6 +1627,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             contentEditable
             role="textbox"
             aria-multiline="true"
+            aria-label={isEn ? 'Message Maria AI' : 'Pesan untuk Maria AI'}
             data-placeholder={isEn ? 'Ask Maria...' : 'Tanya Maria...'}
             onInput={handleEditorInput}
             onSelect={handleSelect}
@@ -1594,7 +1635,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             onMouseUp={handleSelect}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            className="flex-1 bg-transparent border-0 py-1.5 px-1.5 text-sm focus:outline-none min-h-[28px] max-h-32 overflow-y-auto leading-relaxed select-text empty:before:content-[attr(data-placeholder)] empty:before:pointer-events-none empty:before:select-none break-words text-[#0f172a] empty:before:text-slate-400 dark:text-slate-100 dark:empty:before:text-slate-500"
+            className="flex-1 bg-transparent border-0 py-1.5 px-1.5 text-sm focus:outline-none min-h-[28px] max-h-32 overflow-y-auto leading-relaxed select-text empty:before:content-[attr(data-placeholder)] empty:before:pointer-events-none empty:before:select-none break-words text-[#0f172a] empty:before:text-slate-500 dark:text-slate-100 dark:empty:before:text-slate-400"
             style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
           />
 
@@ -1613,7 +1654,8 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                   ? 'Hold to record Voice Note (slide left to cancel, slide up or tap to lock)'
                   : 'Tahan untuk rekam Voice Note (geser kiri batal, geser atas / ketuk kunci)'
               }
-              className="w-8 h-8 rounded-full flex items-center justify-center touch-none select-none cursor-pointer text-slate-500 hover:text-blue-600 hover:bg-blue-50 dark:text-slate-400 dark:hover:text-blue-400 dark:hover:bg-blue-500/15 transition-colors disabled:opacity-40"
+              aria-label={isEn ? 'Record Voice Note' : 'Rekam Pesan Suara'}
+              className="w-8 h-8 rounded-full flex items-center justify-center touch-none select-none cursor-pointer text-slate-600 hover:text-blue-600 hover:bg-blue-50 dark:text-slate-300 dark:hover:text-blue-400 dark:hover:bg-blue-500/15 transition-colors disabled:opacity-40"
             >
               <Mic className="w-4 h-4" />
             </button>
@@ -1625,16 +1667,17 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                   type="button"
                   disabled={true}
                   title={isEn ? 'Processing & verifying offline file...' : 'Sedang memproses & memverifikasi berkas offline...'}
+                  aria-label={isEn ? 'Processing file' : 'Memproses berkas'}
                   className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-500 flex items-center justify-center shadow-xs shrink-0 cursor-not-allowed border border-slate-300 dark:border-slate-600"
                 >
                   <div className="w-4 h-4 border-2 border-slate-400 border-t-slate-800 dark:border-t-white rounded-full animate-spin" />
                 </button>
               ) : (
                 <button
-                  type="button"
+                  type="submit"
                   disabled={isLoading}
-                  onClick={() => handleSubmit()}
                   title={isEn ? 'Send message (*bold* auto-formatted)' : 'Kirim pesan (*bold* otomatis diformat)'}
+                  aria-label={isEn ? 'Send message' : 'Kirim pesan'}
                   className="w-8 h-8 sm:w-9 sm:h-9 rounded-full active:scale-95 flex items-center justify-center shadow-md shrink-0 font-bold border cursor-pointer bg-slate-900 hover:bg-slate-800 text-white border-slate-900 dark:bg-white dark:hover:bg-slate-200 dark:text-slate-900 dark:border-white"
                 >
                   <Send className="w-4 h-4 ml-0.5" />
@@ -1673,11 +1716,11 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
               </button>
             )}
           </div>
-        </div>
+        </form>
       )}
 
       {/* Sub-label Bawah */}
-      <div className="flex items-center justify-center pt-2 pb-1 select-none text-[10px] font-medium tracking-wider text-slate-400 dark:text-slate-500 uppercase">
+      <div className="flex items-center justify-center pt-2 pb-1 select-none text-[10px] font-medium tracking-wider text-slate-600 dark:text-slate-400 uppercase">
         <span>{isEn ? 'MARIA IS AN AI AND CAN MAKE MISTAKES' : 'MARIA ADALAH AI YANG DAPAT MELAKUKAN KESALAHAN'}</span>
       </div>
     </div>

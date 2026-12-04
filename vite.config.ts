@@ -14,6 +14,22 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('firebase')) return 'vendor-firebase';
+            if (id.includes('three')) return 'vendor-three';
+            if (
+              /node_modules[\\/](react|react-dom|scheduler)([\\/]|$)/.test(id)
+            ) {
+              return 'vendor-react';
+            }
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

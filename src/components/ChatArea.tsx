@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useState, useCallback, Suspense } from 'react';
 import {
   Menu,
   Bell,
@@ -19,11 +19,17 @@ import {
 } from 'lucide-react';
 import { Message, Conversation, AiMode, MediaAttachment, VoicePersonaGender, LaunchAction } from '../types/index.ts';
 import { PROMPT_STARTERS } from '../constants.ts';
-import { MessageItem } from './MessageItem.tsx';
 import { ChatInput } from './ChatInput.tsx';
 import { MariaLogo } from './MariaLogo.tsx';
-import { GeminiLiveOverlay, type GeminiLiveConfig } from './GeminiLiveOverlay.tsx';
+import type { GeminiLiveConfig } from './GeminiLiveOverlay.tsx';
 import { speechService } from '../lib/speechService.ts';
+
+const MessageItem = React.lazy(() =>
+  import('./MessageItem.tsx').then((m) => ({ default: m.MessageItem }))
+);
+const GeminiLiveOverlay = React.lazy(() =>
+  import('./GeminiLiveOverlay.tsx').then((m) => ({ default: m.GeminiLiveOverlay }))
+);
 import { useLanguage } from '../context/LanguageContext.tsx';
 import type { MariaMood } from '../lib/mariaContextAnalyzer.ts';
 import type { ConnectionUiStatus } from '../lib/networkAdaptive.ts';
@@ -393,6 +399,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                 Maria AI
               </span>
               <span
+                role="status"
                 title={
                   connectionStatus === 'offline'
                     ? isEn ? 'Disconnected' : 'Terputus'
@@ -672,7 +679,8 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
               <button
                 type="button"
                 onClick={() => setIsRenaming(false)}
-                className="p-1 rounded-lg text-gray-400 hover:text-gray-700 dark:hover:text-white cursor-pointer"
+                aria-label={isEn ? 'Close' : 'Tutup'}
+                className="p-1 rounded-lg text-gray-500 hover:text-gray-800 dark:text-slate-400 dark:hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -739,22 +747,24 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
         ) : (
           /* Message Stream */
           <div className="max-w-4xl mx-auto w-full pt-4 pb-28 sm:pb-36 px-1 sm:px-4 space-y-2">
-            {messages.map((message) => (
-              <MessageItem
-                key={message.id}
-                message={message}
-                userPhoto={userPhoto}
-                userName={userName}
-                speechSpeed={speechSpeed}
-                lowMotionMode={lowMotionMode}
-                onEditMessage={onEditMessage}
-                onRegenerateMessage={onRegenerateMessage}
-                onContinueMessage={onContinueMessage}
-                onLoadToInput={handleLoadToInput}
-                onOpenImageStudio={onOpenImageStudio}
-                onSaveImageToLibrary={onSaveImageToLibrary}
-              />
-            ))}
+            <Suspense fallback={null}>
+              {messages.map((message) => (
+                <MessageItem
+                  key={message.id}
+                  message={message}
+                  userPhoto={userPhoto}
+                  userName={userName}
+                  speechSpeed={speechSpeed}
+                  lowMotionMode={lowMotionMode}
+                  onEditMessage={onEditMessage}
+                  onRegenerateMessage={onRegenerateMessage}
+                  onContinueMessage={onContinueMessage}
+                  onLoadToInput={handleLoadToInput}
+                  onOpenImageStudio={onOpenImageStudio}
+                  onSaveImageToLibrary={onSaveImageToLibrary}
+                />
+              ))}
+            </Suspense>
 
             {/* Loading Indicator (only when no active streaming MessageItem placeholder is already shown) */}
             {isLoading && !messages.some((m) => m.role === 'model' && m.isStreaming) && (
@@ -859,32 +869,34 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
       {/* Bottom Chat Input Dock OR Maria Live Floating Bar */}
       <div className="shrink-0 pt-2 pb-2 border-t shadow-xs bg-white border-slate-200 dark:bg-[#0e0f12] dark:border-[#1e2028]">
         {isLiveActive ? (
-          <GeminiLiveOverlay
-            liveConfig={{
-              voiceName: liveConfig?.voiceName || 'Aoede',
-              customInstruction: liveConfig?.customInstruction,
-              userMemories: liveConfig?.userMemories,
-              userName: liveConfig?.userName,
-              allowEmojis: liveConfig?.allowEmojis,
-              voiceLanguage: liveConfig?.voiceLanguage || voiceLanguage,
-              appLanguage: liveConfig?.appLanguage || language,
-              recentContext: messages
-                .slice(-6)
-                .filter((m) => m.content.trim().length > 0)
-                .map((m) => `${m.role === 'user' ? 'Pengguna' : 'Maria'}: ${m.content.slice(0, 400)}`)
-                .join('\n'),
-            }}
-            mood={liveMood}
-            activeView="chat"
-            spyGuardAlert={spyGuardAlert}
-            onClose={() => setIsLiveActive(false)}
-            onCommitLiveTurn={(role, text) => {
-              onCommitLiveTurn?.(role, text);
-            }}
-            onChangeVoice={(voiceName) => {
-              onChangeLiveVoice?.(voiceName);
-            }}
-          />
+          <Suspense fallback={null}>
+            <GeminiLiveOverlay
+              liveConfig={{
+                voiceName: liveConfig?.voiceName || 'Aoede',
+                customInstruction: liveConfig?.customInstruction,
+                userMemories: liveConfig?.userMemories,
+                userName: liveConfig?.userName,
+                allowEmojis: liveConfig?.allowEmojis,
+                voiceLanguage: liveConfig?.voiceLanguage || voiceLanguage,
+                appLanguage: liveConfig?.appLanguage || language,
+                recentContext: messages
+                  .slice(-6)
+                  .filter((m) => m.content.trim().length > 0)
+                  .map((m) => `${m.role === 'user' ? 'Pengguna' : 'Maria'}: ${m.content.slice(0, 400)}`)
+                  .join('\n'),
+              }}
+              mood={liveMood}
+              activeView="chat"
+              spyGuardAlert={spyGuardAlert}
+              onClose={() => setIsLiveActive(false)}
+              onCommitLiveTurn={(role, text) => {
+                onCommitLiveTurn?.(role, text);
+              }}
+              onChangeVoice={(voiceName) => {
+                onChangeLiveVoice?.(voiceName);
+              }}
+            />
+          </Suspense>
         ) : (
           <ChatInput
             onSendMessage={onSendMessage}
