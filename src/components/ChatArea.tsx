@@ -398,40 +398,6 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
               <span className="font-bold text-sm sm:text-base tracking-tight text-[#0f172a] dark:text-white whitespace-nowrap shrink-0">
                 Maria AI
               </span>
-              <span
-                role="status"
-                title={
-                  connectionStatus === 'offline'
-                    ? isEn ? 'Disconnected' : 'Terputus'
-                    : connectionStatus === 'slow'
-                    ? isEn ? 'Slow connection' : 'Koneksi lambat'
-                    : connectionStatus === 'reconnecting'
-                    ? isEn ? 'Reconnecting' : 'Menghubungkan kembali'
-                    : connectionStatus === 'waiting'
-                    ? isEn ? 'Waiting for AI response' : 'Menunggu respons AI'
-                    : isEn ? 'Connected' : 'Terhubung'
-                }
-                aria-label={
-                  connectionStatus === 'offline'
-                    ? isEn ? 'Disconnected' : 'Terputus'
-                    : connectionStatus === 'slow'
-                    ? isEn ? 'Slow connection' : 'Koneksi lambat'
-                    : connectionStatus === 'reconnecting'
-                    ? isEn ? 'Reconnecting' : 'Menghubungkan kembali'
-                    : connectionStatus === 'waiting'
-                    ? isEn ? 'Waiting for AI response' : 'Menunggu respons AI'
-                    : isEn ? 'Connected' : 'Terhubung'
-                }
-                className={`w-2 h-2 rounded-full shrink-0 ${
-                  connectionStatus === 'offline'
-                    ? 'bg-rose-500'
-                    : connectionStatus === 'slow' || connectionStatus === 'reconnecting'
-                    ? 'bg-amber-500'
-                    : connectionStatus === 'waiting'
-                    ? 'bg-blue-500'
-                    : 'bg-emerald-500'
-                }`}
-              />
               {isPlus ? (
                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#6366f1] text-white text-[9px] font-extrabold tracking-wide uppercase shrink-0">
                   <Sparkles className="w-2.5 h-2.5 fill-white" />
