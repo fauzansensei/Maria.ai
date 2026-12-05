@@ -47,25 +47,25 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
       aria-hidden="true"
       className={`relative inline-flex items-center justify-center shrink-0 maria-hud-enter ${sizeClass} ${className}`}
     >
-      {/* Ambient violet-magenta bloom */}
+      {/* Ambient electric-blue bloom */}
       <span
-        className={`absolute -inset-1 rounded-full bg-fuchsia-500/45 blur-[6px] pointer-events-none ${
+        className={`absolute -inset-1 rounded-full bg-blue-500/45 blur-[6px] pointer-events-none ${
           spinning ? 'maria-hud-aura' : ''
         }`}
       />
 
-      {/* Crisp dark obsidian core disc so neon arcs stay razor-sharp on Light & Dark modes */}
+      {/* Crisp dark obsidian core disc so neon blue arcs stay razor-sharp on Light & Dark modes */}
       <span
         className="absolute inset-[4%] rounded-full pointer-events-none"
         style={{
           background:
-            'radial-gradient(circle at 50% 50%, #1d0936 0%, #0e041b 70%, #06010d 100%)',
+            'radial-gradient(circle at 50% 50%, #091d3e 0%, #040e22 70%, #020612 100%)',
           boxShadow:
-            '0 0 10px rgba(217, 70, 239, 0.72), inset 0 0 8px rgba(192, 38, 211, 0.45)',
+            '0 0 10px rgba(59, 130, 246, 0.78), inset 0 0 8px rgba(37, 99, 235, 0.48)',
         }}
       />
 
-      {/* Layer 1: Fast clockwise sweeping neon barrier arcs */}
+      {/* Layer 1: Fast clockwise sweeping neon blue barrier arcs */}
       <span
         className={`absolute inset-0 pointer-events-none ${
           spinning ? 'maria-hud-outer-spin' : ''
@@ -74,22 +74,22 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
         <svg viewBox="0 0 100 100" fill="none" className="w-full h-full overflow-visible">
           <defs>
             <linearGradient id={`maria-hud-arc-a-${uid}`} x1="15%" y1="10%" x2="85%" y2="90%">
-              <stop offset="0%" stopColor="#fdf4ff" />
-              <stop offset="40%" stopColor="#f0abfc" />
-              <stop offset="100%" stopColor="#a855f7" stopOpacity="0.2" />
+              <stop offset="0%" stopColor="#f0f9ff" />
+              <stop offset="40%" stopColor="#60a5fa" />
+              <stop offset="100%" stopColor="#2563eb" stopOpacity="0.22" />
             </linearGradient>
             <linearGradient id={`maria-hud-arc-b-${uid}`} x1="85%" y1="90%" x2="15%" y2="10%">
-              <stop offset="0%" stopColor="#fdf4ff" />
-              <stop offset="40%" stopColor="#e879f9" />
-              <stop offset="100%" stopColor="#7e22ce" stopOpacity="0.2" />
+              <stop offset="0%" stopColor="#f0f9ff" />
+              <stop offset="40%" stopColor="#38bdf8" />
+              <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0.22" />
             </linearGradient>
           </defs>
 
           {/* Top-right sweeping barrier arc */}
           <path
             d="M 27 14.5 A 42 42 0 0 1 91.5 55.5"
-            stroke="#d946ef"
-            strokeOpacity="0.55"
+            stroke="#2563eb"
+            strokeOpacity="0.58"
             strokeWidth="7.2"
             strokeLinecap="round"
           />
@@ -109,8 +109,8 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
           {/* Bottom-left opposing sweeping barrier arc */}
           <path
             d="M 73 85.5 A 42 42 0 0 1 8.5 44.5"
-            stroke="#c026d3"
-            strokeOpacity="0.55"
+            stroke="#0284c7"
+            strokeOpacity="0.58"
             strokeWidth="7.2"
             strokeLinecap="round"
           />
@@ -132,8 +132,8 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
             cx="50"
             cy="50"
             r="46"
-            stroke="#f5d0fe"
-            strokeOpacity="0.85"
+            stroke="#bae6fd"
+            strokeOpacity="0.88"
             strokeWidth="1.7"
             strokeLinecap="round"
             strokeDasharray="18 11 8 15 24 72"
@@ -142,7 +142,7 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
         </svg>
       </span>
 
-      {/* Layer 2: Counter-sweeping secondary energy ring */}
+      {/* Layer 2: Counter-sweeping secondary blue energy ring */}
       <span
         className={`absolute inset-0 pointer-events-none ${
           spinning ? 'maria-hud-mid-counter' : ''
@@ -153,8 +153,8 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
             cx="50"
             cy="50"
             r="36.5"
-            stroke="#c084fc"
-            strokeOpacity="0.6"
+            stroke="#60a5fa"
+            strokeOpacity="0.65"
             strokeWidth="1.5"
             strokeLinecap="round"
             strokeDasharray="28 86 16 100"
@@ -173,8 +173,8 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
             cx="50"
             cy="50"
             r="27.5"
-            stroke="#f3e8ff"
-            strokeOpacity="0.92"
+            stroke="#e0f2fe"
+            strokeOpacity="0.94"
             strokeWidth="2.1"
             strokeLinecap="round"
             strokeDasharray="0.9 4.5"
@@ -187,8 +187,8 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
                 y1={t.y1}
                 x2={t.x2}
                 y2={t.y2}
-                stroke="#e879f9"
-                strokeOpacity="0.68"
+                stroke="#38bdf8"
+                strokeOpacity="0.72"
                 strokeWidth="5.2"
                 strokeLinecap="round"
               />
@@ -211,8 +211,8 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
               y1={t.y1}
               x2={t.x2}
               y2={t.y2}
-              stroke="#e9d5ff"
-              strokeOpacity="0.9"
+              stroke="#bae6fd"
+              strokeOpacity="0.92"
               strokeWidth="1.8"
               strokeLinecap="round"
             />
