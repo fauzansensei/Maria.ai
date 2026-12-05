@@ -1396,3 +1396,22 @@ body {
     transform: none !important;
   }
 }
+
+@keyframes mariaSlowBlink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.maria-slow-blink {
+  animation: mariaSlowBlink 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maria-slow-blink {
+    animation: none !important;
+  }
+}

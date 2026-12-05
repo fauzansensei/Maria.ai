@@ -695,7 +695,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
 
             {homepageSuggestions && !isLiveActive && (
               <div className="max-w-3xl mx-auto w-full px-3 sm:px-4 pb-3 pt-1 overflow-hidden">
-                <div className="flex flex-col items-start gap-1.5">
+                <div className="flex flex-col items-start gap-1">
                   {PROMPT_STARTERS.map((starter, idx) => {
                     const sTitle = isEn && enStarters[starter.id] ? enStarters[starter.id].title : starter.title;
                     const sText = isEn && enStarters[starter.id] ? enStarters[starter.id].text : starter.text;
@@ -706,7 +706,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                         type="button"
                         onClick={() => onSendMessage(sText, activeMode, undefined, undefined, webSearchDefault)}
                         style={{ animationDelay: `${staggerMs}ms` }}
-                        className="maria-typewriter-pill px-3.5 py-2 rounded-2xl border text-xs font-medium cursor-pointer bg-slate-50/95 hover:bg-slate-100 border-slate-200 text-slate-700 dark:bg-[#171920] dark:hover:bg-[#1f222b] dark:border-[#2a2d3a] dark:text-slate-200 shadow-xs transition-colors text-left max-w-full"
+                        className="maria-typewriter-pill px-1 py-1 text-[13px] font-medium cursor-pointer text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white transition-colors text-left max-w-full"
                       >
                         {sTitle}
                       </button>
@@ -796,7 +796,11 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
 
       {/* Quiet Human Connection Status Strip (only shown when non-normal state or queued offline items exist) */}
       {(connectionStatus !== 'connected' || outboxCount > 0) && !isLiveActive && (
-        <div className="shrink-0 px-4 py-1.5 border-t border-slate-100 dark:border-[#1c1e26] bg-slate-50/80 dark:bg-[#13151c] flex items-center justify-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+        <div
+          className={`shrink-0 px-4 py-1 flex items-center justify-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 ${
+            connectionStatus === 'slow' ? 'maria-slow-blink' : ''
+          }`}
+        >
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
               connectionStatus === 'offline'
@@ -825,8 +829,8 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                 : 'Menunggu respons AI...'
               : connectionStatus === 'slow'
               ? isEn
-                ? 'Slow connection · Text-first adaptive mode active'
-                : 'Koneksi lambat · Prioritas teks aktif agar tetap cepat'
+                ? 'Poor connection'
+                : 'Koneksi buruk'
               : outboxCount > 0
               ? isEn
                 ? `Sending ${outboxCount} queued message...`
