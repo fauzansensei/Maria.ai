@@ -1,4 +1,10 @@
 import { FunctionDeclaration, Type } from '@google/genai';
+import {
+  assertSafePublicRemoteUrl,
+  redactSecrets,
+  validateSafeRemoteUrlSync,
+  wrapUntrusted,
+} from './security/index.ts';
 
 export interface DiscoveredMcpTool {
   name: string;
@@ -40,40 +46,9 @@ export interface BuiltConnectorTools {
   forceWebSearch?: boolean;
 }
 
-// Validate external HTTP(S) URLs and block private/loopback networks (SSRF protection)
+// Validate external HTTP(S) URLs synchronously (for quick schema validation)
 export function validateSafeRemoteUrl(rawUrl: string): URL {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl.trim());
-  } catch {
-    throw new Error('URL konektor tidak valid.');
-  }
-
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Hanya protokol http:// atau https:// yang diizinkan.');
-  }
-
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (
-    !host ||
-    host === 'localhost' ||
-    host === '0.0.0.0' ||
-    host === '::1' ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host.startsWith('127.') ||
-    host.startsWith('10.') ||
-    host.startsWith('192.168.') ||
-    host.startsWith('169.254.') ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
-    host.startsWith('fc') ||
-    host.startsWith('fd') ||
-    host.startsWith('fe80:')
-  ) {
-    throw new Error('Alamat host privat atau lokal tidak diizinkan demi keamanan.');
-  }
-
-  return parsed;
+  return validateSafeRemoteUrlSync(rawUrl);
 }
 
 function buildAuthHeaders(connector: {
@@ -103,10 +78,25 @@ async function fetchWithTimeout(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, {
+    // Disallow automatic redirects to prevent SSRF redirect bypasses to private networks
+    const res = await fetch(url, {
       ...init,
+      redirect: 'manual',
       signal: controller.signal,
     });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (location) {
+        const nextUrl = new URL(location, url).toString();
+        await assertSafePublicRemoteUrl(nextUrl);
+        return await fetch(nextUrl, {
+          ...init,
+          redirect: 'error',
+          signal: controller.signal,
+        });
+      }
+    }
+    return res;
   } finally {
     clearTimeout(timer);
   }
@@ -148,7 +138,7 @@ export async function testAndDiscoverConnector(params: {
   tools: DiscoveredMcpTool[];
   message: string;
 }> {
-  const safeUrl = validateSafeRemoteUrl(params.url);
+  const safeUrl = await assertSafePublicRemoteUrl(params.url);
   const authHeaders = buildAuthHeaders(params);
   const startTime = Date.now();
 
@@ -659,7 +649,7 @@ export function buildConnectorTools(
       connectorName: urlConn.name,
       mentionTag: urlConn.mentionTag,
       execute: async (args) => {
-        const safeUrl = validateSafeRemoteUrl(String(args.url || ''));
+        const safeUrl = await assertSafePublicRemoteUrl(String(args.url || ''));
         const res = await fetchWithTimeout(safeUrl.toString(), {
           method: 'GET',
           headers: {
@@ -690,7 +680,7 @@ export function buildConnectorTools(
               contentSecurityPolicy: res.headers.get('content-security-policy'),
               xFrameOptions: res.headers.get('x-frame-options'),
             },
-            excerpt: plain,
+            excerpt: wrapUntrusted(plain, `webpage:${safeUrl.hostname}`),
           },
           sourceUrl: safeUrl.toString(),
           sourceTitle: titleMatch?.[1]?.trim() || safeUrl.hostname,
@@ -736,7 +726,7 @@ export function buildConnectorTools(
         connectorName: conn.name,
         mentionTag: conn.mentionTag,
         execute: async (args) => {
-          const safeUrl = validateSafeRemoteUrl(conn.mcpUrl!);
+          const safeUrl = await assertSafePublicRemoteUrl(conn.mcpUrl!);
           const authHeaders = buildAuthHeaders(conn);
 
           let resolvedArgs: Record<string, any> = { ...args };
@@ -886,8 +876,15 @@ export async function executeFunctionCallsBatch(
             response: {
               connector: executor.connectorName,
               ok: result.ok,
-              ...(result.data !== undefined ? { data: result.data } : {}),
-              ...(result.error ? { error: result.error } : {}),
+              ...(result.data !== undefined
+                ? {
+                    data: wrapUntrusted(
+                      redactSecrets(JSON.stringify(result.data)),
+                      `connector:${executor.connectorName}`
+                    ),
+                  }
+                : {}),
+              ...(result.error ? { error: redactSecrets(result.error) } : {}),
             },
           },
         };
@@ -899,7 +896,7 @@ export async function executeFunctionCallsBatch(
             response: {
               connector: executor.connectorName,
               ok: false,
-              error: err?.message || 'Connector execution failed.',
+              error: redactSecrets(err?.message || 'Connector execution failed.'),
             },
           },
         };

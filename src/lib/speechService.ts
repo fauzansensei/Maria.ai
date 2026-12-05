@@ -1,6 +1,7 @@
 // Maria AI Unified Speech & TTS Service
 // Powered by Gemini AI Voice Engine (Aoede, Kore, Puck, Fenrir, Zephyr, Charon) & Web Audio API
 // High-fidelity, zero-latency playback immune to browser autoplay blocking
+import { authFetch } from './security.ts';
 
 export interface SpeechState {
   isSpeaking: boolean;
@@ -289,7 +290,7 @@ class MariaSpeechService {
     if (this.ttsCache.has(cacheKey) || this.pendingPrefetches.has(cacheKey)) return;
     this.pendingPrefetches.add(cacheKey);
 
-    fetch('/api/tts', {
+    authFetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -364,7 +365,7 @@ class MariaSpeechService {
         if (played) return true;
       }
 
-      const res = await fetch('/api/tts', {
+      const res = await authFetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

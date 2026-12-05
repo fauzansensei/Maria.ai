@@ -308,14 +308,7 @@ export async function addMessage(
     }));
   }
 
-  try {
-    await setDoc(docRef, dataToSave);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-    return messageId;
-  }
-
-  // Touch parent conversation updatedAt in an isolated try/catch; recreate parent doc if missing
+  // Ensure parent conversation exists and belongs to caller before creating child message
   const convPath = `conversations/${convId}`;
   const convRef = doc(db, 'conversations', convId);
   try {
@@ -324,12 +317,12 @@ export async function addMessage(
     });
   } catch (touchError: any) {
     const touchCode = String(touchError?.code || '').toLowerCase();
-    const touchMsg = String(touchError?.message || '');
+    const touchMsg = String(touchError?.message || '').toLowerCase();
     const mayBeMissingParent =
       touchCode === 'not-found' ||
       touchCode === 'permission-denied' ||
-      touchMsg.toLowerCase().includes('no document to update') ||
-      touchMsg.toLowerCase().includes('missing or insufficient permissions');
+      touchMsg.includes('no document to update') ||
+      touchMsg.includes('missing or insufficient permissions');
 
     if (mayBeMissingParent) {
       try {
@@ -345,11 +338,18 @@ export async function addMessage(
           updatedAt: serverTimestamp(),
         });
       } catch (recreateErr) {
-        console.warn(`Non-fatal parent conversation touch warning for ${convPath}:`, recreateErr);
+        console.warn(`Non-fatal parent conversation ensure warning for ${convPath}:`, recreateErr);
       }
     } else {
       handleFirestoreError(touchError, OperationType.UPDATE, convPath);
     }
+  }
+
+  try {
+    await setDoc(docRef, dataToSave);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+    return messageId;
   }
 
   return messageId;

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Search, Dna, ExternalLink, BookOpen, Layers, Sparkles, Loader2 } from 'lucide-react';
+import { authFetch } from '../lib/security.ts';
 
 interface ScienceScoutModalProps {
   isOpen: boolean;
@@ -27,7 +28,7 @@ export const ScienceScoutModal: React.FC<ScienceScoutModalProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `/api/science/lookup?query=${encodeURIComponent(searchQuery.trim())}&type=${activeTab}`
       );
       if (!res.ok) throw new Error('Gagal mengambil data dari server sains.');

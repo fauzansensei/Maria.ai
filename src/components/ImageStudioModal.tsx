@@ -16,6 +16,7 @@ import {
   Zap,
   Info,
 } from 'lucide-react';
+import { authFetch } from '../lib/security.ts';
 
 interface ImageStudioModalProps {
   isOpen: boolean;
@@ -101,7 +102,7 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
 
     try {
       const endpoint = activeTab === 'edit' ? '/api/edit-image' : '/api/generate-image';
-      const res = await fetch(endpoint, {
+      const res = await authFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

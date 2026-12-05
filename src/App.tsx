@@ -7,6 +7,7 @@ import { ChatArea } from './components/ChatArea.tsx';
 import { registerMariaWebMcpTools } from './lib/webMcp.ts';
 import { analyzeMariaContext } from './lib/mariaContextAnalyzer.ts';
 import type { GalleryImageRecord } from './components/ImagesArea.tsx';
+import { authFetch } from './lib/security.ts';
 
 import { lazyWithRetry } from './lib/lazyRetry.ts';
 
@@ -1140,7 +1141,7 @@ function AppContent() {
       // Auto-trigger Image Generation on Edit if requested
       if (isImageIntent(newContent) || targetMessage.mode === 'image') {
         const effectivePrompt = targetMessage.mode === 'image' ? newContent : extractImagePrompt(newContent);
-        const imgRes = await fetch('/api/generate-image', {
+        const imgRes = await authFetch('/api/generate-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1203,7 +1204,7 @@ function AppContent() {
 
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          response = await fetch('/api/chat', {
+          response = await authFetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1620,7 +1621,7 @@ function AppContent() {
 
         const effectivePrompt = mode === 'image' ? content : extractImagePrompt(content);
 
-        const imgRes = await fetch('/api/generate-image', {
+        const imgRes = await authFetch('/api/generate-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1866,7 +1867,7 @@ function AppContent() {
       let definitiveStreamError: string | null = null;
       const streamAttemptStartedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
       try {
-        const streamRes = await fetch('/api/chat-stream', {
+        const streamRes = await authFetch('/api/chat-stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2134,7 +2135,7 @@ function AppContent() {
             if (attempt > 0) {
               await new Promise((r) => setTimeout(r, adaptiveProfile.streamRetryDelayMs));
             }
-            response = await fetch('/api/chat', {
+            response = await authFetch('/api/chat', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({

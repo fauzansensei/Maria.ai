@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { authFetch, isAllowedMarkdownImageUrl, sanitizeSafeHref } from '../lib/security.ts';
 import {
   Copy,
   Check,
@@ -544,11 +545,11 @@ function extractInlineCitationLinks(rawMarkdown: string): Array<{ title?: string
   let match: RegExpExecArray | null;
   while ((match = linkRegex.exec(rawMarkdown)) !== null) {
     const label = match[1].trim();
-    const uri = match[2].trim();
-    if (!uri || uri.includes('cite.maria.local')) continue;
-    if (/\.(png|jpg|jpeg|webp|gif|svg)(\?|$)/i.test(uri)) continue;
-    if (!results.some((r) => r.uri === uri)) {
-      results.push({ title: label, uri });
+    const safeUri = sanitizeSafeHref(match[2].trim());
+    if (!safeUri || safeUri.includes('cite.maria.local')) continue;
+    if (/\.(png|jpg|jpeg|webp|gif|svg)(\?|$)/i.test(safeUri)) continue;
+    if (!results.some((r) => r.uri === safeUri)) {
+      results.push({ title: label, uri: safeUri });
     }
   }
   return results;
@@ -688,7 +689,7 @@ const InfoVisualCard: React.FC<{
 
     const urlsToSend = sourceUrlsKey ? sourceUrlsKey.split('|') : [];
 
-    fetch('/api/visual-search', {
+    authFetch('/api/visual-search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1054,7 +1055,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
     try {
       const match = message.content.match(/"([^"]+)"/);
       const promptToUse = match ? match[1] : 'anak kucing bermain';
-      const res = await fetch('/api/generate-image', {
+      const res = await authFetch('/api/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: promptToUse }),
@@ -1377,9 +1378,14 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           );
         }
 
+        const safeHref = sanitizeSafeHref(href);
+        if (!safeHref) {
+          return <span>{children}</span>;
+        }
+
         return (
           <a
-            href={href}
+            href={safeHref}
             target="_blank"
             rel="noopener noreferrer"
             className="inline text-slate-900 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 underline decoration-dotted decoration-[1.5px] underline-offset-[4px] decoration-slate-400 dark:decoration-slate-500 hover:decoration-blue-500 transition-colors group/link"
@@ -1390,7 +1396,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         );
       },
       img({ src, alt }: any) {
-        if (!src) return null;
+        if (!src || !isAllowedMarkdownImageUrl(src)) return null;
         return (
           <figure className="my-4 max-w-xl">
             <div className="rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/60 bg-slate-100 dark:bg-[#171920] shadow-sm">

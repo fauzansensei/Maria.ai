@@ -1,4 +1,4 @@
-import { validateSafeRemoteUrl } from './connectorsEngine.ts';
+import { assertSafePublicRemoteUrl } from './security/index.ts';
 import { generateAiImage, getGeminiClient } from './gemini.ts';
 
 export interface VisualSearchRequest {
@@ -46,11 +46,12 @@ function isLikelyIconOrTrackingUrl(url: string): boolean {
 
 async function verifyImageReachable(url: string): Promise<boolean> {
   try {
-    validateSafeRemoteUrl(url);
+    await assertSafePublicRemoteUrl(url);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4500);
     const res = await fetch(url, {
       method: 'GET',
+      redirect: 'error',
       headers: {
         'User-Agent':
           'Mozilla/5.0 (compatible; MariaAI-Visual/1.0; +https://maria-ai.local)',
@@ -93,10 +94,11 @@ async function searchGroundedPageImages(
 
   for (const pageUrl of candidates) {
     try {
-      const parsed = validateSafeRemoteUrl(pageUrl);
+      const parsed = await assertSafePublicRemoteUrl(pageUrl);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3000);
       const res = await fetch(parsed.toString(), {
+        redirect: 'error',
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -461,12 +463,13 @@ export async function fetchProxiedImage(rawUrl: string): Promise<{
   buffer: Buffer;
   contentType: string;
 }> {
-  const parsed = validateSafeRemoteUrl(rawUrl);
+  const parsed = await assertSafePublicRemoteUrl(rawUrl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8500);
 
   try {
     const res = await fetch(parsed.toString(), {
+      redirect: 'manual',
       headers: {
         'User-Agent':
           'Mozilla/5.0 (compatible; MariaAI-VisualProxy/1.0; +https://maria-ai.local)',

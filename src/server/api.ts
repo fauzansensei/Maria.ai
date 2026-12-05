@@ -14,12 +14,37 @@ import {
 import { testAndDiscoverConnector } from './connectorsEngine.ts';
 import { fetchProxiedImage, searchInformationalVisual } from './visualSearch.ts';
 import { parseSkillDocument } from '../lib/skillParser.ts';
+import {
+  type AuthenticatedRequest,
+  createSecurityMiddleware,
+  getServerGeminiApiKey,
+  redactError,
+  safeLog,
+} from './security/index.ts';
+import {
+  chatRequestSchema,
+  connectorTestSchema,
+  githubImportSchema,
+  imageRequestSchema,
+  liveTurnRequestSchema,
+  liveVisualImageSchema,
+  memorySummarySchema,
+  ttsRequestSchema,
+  uploadFinalizeSchema,
+  visualSearchRequestSchema,
+} from './security/schemas.ts';
 
 export const apiApp = express();
 export const apiRouter = express.Router();
 
-apiApp.use(express.json({ limit: '100mb' }));
-apiApp.use(express.urlencoded({ extended: true, limit: '100mb' }));
+apiApp.disable('x-powered-by');
+apiApp.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+apiApp.use(express.json({ limit: '35mb' }));
+apiApp.use(express.urlencoded({ extended: true, limit: '35mb' }));
 
 // Helper to safely send JSON responses in any middleware context
 function sendJson(res: any, statusCode: number, data: any) {
@@ -31,12 +56,14 @@ function sendJson(res: any, statusCode: number, data: any) {
   res.end(JSON.stringify(data));
 }
 
+const UPLOAD_ROOT = path.resolve(os.tmpdir(), 'maria_uploads');
+
 // Health Check
 apiRouter.get('/health', (_req: Request, res: Response) => {
   sendJson(res, 200, {
     status: 'ok',
     timestamp: new Date().toISOString(),
-    geminiAvailable: Boolean(process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY),
+    geminiAvailable: Boolean(getServerGeminiApiKey()),
     liveWsSupported: !process.env.VERCEL,
   });
 });
@@ -53,28 +80,28 @@ apiRouter.get('/ping', (_req: Request, res: Response) => {
 });
 
 // Test & Discover Remote MCP / REST Connector Endpoint
-apiRouter.post('/connectors/test', async (req: Request, res: Response) => {
+apiRouter.post('/connectors/test', createSecurityMiddleware('tools'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { url, authType, authHeaderName, authToken } = req.body || {};
-    if (!url || typeof url !== 'string') {
-      sendJson(res, 400, { ok: false, message: 'URL endpoint konektor wajib diisi.' });
+    const parsed = connectorTestSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, {
+        ok: false,
+        message: parsed.error.issues[0]?.message || 'URL endpoint konektor wajib diisi.',
+      });
       return;
     }
 
-    const result = await testAndDiscoverConnector({
-      url,
-      authType,
-      authHeaderName,
-      authToken,
-    });
+    const result = await testAndDiscoverConnector(parsed.data);
+    safeLog('connector_test', req.caller?.actorKey || 'anon', { ok: result.ok, mode: result.mode });
     sendJson(res, result.ok ? 200 : 400, result);
   } catch (err: any) {
+    safeLog('connector_test_error', req.caller?.actorKey || 'anon', { err: redactError(err) }, 'warn');
     sendJson(res, 400, {
       ok: false,
       mode: 'rest',
       latencyMs: 0,
       tools: [],
-      message: err?.message || 'Gagal menguji koneksi endpoint.',
+      message: redactError(err, 'Gagal menguji koneksi endpoint.'),
     });
   }
 });
@@ -82,12 +109,13 @@ apiRouter.post('/connectors/test', async (req: Request, res: Response) => {
 // Chunked Raw Binary Media Upload -> Gemini Files API (Fixes 413 / Failed to fetch for large videos)
 apiRouter.post(
   '/upload-media/chunk',
+  createSecurityMiddleware('upload_chunk'),
   express.raw({ type: 'application/octet-stream', limit: '15mb' }),
-  async (req: Request, res: Response) => {
+  async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const uploadId = String(req.query.uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const uploadId = String(req.query.uploadId || '');
       const chunkIndex = Number(req.query.chunkIndex);
-      if (!uploadId || !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 500) {
+      if (!/^[a-zA-Z0-9_-]{4,80}$/.test(uploadId) || !Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 500) {
         sendJson(res, 400, { error: 'Parameter uploadId atau chunkIndex tidak valid.' });
         return;
       }
@@ -96,44 +124,52 @@ apiRouter.post(
         return;
       }
 
-      const uploadDir = path.join(os.tmpdir(), 'maria_uploads', uploadId);
+      const uploadDir = path.resolve(UPLOAD_ROOT, uploadId);
+      if (!uploadDir.startsWith(UPLOAD_ROOT + path.sep)) {
+        sendJson(res, 400, { error: 'Direktori upload tidak valid.' });
+        return;
+      }
       await fs.promises.mkdir(uploadDir, { recursive: true });
-      const chunkPath = path.join(uploadDir, `chunk_${chunkIndex}.bin`);
+      const chunkPath = path.resolve(uploadDir, `chunk_${chunkIndex}.bin`);
       await fs.promises.writeFile(chunkPath, req.body);
 
       sendJson(res, 200, { ok: true, chunkIndex, bytes: req.body.length });
     } catch (err: any) {
-      console.error('Media chunk upload error:', err);
-      sendJson(res, 500, { error: err?.message || 'Gagal menyimpan chunk video.' });
+      safeLog('media_chunk_error', req.caller?.actorKey || 'anon', { err: redactError(err) }, 'error');
+      sendJson(res, 500, { error: redactError(err, 'Gagal menyimpan chunk video.') });
     }
   }
 );
 
-apiRouter.post('/upload-media/finalize', async (req: Request, res: Response) => {
-  const uploadId = String(req.body?.uploadId || '').replace(/[^a-zA-Z0-9_-]/g, '');
-  const totalChunks = Number(req.body?.totalChunks);
-  const fileName = String(req.body?.fileName || 'video.mp4').replace(/[/\\]/g, '_');
-  const rawMime = String(req.body?.mimeType || 'video/mp4').split(';')[0].trim().toLowerCase();
-
-  if (!uploadId || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 500) {
-    sendJson(res, 400, { error: 'Parameter finalize upload tidak valid.' });
+apiRouter.post('/upload-media/finalize', createSecurityMiddleware('media'), async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = uploadFinalizeSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Parameter finalize upload tidak valid.' });
     return;
   }
 
+  const { uploadId, totalChunks } = parsed.data;
+  const safeBaseName = path.basename(parsed.data.fileName).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 140) || 'video.mp4';
+  const rawMime = parsed.data.mimeType.split(';')[0].trim().toLowerCase();
+
   // Block unsafe executable extensions
-  const isBlockedExt = /\.(exe|bat|cmd|sh|php|jsp|asp|msi|dll|vbs|ps1)$/i.test(fileName);
+  const isBlockedExt = /\.(exe|bat|cmd|sh|php|jsp|asp|msi|dll|vbs|ps1)$/i.test(safeBaseName);
   if (isBlockedExt) {
     sendJson(res, 403, { error: 'Jenis berkas ini tidak didukung untuk diunggah.' });
     return;
   }
 
-  const uploadDir = path.join(os.tmpdir(), 'maria_uploads', uploadId);
-  const assembledPath = path.join(uploadDir, `assembled_${Date.now()}_${fileName}`);
+  const uploadDir = path.resolve(UPLOAD_ROOT, uploadId);
+  if (!uploadDir.startsWith(UPLOAD_ROOT + path.sep)) {
+    sendJson(res, 400, { error: 'Direktori upload tidak valid.' });
+    return;
+  }
+  const assembledPath = path.resolve(uploadDir, `assembled_${Date.now()}_${safeBaseName}`);
 
   try {
     const writeStream = fs.createWriteStream(assembledPath);
     for (let i = 0; i < totalChunks; i++) {
-      const chunkPath = path.join(uploadDir, `chunk_${i}.bin`);
+      const chunkPath = path.resolve(uploadDir, `chunk_${i}.bin`);
       if (!fs.existsSync(chunkPath)) {
         writeStream.close();
         sendJson(res, 400, { error: `Chunk ${i} tidak ditemukan.` });
@@ -154,19 +190,26 @@ apiRouter.post('/upload-media/finalize', async (req: Request, res: Response) => 
       writeStream.once('error', reject);
     });
 
-    const uploaded = await uploadMediaFileToGemini(assembledPath, rawMime || 'video/mp4', fileName);
+    const uploaded = await uploadMediaFileToGemini(assembledPath, rawMime || 'video/mp4', safeBaseName);
+    safeLog('media_upload_finalized', req.caller?.actorKey || 'anon', { totalChunks, mimeType: rawMime });
     sendJson(res, 200, uploaded);
   } catch (err: any) {
-    console.error('Media finalize/Gemini upload error:', err);
-    sendJson(res, 500, { error: err?.message || 'Gagal mengunggah video ke Gemini Files API.' });
+    safeLog('media_finalize_error', req.caller?.actorKey || 'anon', { err: redactError(err) }, 'error');
+    sendJson(res, 500, { error: redactError(err, 'Gagal mengunggah video ke Gemini Files API.') });
   } finally {
     fs.promises.rm(uploadDir, { recursive: true, force: true }).catch(() => {});
   }
 });
 
 // Real-time Chat Streaming via Server-Sent Events (SSE)
-apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
+apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const parsed = chatRequestSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Permintaan chat tidak valid.' });
+      return;
+    }
+
     const {
       messages,
       mode,
@@ -180,12 +223,12 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
       activeConnectors,
       autonomousMode,
       networkMode,
-    } = req.body || {};
+    } = parsed.data;
 
-    if (!messages || !Array.isArray(messages) || messages.length === 0) {
-      sendJson(res, 400, { error: 'Daftar pesan tidak boleh kosong.' });
-      return;
-    }
+    safeLog('chat_stream_start', req.caller?.actorKey || 'anon', {
+      mode: mode || 'search',
+      turns: messages.length,
+    });
 
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -201,7 +244,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
     let tokensSent = 0;
     try {
       const stream = generateChatResponseStream({
-        messages,
+        messages: messages as any,
         mode,
         systemInstruction,
         location,
@@ -210,7 +253,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
         deviceTime,
         userMemories,
         userName,
-        activeConnectors: Array.isArray(activeConnectors) ? activeConnectors : [],
+        activeConnectors: (activeConnectors || []) as any,
         autonomousMode: Boolean(autonomousMode),
         networkMode,
       });
@@ -225,7 +268,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
       res.write('data: [DONE]\n\n');
       res.end();
     } catch (streamErr: any) {
-      const streamErrMsg = String(streamErr?.message || streamErr || '');
+      const streamErrMsg = redactError(streamErr, '');
       const isStreamQuota =
         streamErrMsg.includes('429') ||
         streamErrMsg.includes('RESOURCE_EXHAUSTED') ||
@@ -233,7 +276,6 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
         streamErrMsg.includes('kuota');
 
       if (tokensSent > 0) {
-        // Tokens were already streamed to user, conclude stream gracefully
         res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
         res.write('data: [DONE]\n\n');
         res.end();
@@ -245,10 +287,9 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
         res.write('data: [DONE]\n\n');
         res.end();
       } else {
-        // Fall back seamlessly to non-streaming generateChatResponse for non-quota stream errors
         try {
           const fallbackRes = await generateChatResponse({
-            messages,
+            messages: messages as any,
             mode,
             systemInstruction,
             location,
@@ -258,7 +299,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
             deviceTime,
             userMemories,
             userName,
-            activeConnectors: Array.isArray(activeConnectors) ? activeConnectors : [],
+            activeConnectors: (activeConnectors || []) as any,
             autonomousMode: Boolean(autonomousMode),
             networkMode,
           });
@@ -270,7 +311,7 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
           res.write('data: [DONE]\n\n');
           res.end();
         } catch (fbErr: any) {
-          const errMsg = String(fbErr?.message || streamErrMsg || '');
+          const errMsg = redactError(fbErr, streamErrMsg);
           if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED') || errMsg.includes('quota') || errMsg.includes('kuota')) {
             const quotaReply =
               'Mohon maaf, saat ini batas kuota Gemini API (429) pada kunci gratis Anda sedang mencapai batas sementara dari Google. Kuota otomatis pulih secara berkala, atau Anda dapat memilih API key berbayar di panel Settings > Secrets untuk kapasitas kuota lebih tinggi.';
@@ -280,27 +321,32 @@ apiRouter.post('/chat-stream', async (req: Request, res: Response) => {
             res.end();
             return;
           }
-          res.write(`data: ${JSON.stringify({ type: 'error', error: fbErr?.message || streamErr?.message || 'Gagal memproses stream.' })}\n\n`);
+          res.write(`data: ${JSON.stringify({ type: 'error', error: errMsg || 'Gagal memproses stream.' })}\n\n`);
           res.end();
         }
       }
     }
   } catch (error: any) {
-    console.error('Chat stream initialization error:', error);
+    const cleanErr = redactError(error, 'Gagal memproses stream AI.');
+    safeLog('chat_stream_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
     if (!res.headersSent) {
-      sendJson(res, 500, {
-        error: error.message || 'Gagal memproses stream AI.',
-      });
+      sendJson(res, 500, { error: cleanErr });
     } else {
-      res.write(`data: ${JSON.stringify({ type: 'error', error: error.message })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'error', error: cleanErr })}\n\n`);
       res.end();
     }
   }
 });
 
 // Chat Completion (Standard Fallback)
-apiRouter.post('/chat', async (req: Request, res: Response) => {
+apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const parsed = chatRequestSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Permintaan chat tidak valid.' });
+      return;
+    }
+
     const {
       messages,
       mode,
@@ -317,15 +363,15 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
       activeConnectors,
       autonomousMode,
       networkMode,
-    } = req.body || {};
+    } = parsed.data;
 
-    if (!messages || !Array.isArray(messages) || messages.length === 0) {
-      sendJson(res, 400, { error: 'Daftar pesan tidak boleh kosong.' });
-      return;
-    }
+    safeLog('chat_completion', req.caller?.actorKey || 'anon', {
+      mode: mode || 'search',
+      turns: messages.length,
+    });
 
     const result = await generateChatResponse({
-      messages,
+      messages: messages as any,
       mode,
       systemInstruction,
       location,
@@ -337,14 +383,14 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
       deviceTime,
       userMemories,
       userName,
-      activeConnectors: Array.isArray(activeConnectors) ? activeConnectors : [],
+      activeConnectors: (activeConnectors || []) as any,
       autonomousMode: Boolean(autonomousMode),
       networkMode,
     });
 
     sendJson(res, 200, result);
   } catch (error: any) {
-    const rawMsg = String(error?.message || '');
+    const rawMsg = redactError(error, '');
     if (
       rawMsg.includes('429') ||
       rawMsg.includes('quota') ||
@@ -357,11 +403,11 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
       });
       return;
     }
-    let cleanMsg = error?.message || 'Terjadi kesalahan saat memproses jawaban AI.';
+    let cleanMsg = rawMsg || 'Terjadi kesalahan saat memproses jawaban AI.';
     if (rawMsg.includes('503') || rawMsg.includes('high demand') || rawMsg.includes('UNAVAILABLE')) {
       cleanMsg = 'Server AI Google sedang mengalami lonjakan permintaan (503). Sistem sedang mengalihkan ke model cadangan, silakan coba kirim ulang.';
     } else {
-      console.error('Chat generation error:', error);
+      safeLog('chat_error', req.caller?.actorKey || 'anon', { err: cleanMsg }, 'error');
     }
     sendJson(res, 500, {
       error: cleanMsg,
@@ -370,68 +416,62 @@ apiRouter.post('/chat', async (req: Request, res: Response) => {
 });
 
 // Image Generation & Editing (Gemini Nano Banana 2.1 & Free Trial Engine)
-apiRouter.post(['/generate-image', '/edit-image'], async (req: Request, res: Response) => {
+apiRouter.post(['/generate-image', '/edit-image'], createSecurityMiddleware('media'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { prompt, imageSize, aspectRatio, baseImage, mimeType, engine } = req.body || {};
-
-    if (!prompt || typeof prompt !== 'string') {
-      sendJson(res, 400, { error: 'Prompt atau instruksi gambar wajib diisi.' });
+    const parsed = imageRequestSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Prompt atau instruksi gambar wajib diisi.' });
       return;
     }
 
-    const result = await generateAiImage({
-      prompt,
-      imageSize,
-      aspectRatio,
-      baseImage,
-      mimeType,
-      engine,
-    });
+    safeLog('image_request', req.caller?.actorKey || 'anon', { engine: parsed.data.engine || 'auto' });
+    const result = await generateAiImage(parsed.data);
 
     sendJson(res, 200, result);
   } catch (error: any) {
-    console.error('Image generation/edit error:', error);
-    sendJson(res, 500, {
-      error: error.message || 'Gagal memproses gambar.',
-    });
+    const cleanErr = redactError(error, 'Gagal memproses gambar.');
+    safeLog('image_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
+    sendJson(res, 500, { error: cleanErr });
   }
 });
 
 // Informational Visual & Diagram Search (for inline source/concept illustrations in chat)
-apiRouter.post('/visual-search', async (req: Request, res: Response) => {
+apiRouter.post('/visual-search', createSecurityMiddleware('tools'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { query, type, caption, sourceHint, sourceUrls } = req.body || {};
-    if (!query || typeof query !== 'string') {
-      sendJson(res, 400, { error: 'Query visual wajib diisi.' });
+    const parsed = visualSearchRequestSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Query visual wajib diisi.' });
       return;
     }
 
     const result = await searchInformationalVisual({
-      query,
-      type: type === 'diagram' ? 'diagram' : 'photo',
-      caption: typeof caption === 'string' ? caption : undefined,
-      sourceHint: typeof sourceHint === 'string' ? sourceHint : undefined,
-      sourceUrls: Array.isArray(sourceUrls) ? sourceUrls.filter((u) => typeof u === 'string') : undefined,
+      query: parsed.data.query,
+      type: parsed.data.type === 'diagram' ? 'diagram' : 'photo',
+      caption: parsed.data.caption,
+      sourceHint: parsed.data.sourceHint,
+      sourceUrls: parsed.data.sourceUrls,
     });
 
     sendJson(res, 200, result);
   } catch (error: any) {
     sendJson(res, 500, {
-      error: error?.message || 'Gagal mencari gambar informasi.',
+      error: redactError(error, 'Gagal mencari gambar informasi.'),
     });
   }
 });
 
 // SSRF-Safe Image Proxy for verified informational visuals
-apiRouter.get('/image-proxy', async (req: Request, res: Response) => {
+apiRouter.get('/image-proxy', createSecurityMiddleware('read'), async (req: Request, res: Response) => {
   try {
     const targetUrl = typeof req.query.url === 'string' ? req.query.url : '';
-    if (!targetUrl) {
-      res.status(400).send('Missing url');
+    if (!targetUrl || targetUrl.length > 2048) {
+      res.status(400).send('Missing or invalid url');
       return;
     }
     const { buffer, contentType } = await fetchProxiedImage(targetUrl);
     res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(buffer);
   } catch {
@@ -440,84 +480,66 @@ apiRouter.get('/image-proxy', async (req: Request, res: Response) => {
 });
 
 // Text-to-Speech (TTS)
-apiRouter.post('/tts', async (req: Request, res: Response) => {
+apiRouter.post('/tts', createSecurityMiddleware('media'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { text, voiceName, personaId, model } = req.body || {};
-
-    if (!text || typeof text !== 'string') {
-      sendJson(res, 400, { error: 'Teks untuk suara wajib diisi.' });
+    const parsed = ttsRequestSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Teks untuk suara wajib diisi.' });
       return;
     }
 
-    const result = await generateSpeechAudio(text, voiceName, personaId, model);
+    const result = await generateSpeechAudio(
+      parsed.data.text,
+      parsed.data.voiceName,
+      parsed.data.personaId,
+      parsed.data.model
+    );
     sendJson(res, 200, result);
   } catch (error: any) {
-    console.error('TTS endpoint error:', error);
-    sendJson(res, 500, {
-      error: error?.message || 'Gagal memproses suara AI.',
-    });
+    const cleanErr = redactError(error, 'Gagal memproses suara AI.');
+    safeLog('tts_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
+    sendJson(res, 500, { error: cleanErr });
   }
 });
 
 // Serverless HTTP Turn-Based Live Voice & Vision Endpoint (Vercel Fallback when WS upgrade is unavailable)
-apiRouter.post('/live-turn', async (req: Request, res: Response) => {
+apiRouter.post('/live-turn', createSecurityMiddleware('chat'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const {
-      audioBase64,
-      audioMimeType,
-      imageBase64,
-      imageMimeType,
-      textPrompt,
-      history,
-      voiceName,
-      personaId,
-      customInstruction,
-      userMemories,
-      userName,
-      deviceTime,
-      allowEmojis,
-      voiceLanguage,
-      appLanguage,
-      liveTranslation,
-    } = req.body || {};
-
-    if (!audioBase64 && !imageBase64 && !textPrompt) {
-      sendJson(res, 400, { error: 'Input suara, visual, atau teks wajib disertakan.' });
+    const parsed = liveTurnRequestSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, {
+        error: parsed.error.issues[0]?.message || 'Input suara, visual, atau teks wajib disertakan.',
+      });
       return;
     }
 
+    safeLog('live_turn', req.caller?.actorKey || 'anon', {
+      hasAudio: Boolean(parsed.data.audioBase64),
+      hasImage: Boolean(parsed.data.imageBase64),
+    });
+
     const result = await generateLiveTurnResponse({
-      audioBase64,
-      audioMimeType,
-      imageBase64,
-      imageMimeType,
-      textPrompt,
-      history,
-      voiceName,
-      personaId,
-      customInstruction,
-      userMemories,
-      userName,
-      deviceTime,
-      allowEmojis,
-      voiceLanguage,
-      appLanguage,
-      liveTranslation: Boolean(liveTranslation),
+      ...parsed.data,
+      liveTranslation: Boolean(parsed.data.liveTranslation),
     });
 
     sendJson(res, 200, result);
   } catch (error: any) {
-    console.error('Live HTTP turn error:', error);
-    sendJson(res, 500, {
-      error: error?.message || 'Gagal memproses percakapan Maria Live.',
-    });
+    const cleanErr = redactError(error, 'Gagal memproses percakapan Maria Live.');
+    safeLog('live_turn_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
+    sendJson(res, 500, { error: cleanErr });
   }
 });
 
 // On-demand visual illustration endpoint for Maria Live Visual Board
-apiRouter.post('/live-visual-image', async (req: Request, res: Response) => {
+apiRouter.post('/live-visual-image', createSecurityMiddleware('media'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { title, formula, summary } = req.body || {};
+    const parsed = liveVisualImageSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: 'Parameter topik visual tidak valid.' });
+      return;
+    }
+    const { title, formula, summary } = parsed.data;
     const topic = String(title || summary || '').trim();
     if (!topic) {
       sendJson(res, 400, { error: 'Topik visual wajib diisi.' });
@@ -541,25 +563,25 @@ apiRouter.post('/live-visual-image', async (req: Request, res: Response) => {
       notice: result.notice,
     });
   } catch (error: any) {
-    console.error('Live visual illustration error:', error);
-    sendJson(res, 500, {
-      error: error?.message || 'Gagal membuat ilustrasi visual Maria Live.',
-    });
+    const cleanErr = redactError(error, 'Gagal membuat ilustrasi visual Maria Live.');
+    safeLog('live_visual_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
+    sendJson(res, 500, { error: cleanErr });
   }
 });
 
 // Science Quick-Lookup (UniProt, PDB, PubMed)
-apiRouter.get('/science/lookup', async (req: Request, res: Response) => {
-  const { query, type = 'uniprot' } = req.query;
+apiRouter.get('/science/lookup', createSecurityMiddleware('read'), async (req: AuthenticatedRequest, res: Response) => {
+  const rawQuery = req.query.query;
+  const type = typeof req.query.type === 'string' ? req.query.type : 'uniprot';
 
-  if (!query || typeof query !== 'string') {
-    sendJson(res, 400, { error: 'Query sains wajib diisi.' });
+  if (!rawQuery || typeof rawQuery !== 'string' || rawQuery.trim().length > 200) {
+    sendJson(res, 400, { error: 'Query sains tidak valid atau terlalu panjang.' });
     return;
   }
+  const query = rawQuery.trim();
 
   try {
     if (type === 'uniprot') {
-      // Search UniProtKB for proteins
       const uniprotRes = await fetch(
         `https://rest.uniprot.org/uniprotkb/search?query=${encodeURIComponent(query)}&size=3&format=json`
       );
@@ -577,7 +599,6 @@ apiRouter.get('/science/lookup', async (req: Request, res: Response) => {
         return;
       }
     } else if (type === 'pdb') {
-      // RCSB PDB search
       const pdbRes = await fetch(
         `https://data.rcsb.org/rest/v1/core/entry/${encodeURIComponent(query.toUpperCase())}`
       );
@@ -599,7 +620,6 @@ apiRouter.get('/science/lookup', async (req: Request, res: Response) => {
         return;
       }
     } else if (type === 'pubmed') {
-      // NCBI E-utilities esearch
       const esearchRes = await fetch(
         `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(query)}&retmode=json&retmax=3`
       );
@@ -631,43 +651,40 @@ apiRouter.get('/science/lookup', async (req: Request, res: Response) => {
 
     sendJson(res, 200, { results: [] });
   } catch (error: any) {
-    console.error('Science lookup error:', error);
-    sendJson(res, 500, { error: error.message || 'Gagal mencari data sains.' });
+    const cleanErr = redactError(error, 'Gagal mencari data sains.');
+    safeLog('science_lookup_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
+    sendJson(res, 500, { error: cleanErr });
   }
 });
 
 // Synthesize Structured Memory Summary ("Ringkasan memori")
-apiRouter.post('/memory-summary', async (req: Request, res: Response) => {
+apiRouter.post('/memory-summary', createSecurityMiddleware('tools'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const {
-      memories = [],
-      userName = '',
-      conversationTitles = [],
-      recentExcerpts = [],
-      language = 'Indonesia',
-    } = req.body || {};
+    const parsed = memorySummarySchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: 'Payload ringkasan memori tidak valid.' });
+      return;
+    }
 
-    const result = await generateMemorySummarySections({
-      memories: Array.isArray(memories) ? memories : [],
-      userName: typeof userName === 'string' ? userName : '',
-      conversationTitles: Array.isArray(conversationTitles) ? conversationTitles : [],
-      recentExcerpts: Array.isArray(recentExcerpts) ? recentExcerpts : [],
-      language: language === 'English' ? 'English' : 'Indonesia',
-    });
+    const result = await generateMemorySummarySections(parsed.data);
 
     sendJson(res, 200, result);
   } catch (error: any) {
-    console.error('Memory summary error:', error);
-    sendJson(res, 500, {
-      error: error?.message || 'Gagal menyusun ringkasan memori.',
-    });
+    const cleanErr = redactError(error, 'Gagal menyusun ringkasan memori.');
+    safeLog('memory_summary_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
+    sendJson(res, 500, { error: cleanErr });
   }
 });
 
 // Import Skill from GitHub URL (SKILL.md / .md / .json / repo tree)
-apiRouter.post('/skills/import-github', async (req: Request, res: Response) => {
+apiRouter.post('/skills/import-github', createSecurityMiddleware('tools'), async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const rawUrl = String(req.body?.url || '').trim();
+    const bodyParsed = githubImportSchema.safeParse(req.body || {});
+    if (!bodyParsed.success) {
+      sendJson(res, 400, { ok: false, error: 'URL GitHub wajib diisi.' });
+      return;
+    }
+    const rawUrl = bodyParsed.data.url;
     let parsedUrl: URL;
     try {
       parsedUrl = new URL(rawUrl);
@@ -696,6 +713,7 @@ apiRouter.post('/skills/import-github', async (req: Request, res: Response) => {
       const timer = setTimeout(() => controller.abort(), 9000);
       try {
         const response = await fetch(target, {
+          redirect: 'error',
           signal: controller.signal,
           headers: {
             'User-Agent': 'Maria-AI-Skill-Importer/1.0',
@@ -906,10 +924,11 @@ apiRouter.post('/skills/import-github', async (req: Request, res: Response) => {
       error: 'SKILL.md tidak ditemukan di URL GitHub tersebut. Coba tempel link langsung ke file SKILL.md atau .md-nya.',
     });
   } catch (err: any) {
-    console.error('GitHub skill import error:', err);
+    const cleanErr = redactError(err, 'Gagal mengimpor skill dari GitHub.');
+    safeLog('github_import_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
     sendJson(res, 500, {
       ok: false,
-      error: err?.message || 'Gagal mengimpor skill dari GitHub.',
+      error: cleanErr,
     });
   }
 });

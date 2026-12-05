@@ -21,6 +21,7 @@ import {
 } from '../lib/libraryStore.ts';
 import { getOriginalMedia } from '../lib/mediaUtils.ts';
 import { MediaLightboxModal, LightboxMedia } from './MediaLightboxModal.tsx';
+import { authFetch } from '../lib/security.ts';
 
 export interface GalleryImageRecord {
   id: string;
@@ -170,7 +171,7 @@ export const ImagesArea: React.FC<ImagesAreaProps> = React.memo(
       setErrorMsg(null);
 
       try {
-        const res = await fetch('/api/generate-image', {
+        const res = await authFetch('/api/generate-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

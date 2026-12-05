@@ -20,6 +20,7 @@ import {
   loadStudySets,
   saveStudySets,
 } from '../lib/workspaceStore.ts';
+import { authFetch } from '../lib/security.ts';
 
 interface QuizQuestion {
   question: string;
@@ -81,7 +82,7 @@ Balas HANYA dalam format JSON array valid tanpa markdown fence atau penjelasan t
 [{"front":"Istilah atau pertanyaan singkat","back":"Penjelasan jelas dan ringkas"}]`;
 
       try {
-        const res = await fetch('/api/chat', {
+        const res = await authFetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -165,7 +166,7 @@ Balas HANYA dalam format JSON array valid tanpa teks tambahan:
 [{"question":"...","options":["A","B","C","D"],"correctIndex":0,"explanation":"Penjelasan singkat mengapa jawaban benar"}]`;
 
       try {
-        const res = await fetch('/api/chat', {
+        const res = await authFetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

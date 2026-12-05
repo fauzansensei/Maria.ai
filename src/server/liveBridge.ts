@@ -14,9 +14,20 @@ import {
   type DeviceTimeInfo,
 } from './gemini.ts';
 import { resolveAuthoritativeDeviceTime } from '../lib/timeUtils.ts';
+import {
+  checkTierRateLimit,
+  flagInjection,
+  redactError,
+  safeHashId,
+  safeLog,
+  scrubModelOutput,
+  verifyFirebaseIdTokenString,
+  wrapUntrusted,
+} from './security/index.ts';
 
 interface LiveSetupPayload {
   type: 'setup';
+  authToken?: string;
   voiceName?: string;
   customInstruction?: string;
   userMemories?: string;
@@ -436,7 +447,13 @@ export function attachLiveWebSocketServer(httpServer: Server) {
     }
   });
 
-  wss.on('connection', (clientWs: WebSocket) => {
+  wss.on('connection', (clientWs: WebSocket, request: any) => {
+    const fwd = request?.headers?.['x-forwarded-for'];
+    const rawIp =
+      typeof fwd === 'string' && fwd.trim()
+        ? fwd.split(',')[0].trim()
+        : request?.socket?.remoteAddress || 'unknown';
+    const ipHash = safeHashId(rawIp);
     let sessionPromise: Promise<Session> | null = null;
     let activeSession: Session | null = null;
     let isClosing = false;
@@ -470,7 +487,7 @@ export function attachLiveWebSocketServer(httpServer: Server) {
       }
     };
 
-    const initializeLiveSession = (setup?: LiveSetupPayload) => {
+    const initializeLiveSession = async (setup?: LiveSetupPayload) => {
       if (sessionPromise || isClosing) return;
       if (setup?.deviceTime) {
         latestDeviceTime = setup.deviceTime;
@@ -480,15 +497,47 @@ export function attachLiveWebSocketServer(httpServer: Server) {
         setupTimer = null;
       }
 
+      let actorKey = `g:${ipHash}`;
+      let authenticated = false;
+      if (setup?.authToken && typeof setup.authToken === 'string') {
+        try {
+          const verified = await verifyFirebaseIdTokenString(setup.authToken);
+          authenticated = true;
+          actorKey = `u:${safeHashId(verified.uid)}`;
+        } catch {
+          sendJson(clientWs, { type: 'error', error: 'Sesi login tidak valid untuk Maria Live.' });
+          cleanup();
+          try {
+            clientWs.close();
+          } catch {}
+          return;
+        }
+      }
+
+      const rl = await checkTierRateLimit(
+        { authenticated, uid: authenticated ? actorKey : null, actorKey, ipHash },
+        'chat'
+      );
+      if (!rl.allowed) {
+        safeLog('live_ws_rate_limited', actorKey, { retryAfterSec: rl.retryAfterSec }, 'warn');
+        sendJson(clientWs, {
+          type: 'error',
+          error: `Terlalu banyak sesi Maria Live. Coba lagi dalam ${rl.retryAfterSec} detik.`,
+        });
+        cleanup();
+        try {
+          clientWs.close();
+        } catch {}
+        return;
+      }
+
       let ai;
       try {
         ai = getGeminiLiveClient('v1beta');
       } catch (err: any) {
         sendJson(clientWs, {
           type: 'error',
-          error:
-            err?.message ||
-            'Konfigurasi GEMINI_API_KEY server belum tersedia untuk Maria Live.',
+          error: redactError(err, 'Konfigurasi GEMINI_API_KEY server belum tersedia untuk Maria Live.'),
         });
         cleanup();
         try {
@@ -519,7 +568,7 @@ export function attachLiveWebSocketServer(httpServer: Server) {
         : 'BAHASA WAJIB: Anda WAJIB berbicara, menyapa, dan menjawab dalam Bahasa Indonesia yang natural dan fasih. Jangan kembali ke bahasa Inggris/default Google kecuali pengguna secara eksplisit berbicara dalam Bahasa Inggris atau meminta terjemahan.';
 
       const contextBlock = setup?.recentContext?.trim()
-        ? `\n\nKONTEKS PERCAKAPAN SEBELUMNYA DI ROOM CHAT INI:\n${setup.recentContext.trim()}`
+        ? `\n\nKONTEKS PERCAKAPAN SEBELUMNYA DI ROOM CHAT INI:\n${wrapUntrusted(setup.recentContext.trim().slice(0, 8000), 'live_chat_context')}`
         : '';
 
       const translationHint = setup?.liveTranslation
@@ -671,7 +720,7 @@ export function attachLiveWebSocketServer(httpServer: Server) {
               sess.sendToolResponse({ functionResponses });
             }
           } catch (err) {
-            console.error('Failed to send Live tool response:', err);
+            safeLog('live_tool_response_error', ipHash, { err: redactError(err) }, 'error');
           }
         }
       };
@@ -725,7 +774,7 @@ export function attachLiveWebSocketServer(httpServer: Server) {
               if (content.outputTranscription?.text) {
                 sendJson(clientWs, {
                   type: 'outputTranscript',
-                  text: content.outputTranscription.text,
+                  text: scrubModelOutput(content.outputTranscription.text),
                 });
               }
 
@@ -748,10 +797,11 @@ export function attachLiveWebSocketServer(httpServer: Server) {
               }
             },
             onerror: (err: any) => {
-              const msg =
-                err?.message ||
-                'Koneksi sesi Gemini Live terputus atau mengalami kendala.';
-              console.error('Gemini Live session error:', msg);
+              const msg = redactError(
+                err,
+                'Koneksi sesi Gemini Live terputus atau mengalami kendala.'
+              );
+              safeLog('live_session_error', ipHash, { err: msg }, 'error');
               emitErrorOnce(msg);
             },
             onclose: (event: any) => {
@@ -777,10 +827,11 @@ export function attachLiveWebSocketServer(httpServer: Server) {
           return session;
         })
         .catch((err: any) => {
-          const msg =
-            err?.message ||
-            'Gagal terhubung ke layanan suara Maria Live (gemini-3.8-live).';
-          console.error('Failed to connect Gemini Live:', msg);
+          const msg = redactError(
+            err,
+            'Gagal terhubung ke layanan suara Maria Live (gemini-3.8-live).'
+          );
+          safeLog('live_connect_failed', ipHash, { err: msg }, 'error');
           emitErrorOnce(msg);
           cleanup();
           return null as unknown as Session;
@@ -805,7 +856,7 @@ export function attachLiveWebSocketServer(httpServer: Server) {
       }
 
       if (parsed?.type === 'setup') {
-        initializeLiveSession(parsed as LiveSetupPayload);
+        void initializeLiveSession(parsed as LiveSetupPayload);
         return;
       }
 
@@ -823,22 +874,22 @@ export function attachLiveWebSocketServer(httpServer: Server) {
       }
 
       if (!sessionPromise) {
-        initializeLiveSession();
+        void initializeLiveSession();
       }
 
       if (!sessionPromise) return;
 
       sessionPromise
         .then((session) => {
-          if (isClosing) return;
-          if (parsed?.type === 'audio' && parsed.data) {
+          if (isClosing || !session) return;
+          if (parsed?.type === 'audio' && typeof parsed.data === 'string') {
             session.sendRealtimeInput({
               audio: {
                 data: parsed.data,
                 mimeType: parsed.mimeType || 'audio/pcm;rate=16000',
               },
             });
-          } else if (parsed?.type === 'video' && parsed.data) {
+          } else if (parsed?.type === 'video' && typeof parsed.data === 'string') {
             session.sendRealtimeInput({
               video: {
                 data: parsed.data,
@@ -846,8 +897,12 @@ export function attachLiveWebSocketServer(httpServer: Server) {
               },
             });
           } else if (parsed?.type === 'text' && typeof parsed.text === 'string' && parsed.text.trim()) {
+            const trimmed = parsed.text.trim().slice(0, 6000);
+            if (flagInjection(trimmed).flagged) {
+              safeLog('live_ws_injection_flagged', ipHash, {}, 'warn');
+            }
             session.sendRealtimeInput({
-              text: parsed.text.trim(),
+              text: trimmed,
             });
           }
         })

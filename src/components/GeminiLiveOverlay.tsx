@@ -33,6 +33,7 @@ import {
 import { generateImageThumbnail, readFileAsDataUrl } from '../lib/mediaUtils.ts';
 import { captureAppViewportToDataUrl } from '../lib/appScreenCapture.ts';
 import { speechService } from '../lib/speechService.ts';
+import { authFetch, getAuthBearerToken } from '../lib/security.ts';
 import { VOICE_PERSONAS } from '../constants.ts';
 import { GeminiLiveOrb } from './GeminiLiveOrb.tsx';
 import { MariaCharacter2D, type MariaCharacterState } from './MariaCharacter2D.tsx';
@@ -477,7 +478,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       try {
         const cfg = liveConfigRef.current;
         const frame = payload.imageBase64 || captureCurrentVideoFrameBase64();
-        const res = await fetch('/api/live-turn', {
+        const res = await authFetch('/api/live-turn', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -1153,12 +1154,15 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
             }
           }, 4800);
 
-          ws.onopen = () => {
+          ws.onopen = async () => {
             if (isSessionCancelled || isUnmountedRef.current || isClosingRef.current) return;
             const cfg = liveConfigRef.current;
+            const authToken = await getAuthBearerToken().catch(() => null);
+            if (isSessionCancelled || isUnmountedRef.current || isClosingRef.current) return;
             ws.send(
               JSON.stringify({
                 type: 'setup',
+                ...(authToken ? { authToken } : {}),
                 voiceName: activeVoiceRef.current || cfg.voiceName || 'Aoede',
                 customInstruction: cfg.customInstruction,
                 userMemories: cfg.userMemories,
@@ -1804,7 +1808,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       setIsGeneratingBoardImage(true);
       setRobotExpression('thinking');
       try {
-        const res = await fetch('/api/live-visual-image', {
+        const res = await authFetch('/api/live-visual-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

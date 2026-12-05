@@ -21,6 +21,7 @@ import {
   loadNotebooks,
   saveNotebooks,
 } from '../lib/workspaceStore.ts';
+import { authFetch } from '../lib/security.ts';
 
 interface NotebookAreaProps {
   onBackToChat: () => void;
@@ -181,7 +182,7 @@ export const NotebookArea: React.FC<NotebookAreaProps> = React.memo(
       }
 
       try {
-        const res = await fetch('/api/chat', {
+        const res = await authFetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

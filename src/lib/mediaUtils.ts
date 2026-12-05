@@ -1,4 +1,5 @@
 // Media & File utilities for upload, thumbnail generation, base64 conversions, and full-resolution IndexedDB caching
+import { authFetch } from './security.ts';
 
 export function formatBytes(bytes: number, decimals: number = 1): string {
   if (bytes === 0) return '0 B';
@@ -144,7 +145,7 @@ export async function uploadMediaToGemini(
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         if (attempt > 0) await new Promise((r) => setTimeout(r, 500));
-        const res = await fetch(
+        const res = await authFetch(
           `/api/upload-media/chunk?uploadId=${encodeURIComponent(uploadId)}&chunkIndex=${i}&totalChunks=${totalChunks}`,
           {
             method: 'POST',
@@ -167,7 +168,7 @@ export async function uploadMediaToGemini(
     }
   }
 
-  const finRes = await fetch('/api/upload-media/finalize', {
+  const finRes = await authFetch('/api/upload-media/finalize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

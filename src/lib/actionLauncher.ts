@@ -1,5 +1,6 @@
 // Action Launcher & Windows Open Engine for Maria AI
 // Auto-launches apps & external sites (YouTube Music, Discord, Spotify, YouTube, etc.) matching user intent
+import { launchActionSchema, sanitizeExternalLaunchUrl } from './security.ts';
 
 export interface LaunchAction {
   type: 'youtube_music' | 'youtube' | 'discord' | 'spotify' | 'web';
@@ -226,18 +227,14 @@ export function detectLaunchAction(text: string): LaunchAction | null {
   );
   if (urlMatch && urlMatch[1]) {
     const rawUrl = urlMatch[1];
-    const fullUrl = rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`;
-    let domain = '';
-    try {
-      domain = new URL(fullUrl).hostname;
-    } catch {
-      domain = rawUrl;
-    }
+    const safeUrl = sanitizeExternalLaunchUrl(rawUrl.startsWith('http') ? rawUrl : `https://${rawUrl}`);
+    if (!safeUrl) return null;
+    const domain = new URL(safeUrl).hostname;
     return {
       type: 'web',
       title: domain,
       subtitle: domain,
-      url: fullUrl,
+      url: safeUrl,
       statusText: `Membuka ${domain}`,
       icon: 'web',
     };
@@ -246,16 +243,14 @@ export function detectLaunchAction(text: string): LaunchAction | null {
   // 6. Direct URL pasted
   const directUrlMatch = text.match(/(https?:\/\/[^\s\)]+)/i);
   if (directUrlMatch && directUrlMatch[1]) {
-    const fullUrl = directUrlMatch[1];
-    let domain = fullUrl;
-    try {
-      domain = new URL(fullUrl).hostname;
-    } catch {}
+    const safeUrl = sanitizeExternalLaunchUrl(directUrlMatch[1]);
+    if (!safeUrl) return null;
+    const domain = new URL(safeUrl).hostname;
     return {
       type: 'web',
       title: domain,
       subtitle: domain,
-      url: fullUrl,
+      url: safeUrl,
       statusText: `Membuka ${domain}`,
       icon: 'web',
     };
@@ -270,16 +265,23 @@ export function detectLaunchAction(text: string): LaunchAction | null {
 export function executeLaunch(action: LaunchAction): boolean {
   if (typeof window === 'undefined') return false;
 
+  const validated = launchActionSchema.safeParse(action);
+  if (!validated.success) {
+    return false;
+  }
+  const safeTargetUrl = sanitizeExternalLaunchUrl(validated.data.url);
+  if (!safeTargetUrl) return false;
+
   try {
     // 1. First attempt: standard window.open in new tab
-    const win = window.open(action.url, '_blank', 'noopener,noreferrer');
+    const win = window.open(safeTargetUrl, '_blank', 'noopener,noreferrer');
     if (win && !win.closed) {
       return true;
     }
 
     // 2. Second attempt (especially for mobile browsers): trigger simulated user anchor click
     const link = document.createElement('a');
-    link.href = action.url;
+    link.href = safeTargetUrl;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.style.display = 'none';

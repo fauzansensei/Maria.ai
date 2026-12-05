@@ -23,6 +23,7 @@ import {
   uploadMediaToGemini,
 } from '../lib/mediaUtils.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
+import { authFetch } from '../lib/security.ts';
 
 interface StoryboardScene {
   sceneNumber: number;
@@ -129,7 +130,7 @@ Balas HANYA dalam format JSON array valid tanpa teks tambahan:
 [{"sceneNumber":1,"title":"Judul singkat adegan","visualDescription":"Deskripsi adegan detail","cameraAndAudio":"Sudut kamera, pencahayaan & narasi/audio","imagePrompt":"Detailed English visual prompt for generating this scene keyframe"}]`;
 
       try {
-        const res = await fetch('/api/chat', {
+        const res = await authFetch('/api/chat', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -174,7 +175,7 @@ Balas HANYA dalam format JSON array valid tanpa teks tambahan:
       );
 
       try {
-        const res = await fetch('/api/generate-image', {
+        const res = await authFetch('/api/generate-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

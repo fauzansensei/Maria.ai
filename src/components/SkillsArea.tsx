@@ -29,6 +29,7 @@ import {
 } from '../lib/workspaceStore.ts';
 import { parseSkillDocument } from '../lib/skillParser.ts';
 import { SidebarView } from './Sidebar.tsx';
+import { authFetch } from '../lib/security.ts';
 
 interface SkillsAreaProps {
   settings: UserSettings;
@@ -354,7 +355,7 @@ export const SkillsArea: React.FC<SkillsAreaProps> = React.memo(
       setIsImporting(true);
 
       try {
-        const res = await fetch('/api/skills/import-github', {
+        const res = await authFetch('/api/skills/import-github', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url: urlToFetch }),

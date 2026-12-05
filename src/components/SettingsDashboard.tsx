@@ -76,6 +76,7 @@ import {
   formatBytes,
 } from '../lib/mediaUtils.ts';
 import { MediaLightboxModal, LightboxMedia } from './MediaLightboxModal.tsx';
+import { authFetch } from '../lib/security.ts';
 
 interface SettingsDashboardProps {
   isOpen: boolean;
@@ -2038,7 +2039,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                               (settings.username && settings.username.toLowerCase() !== 'user'
                                 ? settings.username.trim()
                                 : '');
-                            const res = await fetch('/api/memory-summary', {
+                            const res = await authFetch('/api/memory-summary', {
                               method: 'POST',
                               headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify({
