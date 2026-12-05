@@ -1,13 +1,3 @@
-import { initializeApp } from 'firebase/app';
-import {
-  getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  signOut,
-  User,
-} from 'firebase/auth';
 import {
   initializeFirestore,
   getFirestore,
@@ -20,15 +10,21 @@ import {
   updateDoc,
   setLogLevel,
 } from 'firebase/firestore';
+import type { User } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import {
+  app,
+  auth,
+  googleProvider,
+  loginWithGoogle,
+  logoutUser,
+  resolveRedirectSignIn,
+} from './firebaseAuth.ts';
 
 // Silence verbose internal Firestore offline/retry warnings
 try {
   setLogLevel('silent');
 } catch {}
-
-// Initialize Firebase App
-const app = initializeApp(firebaseConfig);
 
 // Initialize with in-memory cache and auto-detecting transport
 try {
@@ -46,9 +42,7 @@ try {
 
 // CRITICAL: The app will break without this line
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+export { auth, googleProvider, loginWithGoogle, logoutUser, resolveRedirectSignIn };
 
 // Standard Operation Types for security audit error handling
 export enum OperationType {
@@ -117,7 +111,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Test connection on app boot
+// Test connection on demand (never eagerly on anonymous boot)
 export async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection')).catch(() => {
@@ -127,7 +121,6 @@ export async function testConnection() {
     // Client operates in offline cache mode until backend is reached
   }
 }
-testConnection();
 
 // Sync user profile safely while respecting Firestore security rules on create vs update
 export async function syncUserProfile(user: User): Promise<void> {
@@ -157,59 +150,6 @@ export async function syncUserProfile(user: User): Promise<void> {
     }
   } catch (err) {
     console.warn('Failed to sync user profile to Firestore:', err);
-  }
-}
-
-export async function resolveRedirectSignIn(): Promise<User | null> {
-  try {
-    const result = await getRedirectResult(auth);
-    if (result?.user) {
-      await syncUserProfile(result.user);
-      return result.user;
-    }
-  } catch (err) {
-    console.warn('Redirect sign-in resolution notice:', err);
-  }
-  return null;
-}
-
-// Auth Helpers (popup with automatic redirect fallback for mobile/WebView browsers)
-export async function loginWithGoogle(): Promise<User | null> {
-  try {
-    const result = await signInWithPopup(auth, googleProvider);
-    if (result.user) {
-      await syncUserProfile(result.user);
-    }
-    return result.user;
-  } catch (error: any) {
-    const code = String(error?.code || '');
-    if (
-      code === 'auth/popup-blocked' ||
-      code === 'auth/operation-not-supported-in-this-environment'
-    ) {
-      await signInWithRedirect(auth, googleProvider);
-      return null;
-    }
-    if (
-      code === 'auth/unauthorized-domain' ||
-      code === 'auth/popup-closed-by-user' ||
-      code === 'auth/cancelled-popup-request' ||
-      code === 'auth/network-request-failed'
-    ) {
-      console.warn('Google sign-in notice:', code);
-    } else {
-      console.error('Error signing in with Google:', error);
-    }
-    throw error;
-  }
-}
-
-export async function logoutUser(): Promise<void> {
-  try {
-    await signOut(auth);
-  } catch (error) {
-    console.error('Error signing out:', error);
-    throw error;
   }
 }
 

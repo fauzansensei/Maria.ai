@@ -77,22 +77,21 @@ import {
   extractBase64,
   uploadMediaToGemini,
 } from './lib/mediaUtils.ts';
-import {
-  subscribeConversations,
-  subscribeMessages,
-  createConversation,
-  addMessage,
-  updateMessage,
-  deleteMessage,
-  deleteConversation,
-  updateConversation,
-  getUserProfile,
-  getConversationMessages,
-  subscribeLibraryItems,
-  saveLibraryItemToCloud,
-  deleteLibraryItemFromCloud,
-  restoreArchivedConversation,
-} from './lib/firestoreService.ts';
+let firestoreServicePromise: Promise<typeof import('./lib/firestoreService.ts')> | null = null;
+const getFirestoreService = () => {
+  if (!firestoreServicePromise) {
+    firestoreServicePromise = import('./lib/firestoreService.ts');
+  }
+  return firestoreServicePromise;
+};
+
+let pluginsCatalogPromise: Promise<typeof import('./lib/pluginsCatalog.ts')> | null = null;
+const getPluginsCatalog = () => {
+  if (!pluginsCatalogPromise) {
+    pluginsCatalogPromise = import('./lib/pluginsCatalog.ts');
+  }
+  return pluginsCatalogPromise;
+};
 import {
   LibraryItem,
   loadLibraryItems,
@@ -114,7 +113,6 @@ import {
   loadNotebooks,
   saveNotebooks,
 } from './lib/workspaceStore.ts';
-import { buildActiveConnectorsPayload } from './lib/pluginsCatalog.ts';
 import {
   NetworkSnapshot,
   ConnectionUiStatus,
@@ -495,7 +493,8 @@ function AppContent() {
     syncedThemeUidRef.current = user.uid;
 
     const themeBeforeFetch = localStorage.getItem('maria_theme');
-    getUserProfile(user.uid)
+    getFirestoreService()
+      .then((fs) => fs.getUserProfile(user.uid))
       .then((profile) => {
         const themeNow = localStorage.getItem('maria_theme');
         if (profile?.theme && themeNow === themeBeforeFetch) {
@@ -533,18 +532,30 @@ function AppContent() {
       setConversations((prev) => (prev.length === 0 ? cachedConvs : prev));
     }
 
-    const unsubscribe = subscribeConversations(
-      user.uid,
-      (convs) => {
-        setConversations(convs);
-        cacheConversationsLocally(user.uid, convs);
-      },
-      (err) => {
-        console.warn('Conversations Firestore sync fallback:', err);
-      }
-    );
+    let active = true;
+    let unsubscribe = () => {};
+    getFirestoreService()
+      .then((fs) => {
+        if (!active) return;
+        unsubscribe = fs.subscribeConversations(
+          user.uid,
+          (convs) => {
+            setConversations(convs);
+            cacheConversationsLocally(user.uid, convs);
+          },
+          (err) => {
+            console.warn('Conversations Firestore sync fallback:', err);
+          }
+        );
+      })
+      .catch((err) => {
+        console.warn('Conversations Firestore sync init warning:', err);
+      });
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [user]);
 
   // 2b. Sync Persistent Maria Library (local cache + Firestore cloud sync)
@@ -558,18 +569,28 @@ function AppContent() {
       return () => unsubLocal();
     }
 
-    const unsubCloud = subscribeLibraryItems(
-      user.uid,
-      (remoteItems) => {
-        const merged = mergeRemoteLibraryItems(remoteItems);
-        setLibraryItems(merged);
-      },
-      (err) => {
-        console.warn('Library Firestore sync warning:', err);
-      }
-    );
+    let active = true;
+    let unsubCloud = () => {};
+    getFirestoreService()
+      .then((fs) => {
+        if (!active) return;
+        unsubCloud = fs.subscribeLibraryItems(
+          user.uid,
+          (remoteItems) => {
+            const merged = mergeRemoteLibraryItems(remoteItems);
+            setLibraryItems(merged);
+          },
+          (err) => {
+            console.warn('Library Firestore sync warning:', err);
+          }
+        );
+      })
+      .catch((err) => {
+        console.warn('Library Firestore init warning:', err);
+      });
 
     return () => {
+      active = false;
       unsubLocal();
       unsubCloud();
     };
@@ -613,9 +634,14 @@ function AppContent() {
       return Date.now();
     };
 
-    const unsubscribe = subscribeMessages(
-      activeConvId,
-      (msgs) => {
+    let active = true;
+    let unsubscribe = () => {};
+    getFirestoreService()
+      .then((fs) => {
+        if (!active) return;
+        unsubscribe = fs.subscribeMessages(
+          activeConvId,
+          (msgs) => {
         setMessages((prev) => {
           const seenIds = new Set<string>();
           const merged: Message[] = [];
@@ -665,9 +691,16 @@ function AppContent() {
       (err) => {
         console.warn('Messages Firestore sync fallback:', err);
       }
-    );
+        );
+      })
+      .catch((err) => {
+        console.warn('Messages Firestore init warning:', err);
+      });
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [user?.uid, activeConvId]);
 
   // Persist active conversation messages locally so offline reloads keep chat history readable
@@ -748,7 +781,8 @@ function AppContent() {
 
     try {
       if (user) {
-        await deleteConversation(convId, user.uid);
+        const fs = await getFirestoreService();
+        await fs.deleteConversation(convId, user.uid);
       }
     } catch (err) {
       console.error('Failed to delete conversation:', err);
@@ -759,7 +793,8 @@ function AppContent() {
   const handleRenameConversation = async (convId: string, newTitle: string) => {
     try {
       if (user) {
-        await updateConversation(convId, { title: newTitle });
+        const fs = await getFirestoreService();
+        await fs.updateConversation(convId, { title: newTitle });
       }
       setConversations((prev) =>
         prev.map((c) => (c.id === convId ? { ...c, title: newTitle } : c))
@@ -791,7 +826,8 @@ function AppContent() {
       if (convId === activeConvIdRef.current && messages.length > 0) {
         targetMessages = messages;
       } else if (user) {
-        targetMessages = await getConversationMessages(convId);
+        const fs = await getFirestoreService();
+        targetMessages = await fs.getConversationMessages(convId);
       } else {
         targetMessages = guestMessages;
       }
@@ -811,7 +847,8 @@ function AppContent() {
 
       upsertLibraryItem(archivedItem);
       if (user) {
-        await saveLibraryItemToCloud(user.uid, archivedItem).catch((err) => {
+        const fs = await getFirestoreService();
+        await fs.saveLibraryItemToCloud(user.uid, archivedItem).catch((err) => {
           console.warn('Cloud archive save warning:', err);
         });
       }
@@ -847,7 +884,8 @@ function AppContent() {
     markChatImagesMoved([img.id]);
     upsertLibraryItem(libItem);
     if (user) {
-      await saveLibraryItemToCloud(user.uid, libItem).catch((err) => {
+      const fs = await getFirestoreService();
+      await fs.saveLibraryItemToCloud(user.uid, libItem).catch((err) => {
         console.warn('Cloud library image save warning:', err);
       });
     }
@@ -857,6 +895,7 @@ function AppContent() {
   const handleMoveAllImagesToLibrary = async (imgs: GalleryImageRecord[]) => {
     if (imgs.length === 0) return;
     markChatImagesMoved(imgs.map((i) => i.id));
+    const fs = user ? await getFirestoreService() : null;
     for (const img of imgs) {
       const libItem = await buildSavedImageItem({
         userId: user?.uid || 'guest',
@@ -868,8 +907,8 @@ function AppContent() {
         sourceMessageId: img.sourceMessageId || img.id,
       });
       upsertLibraryItem(libItem);
-      if (user) {
-        await saveLibraryItemToCloud(user.uid, libItem).catch(() => {});
+      if (user && fs) {
+        await fs.saveLibraryItemToCloud(user.uid, libItem).catch(() => {});
       }
     }
   };
@@ -894,7 +933,8 @@ function AppContent() {
     });
     upsertLibraryItem(libItem);
     if (user) {
-      await saveLibraryItemToCloud(user.uid, libItem).catch(() => {});
+      const fs = await getFirestoreService();
+      await fs.saveLibraryItemToCloud(user.uid, libItem).catch(() => {});
     }
     showGlobalToast(
       isEnglish ? 'Image saved to Maria Library' : 'Gambar disimpan ke Pustaka Maria',
@@ -907,7 +947,8 @@ function AppContent() {
   const handleDeleteLibraryItem = async (itemId: string) => {
     removeLibraryItemLocal(itemId);
     if (user) {
-      await deleteLibraryItemFromCloud(user.uid, itemId).catch((err) => {
+      const fs = await getFirestoreService();
+      await fs.deleteLibraryItemFromCloud(user.uid, itemId).catch((err) => {
         console.warn('Cloud library delete warning:', err);
       });
     }
@@ -918,7 +959,8 @@ function AppContent() {
     const isEnglish = settings.language === 'English';
     try {
       if (user) {
-        const restoredId = await restoreArchivedConversation(user.uid, item);
+        const fs = await getFirestoreService();
+        const restoredId = await fs.restoreArchivedConversation(user.uid, item);
         activeConvIdRef.current = restoredId;
         setActiveConvId(restoredId);
         setActiveView('chat');
@@ -977,8 +1019,9 @@ function AppContent() {
 
     try {
       if (user) {
+        const fs = await getFirestoreService();
         for (const conv of toDelete) {
-          await deleteConversation(conv.id, user.uid);
+          await fs.deleteConversation(conv.id, user.uid);
         }
       }
       showGlobalToast(
@@ -1007,7 +1050,8 @@ function AppContent() {
     // If user only wanted to save in place without requesting a new AI reply
     if (!resend) {
       if (user && activeConvId) {
-        await updateMessage(activeConvId, messageId, newContent);
+        const fs = await getFirestoreService();
+        await fs.updateMessage(activeConvId, messageId, newContent);
       }
       setGuestMessages((prev) =>
         prev.map((m) => (m.id === messageId ? updatedTarget : m))
@@ -1034,11 +1078,12 @@ function AppContent() {
 
     // If logged in with active conversation, prune subsequent messages in Firestore and update the edited message
     if (user && activeConvId) {
+      const fs = await getFirestoreService();
       const subsequentMessages = currentList.slice(targetIdx + 1);
       for (const m of subsequentMessages) {
-        await deleteMessage(activeConvId, m.id).catch(() => {});
+        await fs.deleteMessage(activeConvId, m.id).catch(() => {});
       }
-      await updateMessage(activeConvId, messageId, newContent);
+      await fs.updateMessage(activeConvId, messageId, newContent);
     }
 
     try {
@@ -1123,7 +1168,8 @@ function AppContent() {
           };
 
           if (user && activeConvId) {
-            const savedId = await addMessage(activeConvId, user.uid, {
+            const fs = await getFirestoreService();
+            const savedId = await fs.addMessage(activeConvId, user.uid, {
               role: 'model',
               content: modelMessageObj.content,
               model: modelMessageObj.model,
@@ -1147,6 +1193,7 @@ function AppContent() {
       const editUserName = resolveUserAccountName(user, settings);
       const editUserMemories =
         settings.memoryEnabled !== false ? userMemoryService.getFormattedMemoryPrompt(editUserName) : '';
+      const { buildActiveConnectorsPayload } = await getPluginsCatalog();
 
       // Resilient fetch with automatic retry for transient network reconnections
       let response: Response | null = null;
@@ -1217,7 +1264,8 @@ function AppContent() {
         };
 
         if (user && activeConvId) {
-          const savedId = await addMessage(activeConvId, user.uid, {
+          const fs = await getFirestoreService();
+          const savedId = await fs.addMessage(activeConvId, user.uid, {
             role: 'model',
             content: errorNotice.content,
             model: errorNotice.model,
@@ -1262,7 +1310,8 @@ function AppContent() {
       };
 
       if (user && activeConvId) {
-        const savedId = await addMessage(activeConvId, user.uid, {
+        const fs = await getFirestoreService();
+        const savedId = await fs.addMessage(activeConvId, user.uid, {
           role: 'model',
           content: modelMessageObj.content,
           model: modelMessageObj.model,
@@ -1336,8 +1385,9 @@ function AppContent() {
     modelName: string
   ) => {
     let currentConvId = activeConvIdRef.current;
-    if (user && !currentConvId) {
-      currentConvId = await createConversation(
+    const fs = user ? await getFirestoreService() : null;
+    if (user && fs && !currentConvId) {
+      currentConvId = await fs.createConversation(
         user.uid,
         promptText.slice(0, 32) || 'Studio Gambar AI',
         'image'
@@ -1358,8 +1408,8 @@ function AppContent() {
       createdAt: new Date(),
     };
 
-    if (user && currentConvId) {
-      const savedId = await addMessage(currentConvId, user.uid, {
+    if (user && fs && currentConvId) {
+      const savedId = await fs.addMessage(currentConvId, user.uid, {
         role: 'model',
         content: modelMessageObj.content,
         model: modelMessageObj.model,
@@ -1503,6 +1553,7 @@ function AppContent() {
       // Run Firestore conversation creation & user message persistence concurrently so it never blocks AI response latency
       const userPersistPromise: Promise<string | null> = (async () => {
         if (!user || isEphemeral) return currentConvId;
+        const fs = await getFirestoreService();
         let convId = currentConvId;
         if (!convId) {
           const firstAtt = attachments?.[0];
@@ -1521,7 +1572,7 @@ function AppContent() {
             trimmed.length > 35
               ? trimmed.slice(0, 35) + '...'
               : trimmed || voiceTitle || 'Percakapan Baru';
-          convId = await createConversation(user.uid, titleSnippet, mode);
+          convId = await fs.createConversation(user.uid, titleSnippet, mode);
           currentConvId = convId;
           resolvedConvId = convId;
           activeConvIdRef.current = convId;
@@ -1534,7 +1585,7 @@ function AppContent() {
         }
 
         if (convId) {
-          const savedUserMsgId = await addMessage(convId, user.uid, {
+          const savedUserMsgId = await fs.addMessage(convId, user.uid, {
             role: 'user',
             content,
             attachments: attachments?.map((a) => ({
@@ -1611,7 +1662,8 @@ function AppContent() {
         };
 
         if (user && persistedConvId && !isEphemeral) {
-          const savedId = await addMessage(persistedConvId, user.uid, {
+          const fs = await getFirestoreService();
+          const savedId = await fs.addMessage(persistedConvId, user.uid, {
             role: 'model',
             content: modelMessageObj.content,
             model: modelMessageObj.model,
@@ -1806,6 +1858,7 @@ function AppContent() {
       let streamGroundingLinks: any[] = [];
 
       const allowEmojis = shouldAllowEmojis(settings);
+      const { buildActiveConnectorsPayload } = await getPluginsCatalog();
       const activeConnectors = buildActiveConnectorsPayload(settings.enabledPlugins || []);
 
       let definitiveStreamError: string | null = null;
@@ -1958,7 +2011,8 @@ function AppContent() {
 
             const persistedConvId = await userPersistPromise.catch(() => null);
             if (user && persistedConvId && !isEphemeral) {
-              const savedAiId = await addMessage(persistedConvId, user.uid, {
+              const fs = await getFirestoreService();
+              const savedAiId = await fs.addMessage(persistedConvId, user.uid, {
                 role: 'model',
                 content: fullText,
                 model: streamModel,
@@ -2044,7 +2098,8 @@ function AppContent() {
           );
           const persistedConvId = await userPersistPromise.catch(() => null);
           if (user && persistedConvId && !isEphemeral) {
-            await addMessage(persistedConvId, user.uid, {
+            const fs = await getFirestoreService();
+            await fs.addMessage(persistedConvId, user.uid, {
               role: 'model',
               content: fullText,
               model: streamModel,
@@ -2166,7 +2221,8 @@ function AppContent() {
         };
 
         if (user && persistedConvId && !isEphemeral) {
-          const savedId = await addMessage(persistedConvId, user.uid, {
+          const fs = await getFirestoreService();
+          const savedId = await fs.addMessage(persistedConvId, user.uid, {
             role: 'model',
             content: modelMessageObj.content,
             model: modelMessageObj.model,
@@ -2225,7 +2281,8 @@ function AppContent() {
       };
 
       if (user && resolvedConvId && !isEphemeral) {
-        const savedId = await addMessage(resolvedConvId, user.uid, {
+        const fs = await getFirestoreService();
+        const savedId = await fs.addMessage(resolvedConvId, user.uid, {
           role: 'model',
           content: errorMessageObj.content,
           model: 'system',
@@ -2334,7 +2391,8 @@ function AppContent() {
       if (!liveConvCreatePromiseRef.current) {
         const titleSnippet =
           cleanText.length > 35 ? cleanText.slice(0, 35) + '...' : cleanText || 'Maria Live';
-        liveConvCreatePromiseRef.current = createConversation(user.uid, titleSnippet, 'general')
+        liveConvCreatePromiseRef.current = getFirestoreService()
+          .then((fs) => fs.createConversation(user.uid, titleSnippet, 'general'))
           .then((newId) => {
             activeConvIdRef.current = newId;
             setActiveConvId(newId);
@@ -2368,7 +2426,8 @@ function AppContent() {
     if (!user || isEphemeral || !convId) {
       setGuestMessages((prev) => [...prev, msgObj]);
     } else {
-      await addMessage(convId, user.uid, {
+      const fs = await getFirestoreService();
+      await fs.addMessage(convId, user.uid, {
         role,
         content: cleanText,
         ...(role === 'model' ? { model: 'gemini-3.8-live' } : {}),

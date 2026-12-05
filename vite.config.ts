@@ -19,8 +19,20 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('firebase')) return 'vendor-firebase';
-            if (id.includes('three')) return 'vendor-three';
+            if (!id.includes('node_modules')) return;
+            if (
+              id.includes('firebase/firestore') ||
+              id.includes('@firebase/firestore') ||
+              id.includes('@firebase/webchannel')
+            ) {
+              return 'vendor-firebase-firestore';
+            }
+            if (id.includes('/firebase/') || id.includes('@firebase/')) {
+              return 'vendor-firebase-auth';
+            }
+            if (id.includes('/three/') || id.includes('\\three\\')) {
+              return 'vendor-three';
+            }
             if (
               /node_modules[\\/](react|react-dom|scheduler)([\\/]|$)/.test(id)
             ) {

@@ -1,12 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { User, onAuthStateChanged } from 'firebase/auth';
-import {
-  auth,
-  loginWithGoogle,
-  logoutUser,
-  resolveRedirectSignIn,
-  syncUserProfile,
-} from '../lib/firebase.ts';
+import type { User } from 'firebase/auth';
 
 interface AuthContextType {
   user: User | null;
@@ -19,12 +12,20 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
-  loading: true,
+  loading: false,
   signIn: async () => {},
   signOut: async () => {},
   error: null,
   clearError: () => {},
 });
+
+let firebaseAuthPromise: Promise<typeof import('../lib/firebaseAuth.ts')> | null = null;
+const loadFirebaseAuth = () => {
+  if (!firebaseAuthPromise) {
+    firebaseAuthPromise = import('../lib/firebaseAuth.ts');
+  }
+  return firebaseAuthPromise;
+};
 
 function formatAuthErrorMessage(err: any): string {
   const code = String(err?.code || '');
@@ -51,34 +52,55 @@ function formatAuthErrorMessage(err: any): string {
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
+    let unsubscribe = () => {};
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let rafId: number | null = null;
 
-    resolveRedirectSignIn().catch(() => {});
+    const initAuth = async () => {
+      try {
+        const fbAuth = await loadFirebaseAuth();
+        if (!mounted) return;
 
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      (currentUser) => {
-        if (!mounted) return;
-        setUser(currentUser);
-        setLoading(false);
-        if (currentUser) {
-          syncUserProfile(currentUser).catch(() => {});
-        }
-      },
-      (err) => {
-        console.error('Auth state change error:', err);
-        if (!mounted) return;
-        setError(formatAuthErrorMessage(err));
-        setLoading(false);
+        fbAuth.resolveRedirectSignIn().catch(() => {});
+
+        unsubscribe = fbAuth.onAuthStateChanged(
+          fbAuth.auth,
+          (currentUser) => {
+            if (!mounted) return;
+            setUser(currentUser);
+            setLoading(false);
+            if (currentUser) {
+              import('../lib/firebase.ts')
+                .then((fb) => fb.syncUserProfile(currentUser))
+                .catch(() => {});
+            }
+          },
+          (err) => {
+            console.error('Auth state change error:', err);
+            if (!mounted) return;
+            setError(formatAuthErrorMessage(err));
+            setLoading(false);
+          }
+        );
+      } catch (err) {
+        console.warn('Deferred auth initialization notice:', err);
       }
-    );
+    };
+
+    // Defer Firebase Auth initialization until after first paint to protect mobile FCP/LCP
+    rafId = requestAnimationFrame(() => {
+      timerId = setTimeout(initAuth, 120);
+    });
 
     return () => {
       mounted = false;
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (timerId !== null) clearTimeout(timerId);
       unsubscribe();
     };
   }, []);
@@ -86,6 +108,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signIn = async () => {
     try {
       setError(null);
+      const { loginWithGoogle } = await loadFirebaseAuth();
       await loginWithGoogle();
     } catch (err: any) {
       const code = String(err?.code || '');
@@ -106,6 +129,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async () => {
     try {
       setError(null);
+      const { logoutUser } = await loadFirebaseAuth();
       await logoutUser();
     } catch (err: any) {
       console.error('Sign out error:', err);
