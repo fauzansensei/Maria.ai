@@ -7,9 +7,9 @@ interface MariaStarburstEmblemProps {
 }
 
 /**
- * Minimalist 3D glowing orbital clock-disc emblem for active Maria AI responses.
- * Recreates the luminous cobalt-blue outer halo, sweeping crescent ring arcs,
- * morphing liquid teardrop hand, and 3D perspective tilt using GPU-only transforms.
+ * Segmented luminous orbital HUD barrier emblem for active Maria AI responses.
+ * Features dual asymmetric sweeping outer energy arcs, segmented orbital wisps,
+ * and a counter-rotating dotted precision dial with radial tick marks.
  */
 export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
   size = 'sm',
@@ -28,94 +28,186 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
       ? 'w-10 h-10'
       : 'w-12 h-12';
 
+  // Primary cardinal & secondary diagonal radial tick coordinates on r=28 dial
+  const cardinalTicks = [
+    { x1: 50, y1: 21.5, x2: 50, y2: 29.5 },
+    { x1: 78.5, y1: 50, x2: 70.5, y2: 50 },
+    { x1: 50, y1: 78.5, x2: 50, y2: 70.5 },
+    { x1: 21.5, y1: 50, x2: 29.5, y2: 50 },
+  ];
+  const diagonalTicks = [
+    { x1: 69.8, y1: 30.2, x2: 65.9, y2: 34.1 },
+    { x1: 69.8, y1: 69.8, x2: 65.9, y2: 65.9 },
+    { x1: 30.2, y1: 69.8, x2: 34.1, y2: 65.9 },
+    { x1: 30.2, y1: 30.2, x2: 34.1, y2: 34.1 },
+  ];
+
   return (
     <span
       aria-hidden="true"
-      className={`relative inline-flex items-center justify-center shrink-0 maria-orb-perspective ${sizeClass} ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 maria-hud-enter ${sizeClass} ${className}`}
     >
-      {/* Ambient cobalt-blue outer aura */}
+      {/* Ambient violet-magenta bloom */}
       <span
-        className={`absolute -inset-0.5 rounded-full bg-blue-600/50 blur-[6px] pointer-events-none ${
-          spinning ? 'maria-orb-halo' : ''
+        className={`absolute -inset-0.5 rounded-full bg-fuchsia-600/35 blur-[5px] pointer-events-none ${
+          spinning ? 'maria-hud-aura' : ''
         }`}
       />
 
-      {/* HTML 3D Orbital Stage (reliable across Android WebView & desktop browsers) */}
-      <span
-        className={`relative w-[84%] h-[84%] rounded-full flex items-center justify-center ${
-          spinning ? 'maria-orb-stage' : ''
-        }`}
+      <svg
+        viewBox="0 0 100 100"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="relative w-full h-full overflow-visible"
       >
-        {/* Obsidian sphere face */}
-        <span
-          className="absolute inset-0 rounded-full"
-          style={{
-            background:
-              'radial-gradient(circle at 50% 44%, #132042 0%, #070d1d 68%, #02040a 100%)',
-            boxShadow:
-              '0 0 10px rgba(37, 99, 235, 0.85), inset 0 0 8px rgba(59, 130, 246, 0.4)',
-          }}
-        />
+        <defs>
+          <radialGradient id={`maria-hud-bg-${uid}`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#19092b" />
+            <stop offset="72%" stopColor="#0d0418" />
+            <stop offset="100%" stopColor="#07020e" stopOpacity="0.96" />
+          </radialGradient>
+          <linearGradient id={`maria-hud-arc-a-${uid}`} x1="15%" y1="10%" x2="85%" y2="90%">
+            <stop offset="0%" stopColor="#f0abfc" />
+            <stop offset="45%" stopColor="#e879f9" />
+            <stop offset="100%" stopColor="#a855f7" stopOpacity="0.25" />
+          </linearGradient>
+          <linearGradient id={`maria-hud-arc-b-${uid}`} x1="85%" y1="90%" x2="15%" y2="10%">
+            <stop offset="0%" stopColor="#fae8ff" />
+            <stop offset="45%" stopColor="#d946ef" />
+            <stop offset="100%" stopColor="#7e22ce" stopOpacity="0.25" />
+          </linearGradient>
+        </defs>
 
-        {/* Subtle inner tracking ring (appears during crescent arc split) */}
-        <span
-          className={`absolute inset-[22%] rounded-full border border-blue-200/70 pointer-events-none ${
-            spinning ? 'maria-orb-inner-ring' : 'opacity-0'
-          }`}
-        />
+        {/* Crisp obsidian circular disc so neon arcs stay razor-sharp on Light & Dark backgrounds */}
+        <circle cx="50" cy="50" r="46" fill={`url(#maria-hud-bg-${uid})`} />
 
-        {/* Luminous white + cobalt-blue outer ring */}
-        <span
-          className={`absolute inset-0 rounded-full border-[2.2px] border-[#f4f9ff] pointer-events-none ${
-            spinning ? 'maria-orb-full-ring' : ''
-          }`}
-          style={{
-            boxShadow:
-              '0 0 8px 1px rgba(59, 130, 246, 0.9), inset 0 0 5px rgba(96, 165, 250, 0.65)',
-          }}
-        />
-
-        {/* Two opposite sweeping luminous crescent arcs */}
-        {spinning && (
-          <span
-            className="absolute inset-0 rounded-full border-[2.5px] border-transparent border-t-white border-b-white pointer-events-none maria-orb-split-arc"
-            style={{
-              filter: 'drop-shadow(0 0 4px rgba(59, 130, 246, 0.95))',
-            }}
+        {/* Outer rotating segmented energy barrier arcs */}
+        <g className={spinning ? 'maria-hud-outer-spin' : ''}>
+          {/* Top-right sweeping barrier arc (soft glow + bright neon core + hot filament) */}
+          <path
+            d="M 27 14.5 A 42 42 0 0 1 91.5 55.5"
+            stroke="#c026d3"
+            strokeOpacity="0.42"
+            strokeWidth="5.4"
+            strokeLinecap="round"
           />
-        )}
+          <path
+            d="M 27 14.5 A 42 42 0 0 1 91.5 55.5"
+            stroke={`url(#maria-hud-arc-a-${uid})`}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 41 9.5 A 42 42 0 0 1 83.5 28"
+            stroke="#fdf4ff"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
 
-        {/* Glowing white center orb */}
-        <span
-          className={`absolute left-1/2 top-1/2 w-[24%] h-[24%] rounded-full bg-white pointer-events-none ${
-            spinning ? 'maria-orb-dot' : '-translate-x-1/2 -translate-y-1/2'
-          }`}
-          style={{
-            boxShadow:
-              '0 0 6px 2px rgba(255, 255, 255, 0.95), 0 0 12px 4px rgba(59, 130, 246, 0.85)',
-          }}
-        />
+          {/* Bottom-left opposing sweeping barrier arc */}
+          <path
+            d="M 73 85.5 A 42 42 0 0 1 8.5 44.5"
+            stroke="#a21caf"
+            strokeOpacity="0.42"
+            strokeWidth="5.4"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 73 85.5 A 42 42 0 0 1 8.5 44.5"
+            stroke={`url(#maria-hud-arc-b-${uid})`}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 59 90.5 A 42 42 0 0 1 16.5 72"
+            stroke="#fdf4ff"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+          />
 
-        {/* Morphing bottom-anchored liquid pendulum / clock-hand droplet + 6-o'clock cobalt flare */}
-        {spinning && (
-          <span className="absolute inset-0 pointer-events-none maria-orb-teardrop">
-            <svg viewBox="0 0 100 100" fill="none" className="w-full h-full overflow-visible">
-              <defs>
-                <linearGradient id={`maria-orb-drop-${uid}`} x1="50%" y1="34%" x2="50%" y2="92%">
-                  <stop offset="0%" stopColor="#ffffff" />
-                  <stop offset="68%" stopColor="#e0f2fe" />
-                  <stop offset="100%" stopColor="#93c5fd" />
-                </linearGradient>
-              </defs>
-              <circle cx="50" cy="92" r="14" fill="#3b82f6" opacity="0.7" />
-              <path
-                d="M32 94 C41 88 45 74 43.2 56 C41.8 44 43 34 50 34 C57 34 58.2 44 56.8 56 C55 74 59 88 68 94 Q50 97 32 94 Z"
-                fill={`url(#maria-orb-drop-${uid})`}
+          {/* Outer orbital segmented micro-dash energy wisps */}
+          <circle
+            cx="50"
+            cy="50"
+            r="45.5"
+            stroke="#f0abfc"
+            strokeOpacity="0.72"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+            strokeDasharray="18 10 7 14 24 72"
+            transform="rotate(-18 50 50)"
+          />
+        </g>
+
+        {/* Secondary subtle counter-sweeping energy track */}
+        <g className={spinning ? 'maria-hud-mid-counter' : ''}>
+          <circle
+            cx="50"
+            cy="50"
+            r="37.5"
+            stroke="#c084fc"
+            strokeOpacity="0.45"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            strokeDasharray="28 92 14 102"
+          />
+        </g>
+
+        {/* Inner counter-rotating precision dotted HUD dial & tick marks */}
+        <g className={spinning ? 'maria-hud-dial-spin' : ''}>
+          {/* Dotted telemetry perimeter */}
+          <circle
+            cx="50"
+            cy="50"
+            r="28"
+            stroke="#e9d5ff"
+            strokeOpacity="0.88"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeDasharray="0.9 4.55"
+          />
+
+          {/* 4 Bold primary cardinal ticks */}
+          {cardinalTicks.map((t, idx) => (
+            <g key={`c-${idx}`}>
+              <line
+                x1={t.x1}
+                y1={t.y1}
+                x2={t.x2}
+                y2={t.y2}
+                stroke="#d946ef"
+                strokeOpacity="0.55"
+                strokeWidth="4.4"
+                strokeLinecap="round"
               />
-            </svg>
-          </span>
-        )}
-      </span>
+              <line
+                x1={t.x1}
+                y1={t.y1}
+                x2={t.x2}
+                y2={t.y2}
+                stroke="#fae8ff"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+              />
+            </g>
+          ))}
+
+          {/* 4 Secondary diagonal ticks */}
+          {diagonalTicks.map((t, idx) => (
+            <line
+              key={`d-${idx}`}
+              x1={t.x1}
+              y1={t.y1}
+              x2={t.x2}
+              y2={t.y2}
+              stroke="#d8b4fe"
+              strokeOpacity="0.85"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          ))}
+        </g>
+      </svg>
     </span>
   );
 };
@@ -166,7 +258,7 @@ export const MariaLogo: React.FC<MariaLogoProps> = ({
         xmlns="http://www.w3.org/2000/svg"
         className={`w-full h-full transition-all duration-300 ease-out ${
           isResponding
-            ? 'opacity-0 scale-75 -rotate-12 pointer-events-none'
+            ? 'opacity-0 scale-75 -rotate-45 pointer-events-none'
             : 'opacity-100 scale-100 rotate-0'
         }`}
       >
@@ -230,12 +322,12 @@ export const MariaLogo: React.FC<MariaLogoProps> = ({
         />
       </svg>
 
-      {/* Active Glowing 3D Orbital Response Emblem (smoothly morphs in when responding) */}
+      {/* Active Orbital Barrier HUD Response Emblem (smoothly morphs in when responding) */}
       <div
         className={`absolute inset-0 flex items-center justify-center transition-all duration-300 ease-out ${
           isResponding
             ? 'opacity-100 scale-100 rotate-0'
-            : 'opacity-0 scale-75 rotate-12 pointer-events-none'
+            : 'opacity-0 scale-75 rotate-45 pointer-events-none'
         }`}
       >
         {isResponding && (
