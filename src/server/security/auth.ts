@@ -1,9 +1,42 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import type { Request } from 'express';
-import firebaseConfig from '../../../firebase-applet-config.json';
 import { hashId } from './logger.ts';
 
-const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
+function loadFirebaseProjectId(): string {
+  const envId = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    ''
+  ).trim();
+  if (envId) return envId;
+
+  const candidatePaths = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+  ];
+  try {
+    candidatePaths.unshift(
+      path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../firebase-applet-config.json')
+    );
+  } catch {}
+
+  for (const cfgPath of candidatePaths) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        if (typeof parsed?.projectId === 'string' && parsed.projectId.trim()) {
+          return parsed.projectId.trim();
+        }
+      }
+    } catch {}
+  }
+
+  return 'gen-lang-client-0860887544';
+}
+
+const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
 const FIREBASE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 

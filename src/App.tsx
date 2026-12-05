@@ -1245,23 +1245,24 @@ function AppContent() {
             } else if (response.status === 403) {
               errMessage = 'Permintaan tidak dapat diproses (HTTP 403).';
             } else if (response.status === 503) {
-              errMessage = 'Layanan AI sedang sibuk (503). Silakan coba kirim ulang.';
+              errMessage = 'Layanan AI sedang sibuk (503).';
             } else if (response.status >= 500) {
-              errMessage = 'Server AI sedang memproses permintaan. Silakan coba kirim ulang.';
+              errMessage = 'Server AI sedang mengalami gangguan sementara (500).';
             } else {
-              errMessage = `Koneksi ke server AI terganggu (HTTP ${response.status}). Silakan coba kirim ulang.`;
+              errMessage = `Koneksi ke server AI terganggu (HTTP ${response.status}).`;
             }
           } else if (lastFetchError?.message) {
             errMessage = `Koneksi terputus: ${lastFetchError.message}`;
           }
         } catch {}
 
+        const cleanErrMessage = errMessage.replace(/\.+$/, '');
         const errorNotice: Message = {
           id: `ai_${Date.now()}`,
           conversationId: activeConvId || 'guest_conv',
           userId: user ? user.uid : 'guest',
           role: 'model',
-          content: `Mohon maaf, terjadi kendala saat memproses pesan: ${errMessage}. Silakan coba kirim ulang.`,
+          content: `Mohon maaf, terjadi kendala saat memproses pesan: ${cleanErrMessage}. Silakan coba kirim ulang.`,
           model: 'system',
           createdAt: new Date(),
         };
@@ -2180,11 +2181,11 @@ function AppContent() {
             } else if (response.status === 429) {
               errMessage = 'Terlalu banyak permintaan. Tunggu 1 menit lalu coba kembali.';
             } else if (response.status === 503) {
-              errMessage = 'Layanan AI sedang sibuk (503). Silakan coba kirim ulang.';
+              errMessage = 'Layanan AI sedang sibuk (503).';
             } else if (response.status >= 500) {
-              errMessage = 'Server AI sedang memproses pembaruan. Silakan coba kirim ulang.';
+              errMessage = 'Server AI sedang mengalami gangguan sementara (500).';
             } else {
-              errMessage = `Server merespon dengan status ${response.status}. Silakan coba kirim ulang.`;
+              errMessage = `Server merespon dengan status ${response.status}.`;
             }
           } catch {}
           throw new Error(errMessage);

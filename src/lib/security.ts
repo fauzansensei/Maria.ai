@@ -8,9 +8,10 @@ import { auth } from './firebaseAuth.ts';
  */
 export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers || {});
+  const hadExplicitAuth = headers.has('Authorization');
   try {
     const user = auth.currentUser;
-    if (user && !headers.has('Authorization')) {
+    if (user && !hadExplicitAuth) {
       const token = await user.getIdToken();
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
@@ -20,10 +21,26 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
     // Proceed gracefully as guest if token retrieval fails offline
   }
 
-  return fetch(input, {
+  const res = await fetch(input, {
     ...init,
     headers,
   });
+
+  if (res.status === 401 && !hadExplicitAuth && auth.currentUser) {
+    try {
+      const freshToken = await auth.currentUser.getIdToken(true);
+      if (freshToken) {
+        const retryHeaders = new Headers(init.headers || {});
+        retryHeaders.set('Authorization', `Bearer ${freshToken}`);
+        return fetch(input, {
+          ...init,
+          headers: retryHeaders,
+        });
+      }
+    } catch {}
+  }
+
+  return res;
 }
 
 export async function getAuthBearerToken(): Promise<string | null> {
