@@ -21,6 +21,7 @@ import {
   safeHashId,
   safeLog,
   scrubModelOutput,
+  shouldBlockOnInjection,
   verifyFirebaseIdTokenString,
   wrapUntrusted,
 } from './security/index.ts';
@@ -898,8 +899,21 @@ export function attachLiveWebSocketServer(httpServer: Server) {
             });
           } else if (parsed?.type === 'text' && typeof parsed.text === 'string' && parsed.text.trim()) {
             const trimmed = parsed.text.trim().slice(0, 6000);
-            if (flagInjection(trimmed).flagged) {
-              safeLog('live_ws_injection_flagged', ipHash, {}, 'warn');
+            const inj = flagInjection(trimmed);
+            if (inj.flagged) {
+              safeLog(
+                shouldBlockOnInjection() ? 'injection_blocked' : 'injection_flagged',
+                ipHash,
+                { rules: inj.matches.join(','), transport: 'live_ws' },
+                'warn'
+              );
+              if (shouldBlockOnInjection()) {
+                sendJson(clientWs, {
+                  type: 'error',
+                  error: 'Permintaan ditolak oleh filter keamanan.',
+                });
+                return;
+              }
             }
             session.sendRealtimeInput({
               text: trimmed,

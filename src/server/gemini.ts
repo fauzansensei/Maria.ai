@@ -724,7 +724,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
   const lastUserMsg = [...effectiveMessages].reverse().find((m) => m.role === 'user')?.content || '';
   const injCheck = flagInjection(lastUserMsg);
   if (injCheck.flagged) {
-    safeLog('prompt_injection_flagged', 'chat_stream', { score: injCheck.score }, 'warn');
+    safeLog('prompt_injection_flagged', 'chat_stream', { score: injCheck.score, rules: injCheck.matches.join(',') }, 'warn');
   }
   const builtConnectors = buildConnectorTools(activeConnectors, lastUserMsg);
 
@@ -1054,7 +1054,7 @@ export async function generateChatResponse(options: GenerateOptions) {
   const lastUserMsg = [...effectiveMessages].reverse().find((m) => m.role === 'user')?.content || '';
   const injCheck = flagInjection(lastUserMsg);
   if (injCheck.flagged) {
-    safeLog('prompt_injection_flagged', 'chat', { score: injCheck.score }, 'warn');
+    safeLog('prompt_injection_flagged', 'chat', { score: injCheck.score, rules: injCheck.matches.join(',') }, 'warn');
   }
   const builtConnectors = buildConnectorTools(activeConnectors, lastUserMsg);
 

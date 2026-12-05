@@ -17,6 +17,7 @@ import { parseSkillDocument } from '../lib/skillParser.ts';
 import {
   type AuthenticatedRequest,
   createSecurityMiddleware,
+  evaluatePromptInjectionGuard,
   getServerGeminiApiKey,
   redactError,
   safeLog,
@@ -225,6 +226,13 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
       networkMode,
     } = parsed.data;
 
+    const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+    const guardRes = evaluatePromptInjectionGuard(req, lastUserText);
+    if (guardRes.blocked) {
+      sendJson(res, 400, { error: 'Permintaan ditolak oleh filter keamanan.' });
+      return;
+    }
+
     safeLog('chat_stream_start', req.caller?.actorKey || 'anon', {
       mode: mode || 'search',
       turns: messages.length,
@@ -364,6 +372,13 @@ apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: Authentica
       autonomousMode,
       networkMode,
     } = parsed.data;
+
+    const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
+    const guardRes = evaluatePromptInjectionGuard(req, lastUserText);
+    if (guardRes.blocked) {
+      sendJson(res, 400, { error: 'Permintaan ditolak oleh filter keamanan.' });
+      return;
+    }
 
     safeLog('chat_completion', req.caller?.actorKey || 'anon', {
       mode: mode || 'search',
