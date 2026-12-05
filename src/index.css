@@ -95,7 +95,7 @@ body {
 @keyframes mariaHudEnter {
   0% {
     opacity: 0;
-    transform: scale(0.62) rotate(-45deg);
+    transform: scale(0.55) rotate(-75deg);
   }
   100% {
     opacity: 1;
@@ -104,31 +104,31 @@ body {
 }
 
 @keyframes mariaHudClockwise {
-  from {
+  0% {
     transform: rotate(0deg);
   }
-  to {
+  100% {
     transform: rotate(360deg);
   }
 }
 
 @keyframes mariaHudCounterClockwise {
-  from {
+  0% {
     transform: rotate(360deg);
   }
-  to {
+  100% {
     transform: rotate(0deg);
   }
 }
 
 @keyframes mariaHudAuraPulse {
   0%, 100% {
-    opacity: 0.7;
-    transform: scale(0.95);
+    opacity: 0.72;
+    transform: scale(0.94);
   }
   50% {
     opacity: 1;
-    transform: scale(1.08);
+    transform: scale(1.12);
   }
 }
 
@@ -153,30 +153,30 @@ body {
 }
 
 .maria-hud-enter {
-  animation: mariaHudEnter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mariaHudEnter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
 .maria-hud-aura {
-  animation: mariaHudAuraPulse 2.4s ease-in-out infinite;
+  animation: mariaHudAuraPulse 1.8s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
 .maria-hud-outer-spin {
-  transform-origin: 50px 50px;
-  animation: mariaHudClockwise 2.1s linear infinite;
+  transform-origin: 50% 50%;
+  animation: mariaHudClockwise 1.35s linear infinite;
   will-change: transform;
 }
 
 .maria-hud-mid-counter {
-  transform-origin: 50px 50px;
-  animation: mariaHudCounterClockwise 3.4s linear infinite;
+  transform-origin: 50% 50%;
+  animation: mariaHudCounterClockwise 2.3s linear infinite;
   will-change: transform;
 }
 
 .maria-hud-dial-spin {
-  transform-origin: 50px 50px;
-  animation: mariaHudCounterClockwise 8.5s linear infinite;
+  transform-origin: 50% 50%;
+  animation: mariaHudCounterClockwise 5.2s linear infinite;
   will-change: transform;
 }
 
@@ -189,11 +189,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .maria-hud-enter,
-  .maria-hud-aura,
-  .maria-hud-outer-spin,
-  .maria-hud-mid-counter,
-  .maria-hud-dial-spin,
   .maria-stream-dot,
   .maria-thinking-text {
     animation: none !important;

@@ -49,79 +49,81 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
     >
       {/* Ambient violet-magenta bloom */}
       <span
-        className={`absolute -inset-0.5 rounded-full bg-fuchsia-600/35 blur-[5px] pointer-events-none ${
+        className={`absolute -inset-1 rounded-full bg-fuchsia-500/45 blur-[6px] pointer-events-none ${
           spinning ? 'maria-hud-aura' : ''
         }`}
       />
 
-      <svg
-        viewBox="0 0 100 100"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="relative w-full h-full overflow-visible"
+      {/* Crisp dark obsidian core disc so neon arcs stay razor-sharp on Light & Dark modes */}
+      <span
+        className="absolute inset-[4%] rounded-full pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 50%, #1d0936 0%, #0e041b 70%, #06010d 100%)',
+          boxShadow:
+            '0 0 10px rgba(217, 70, 239, 0.72), inset 0 0 8px rgba(192, 38, 211, 0.45)',
+        }}
+      />
+
+      {/* Layer 1: Fast clockwise sweeping neon barrier arcs */}
+      <span
+        className={`absolute inset-0 pointer-events-none ${
+          spinning ? 'maria-hud-outer-spin' : ''
+        }`}
       >
-        <defs>
-          <radialGradient id={`maria-hud-bg-${uid}`} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#19092b" />
-            <stop offset="72%" stopColor="#0d0418" />
-            <stop offset="100%" stopColor="#07020e" stopOpacity="0.96" />
-          </radialGradient>
-          <linearGradient id={`maria-hud-arc-a-${uid}`} x1="15%" y1="10%" x2="85%" y2="90%">
-            <stop offset="0%" stopColor="#f0abfc" />
-            <stop offset="45%" stopColor="#e879f9" />
-            <stop offset="100%" stopColor="#a855f7" stopOpacity="0.25" />
-          </linearGradient>
-          <linearGradient id={`maria-hud-arc-b-${uid}`} x1="85%" y1="90%" x2="15%" y2="10%">
-            <stop offset="0%" stopColor="#fae8ff" />
-            <stop offset="45%" stopColor="#d946ef" />
-            <stop offset="100%" stopColor="#7e22ce" stopOpacity="0.25" />
-          </linearGradient>
-        </defs>
+        <svg viewBox="0 0 100 100" fill="none" className="w-full h-full overflow-visible">
+          <defs>
+            <linearGradient id={`maria-hud-arc-a-${uid}`} x1="15%" y1="10%" x2="85%" y2="90%">
+              <stop offset="0%" stopColor="#fdf4ff" />
+              <stop offset="40%" stopColor="#f0abfc" />
+              <stop offset="100%" stopColor="#a855f7" stopOpacity="0.2" />
+            </linearGradient>
+            <linearGradient id={`maria-hud-arc-b-${uid}`} x1="85%" y1="90%" x2="15%" y2="10%">
+              <stop offset="0%" stopColor="#fdf4ff" />
+              <stop offset="40%" stopColor="#e879f9" />
+              <stop offset="100%" stopColor="#7e22ce" stopOpacity="0.2" />
+            </linearGradient>
+          </defs>
 
-        {/* Crisp obsidian circular disc so neon arcs stay razor-sharp on Light & Dark backgrounds */}
-        <circle cx="50" cy="50" r="46" fill={`url(#maria-hud-bg-${uid})`} />
-
-        {/* Outer rotating segmented energy barrier arcs */}
-        <g className={spinning ? 'maria-hud-outer-spin' : ''}>
-          {/* Top-right sweeping barrier arc (soft glow + bright neon core + hot filament) */}
+          {/* Top-right sweeping barrier arc */}
           <path
             d="M 27 14.5 A 42 42 0 0 1 91.5 55.5"
-            stroke="#c026d3"
-            strokeOpacity="0.42"
-            strokeWidth="5.4"
+            stroke="#d946ef"
+            strokeOpacity="0.55"
+            strokeWidth="7.2"
             strokeLinecap="round"
           />
           <path
             d="M 27 14.5 A 42 42 0 0 1 91.5 55.5"
             stroke={`url(#maria-hud-arc-a-${uid})`}
-            strokeWidth="2.4"
+            strokeWidth="3.4"
             strokeLinecap="round"
           />
           <path
-            d="M 41 9.5 A 42 42 0 0 1 83.5 28"
-            stroke="#fdf4ff"
-            strokeWidth="1.2"
+            d="M 43 9.2 A 42 42 0 0 1 83 27.5"
+            stroke="#ffffff"
+            strokeWidth="1.6"
             strokeLinecap="round"
           />
 
           {/* Bottom-left opposing sweeping barrier arc */}
           <path
             d="M 73 85.5 A 42 42 0 0 1 8.5 44.5"
-            stroke="#a21caf"
-            strokeOpacity="0.42"
-            strokeWidth="5.4"
+            stroke="#c026d3"
+            strokeOpacity="0.55"
+            strokeWidth="7.2"
             strokeLinecap="round"
           />
           <path
             d="M 73 85.5 A 42 42 0 0 1 8.5 44.5"
             stroke={`url(#maria-hud-arc-b-${uid})`}
-            strokeWidth="2.4"
+            strokeWidth="3.4"
             strokeLinecap="round"
           />
           <path
-            d="M 59 90.5 A 42 42 0 0 1 16.5 72"
-            stroke="#fdf4ff"
-            strokeWidth="1.2"
+            d="M 57 90.8 A 42 42 0 0 1 17 72.5"
+            stroke="#ffffff"
+            strokeWidth="1.6"
             strokeLinecap="round"
           />
 
@@ -129,45 +131,55 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
           <circle
             cx="50"
             cy="50"
-            r="45.5"
-            stroke="#f0abfc"
-            strokeOpacity="0.72"
-            strokeWidth="1.3"
+            r="46"
+            stroke="#f5d0fe"
+            strokeOpacity="0.85"
+            strokeWidth="1.7"
             strokeLinecap="round"
-            strokeDasharray="18 10 7 14 24 72"
+            strokeDasharray="18 11 8 15 24 72"
             transform="rotate(-18 50 50)"
           />
-        </g>
+        </svg>
+      </span>
 
-        {/* Secondary subtle counter-sweeping energy track */}
-        <g className={spinning ? 'maria-hud-mid-counter' : ''}>
+      {/* Layer 2: Counter-sweeping secondary energy ring */}
+      <span
+        className={`absolute inset-0 pointer-events-none ${
+          spinning ? 'maria-hud-mid-counter' : ''
+        }`}
+      >
+        <svg viewBox="0 0 100 100" fill="none" className="w-full h-full overflow-visible">
           <circle
             cx="50"
             cy="50"
-            r="37.5"
+            r="36.5"
             stroke="#c084fc"
-            strokeOpacity="0.45"
-            strokeWidth="1.1"
+            strokeOpacity="0.6"
+            strokeWidth="1.5"
             strokeLinecap="round"
-            strokeDasharray="28 92 14 102"
+            strokeDasharray="28 86 16 100"
           />
-        </g>
+        </svg>
+      </span>
 
-        {/* Inner counter-rotating precision dotted HUD dial & tick marks */}
-        <g className={spinning ? 'maria-hud-dial-spin' : ''}>
-          {/* Dotted telemetry perimeter */}
+      {/* Layer 3: Counter-rotating inner precision dotted HUD dial & tick marks */}
+      <span
+        className={`absolute inset-0 pointer-events-none ${
+          spinning ? 'maria-hud-dial-spin' : ''
+        }`}
+      >
+        <svg viewBox="0 0 100 100" fill="none" className="w-full h-full overflow-visible">
           <circle
             cx="50"
             cy="50"
-            r="28"
-            stroke="#e9d5ff"
-            strokeOpacity="0.88"
-            strokeWidth="1.8"
+            r="27.5"
+            stroke="#f3e8ff"
+            strokeOpacity="0.92"
+            strokeWidth="2.1"
             strokeLinecap="round"
-            strokeDasharray="0.9 4.55"
+            strokeDasharray="0.9 4.5"
           />
 
-          {/* 4 Bold primary cardinal ticks */}
           {cardinalTicks.map((t, idx) => (
             <g key={`c-${idx}`}>
               <line
@@ -175,9 +187,9 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
                 y1={t.y1}
                 x2={t.x2}
                 y2={t.y2}
-                stroke="#d946ef"
-                strokeOpacity="0.55"
-                strokeWidth="4.4"
+                stroke="#e879f9"
+                strokeOpacity="0.68"
+                strokeWidth="5.2"
                 strokeLinecap="round"
               />
               <line
@@ -185,14 +197,13 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
                 y1={t.y1}
                 x2={t.x2}
                 y2={t.y2}
-                stroke="#fae8ff"
-                strokeWidth="2.1"
+                stroke="#ffffff"
+                strokeWidth="2.4"
                 strokeLinecap="round"
               />
             </g>
           ))}
 
-          {/* 4 Secondary diagonal ticks */}
           {diagonalTicks.map((t, idx) => (
             <line
               key={`d-${idx}`}
@@ -200,14 +211,14 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
               y1={t.y1}
               x2={t.x2}
               y2={t.y2}
-              stroke="#d8b4fe"
-              strokeOpacity="0.85"
-              strokeWidth="1.6"
+              stroke="#e9d5ff"
+              strokeOpacity="0.9"
+              strokeWidth="1.8"
               strokeLinecap="round"
             />
           ))}
-        </g>
-      </svg>
+        </svg>
+      </span>
     </span>
   );
 };
