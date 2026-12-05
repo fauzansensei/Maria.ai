@@ -694,8 +694,8 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
             </div>
 
             {homepageSuggestions && !isLiveActive && (
-              <div className="max-w-3xl mx-auto w-full px-3 sm:px-4 pb-3 pt-1 overflow-hidden">
-                <div className="flex flex-col items-start gap-1">
+              <div className="max-w-3xl mx-auto w-full px-3 sm:px-4 pb-5 pt-2 overflow-hidden">
+                <div className="flex flex-col items-start gap-3.5 sm:gap-4">
                   {PROMPT_STARTERS.map((starter, idx) => {
                     const sTitle = isEn && enStarters[starter.id] ? enStarters[starter.id].title : starter.title;
                     const sText = isEn && enStarters[starter.id] ? enStarters[starter.id].text : starter.text;
@@ -706,7 +706,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                         type="button"
                         onClick={() => onSendMessage(sText, activeMode, undefined, undefined, webSearchDefault)}
                         style={{ animationDelay: `${staggerMs}ms` }}
-                        className="maria-typewriter-pill px-1 py-1 text-[13px] font-medium cursor-pointer text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white transition-colors text-left max-w-full"
+                        className="maria-typewriter-pill px-1.5 py-1 text-[13.5px] font-medium cursor-pointer text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white transition-colors text-left max-w-full"
                       >
                         {sTitle}
                       </button>
