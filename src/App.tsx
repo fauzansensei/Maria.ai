@@ -8,55 +8,57 @@ import { registerMariaWebMcpTools } from './lib/webMcp.ts';
 import { analyzeMariaContext } from './lib/mariaContextAnalyzer.ts';
 import type { GalleryImageRecord } from './components/ImagesArea.tsx';
 
-const LibraryArea = React.lazy(() =>
+import { lazyWithRetry } from './lib/lazyRetry.ts';
+
+const LibraryArea = lazyWithRetry(() =>
   import('./components/LibraryArea.tsx').then((m) => ({ default: m.LibraryArea }))
 );
-const DiscoverArea = React.lazy(() =>
+const DiscoverArea = lazyWithRetry(() =>
   import('./components/DiscoverArea.tsx').then((m) => ({ default: m.DiscoverArea }))
 );
-const NotebookArea = React.lazy(() =>
+const NotebookArea = lazyWithRetry(() =>
   import('./components/NotebookArea.tsx').then((m) => ({ default: m.NotebookArea }))
 );
-const ImagesArea = React.lazy(() =>
+const ImagesArea = lazyWithRetry(() =>
   import('./components/ImagesArea.tsx').then((m) => ({ default: m.ImagesArea }))
 );
-const ProjectsArea = React.lazy(() =>
+const ProjectsArea = lazyWithRetry(() =>
   import('./components/ProjectsArea.tsx').then((m) => ({ default: m.ProjectsArea }))
 );
-const PluginsArea = React.lazy(() =>
+const PluginsArea = lazyWithRetry(() =>
   import('./components/PluginsArea.tsx').then((m) => ({ default: m.PluginsArea }))
 );
-const StudentsArea = React.lazy(() =>
+const StudentsArea = lazyWithRetry(() =>
   import('./components/StudentsArea.tsx').then((m) => ({ default: m.StudentsArea }))
 );
-const SkillsArea = React.lazy(() =>
+const SkillsArea = lazyWithRetry(() =>
   import('./components/SkillsArea.tsx').then((m) => ({ default: m.SkillsArea }))
 );
-const VideoArea = React.lazy(() =>
+const VideoArea = lazyWithRetry(() =>
   import('./components/VideoArea.tsx').then((m) => ({ default: m.VideoArea }))
 );
-const ScienceScoutModal = React.lazy(() =>
+const ScienceScoutModal = lazyWithRetry(() =>
   import('./components/ScienceScoutModal.tsx').then((m) => ({ default: m.ScienceScoutModal }))
 );
-const SettingsDashboard = React.lazy(() =>
+const SettingsDashboard = lazyWithRetry(() =>
   import('./components/SettingsDashboard.tsx').then((m) => ({ default: m.SettingsDashboard }))
 );
-const TwoFactorModal = React.lazy(() =>
+const TwoFactorModal = lazyWithRetry(() =>
   import('./components/TwoFactorModal.tsx').then((m) => ({ default: m.TwoFactorModal }))
 );
-const ImageStudioModal = React.lazy(() =>
+const ImageStudioModal = lazyWithRetry(() =>
   import('./components/ImageStudioModal.tsx').then((m) => ({ default: m.ImageStudioModal }))
 );
-const MusicVoiceModal = React.lazy(() =>
+const MusicVoiceModal = lazyWithRetry(() =>
   import('./components/MusicVoiceModal.tsx').then((m) => ({ default: m.MusicVoiceModal }))
 );
-const CanvasCodeModal = React.lazy(() =>
+const CanvasCodeModal = lazyWithRetry(() =>
   import('./components/CanvasCodeModal.tsx').then((m) => ({ default: m.CanvasCodeModal }))
 );
-const MariaPlusModal = React.lazy(() =>
+const MariaPlusModal = lazyWithRetry(() =>
   import('./components/MariaPlusModal.tsx').then((m) => ({ default: m.MariaPlusModal }))
 );
-const MariaCompanionDock = React.lazy(() =>
+const MariaCompanionDock = lazyWithRetry(() =>
   import('./components/MariaCompanionDock.tsx').then((m) => ({ default: m.MariaCompanionDock }))
 );
 import { Conversation, Message, AiMode, UserSettings, MediaAttachment } from './types/index.ts';

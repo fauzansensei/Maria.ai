@@ -29,6 +29,9 @@ export class ErrorBoundary extends React.Component<
   }
 
   private handleReload = () => {
+    try {
+      sessionStorage.removeItem('maria_chunk_reload_at');
+    } catch {}
     window.location.reload();
   };
 

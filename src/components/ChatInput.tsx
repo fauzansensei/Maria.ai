@@ -43,16 +43,18 @@ import {
 import type { LightboxMedia } from './MediaLightboxModal.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
 
-const LiveFormatPreview = React.lazy(() =>
+import { lazyWithRetry } from '../lib/lazyRetry.ts';
+
+const LiveFormatPreview = lazyWithRetry(() =>
   import('./LiveFormatPreview.tsx').then((m) => ({ default: m.LiveFormatPreview }))
 );
-const MediaLightboxModal = React.lazy(() =>
+const MediaLightboxModal = lazyWithRetry(() =>
   import('./MediaLightboxModal.tsx').then((m) => ({ default: m.MediaLightboxModal }))
 );
-const ActionBottomSheet = React.lazy(() =>
+const ActionBottomSheet = lazyWithRetry(() =>
   import('./ActionBottomSheet.tsx').then((m) => ({ default: m.ActionBottomSheet }))
 );
-const ChatMentionMenu = React.lazy(() =>
+const ChatMentionMenu = lazyWithRetry(() =>
   import('./ChatMentionMenu.tsx').then((m) => ({ default: m.ChatMentionMenu }))
 );
 

@@ -24,10 +24,12 @@ import { MariaLogo } from './MariaLogo.tsx';
 import type { GeminiLiveConfig } from './GeminiLiveOverlay.tsx';
 import { speechService } from '../lib/speechService.ts';
 
-const MessageItem = React.lazy(() =>
+import { lazyWithRetry } from '../lib/lazyRetry.ts';
+
+const MessageItem = lazyWithRetry(() =>
   import('./MessageItem.tsx').then((m) => ({ default: m.MessageItem }))
 );
-const GeminiLiveOverlay = React.lazy(() =>
+const GeminiLiveOverlay = lazyWithRetry(() =>
   import('./GeminiLiveOverlay.tsx').then((m) => ({ default: m.GeminiLiveOverlay }))
 );
 import { useLanguage } from '../context/LanguageContext.tsx';
@@ -683,8 +685,8 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
         {messages.length === 0 ? (
           /* Empty State Hero + Bottom-Left Typewriter Prompt Starters */
           <div className="flex-1 flex flex-col justify-between min-h-full select-none">
-            <div className="flex-1 flex flex-col items-center justify-center px-4 pt-6 pb-2">
-              <div className="mb-6">
+            <div className="flex-1 flex flex-col items-center justify-center px-4 pt-3 pb-1">
+              <div className="mb-4 sm:mb-6">
                 <MariaLogo size="hero" glow={false} />
               </div>
 
@@ -694,8 +696,8 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
             </div>
 
             {homepageSuggestions && !isLiveActive && (
-              <div className="max-w-3xl mx-auto w-full px-3 sm:px-4 pb-5 pt-2 overflow-hidden">
-                <div className="flex flex-col items-start gap-3.5 sm:gap-4">
+              <div className="max-w-3xl mx-auto w-full px-3 sm:px-4 pb-3 sm:pb-5 pt-1 overflow-hidden">
+                <div className="flex flex-col items-start gap-2.5 sm:gap-3.5">
                   {PROMPT_STARTERS.map((starter, idx) => {
                     const sTitle = isEn && enStarters[starter.id] ? enStarters[starter.id].title : starter.title;
                     const sText = isEn && enStarters[starter.id] ? enStarters[starter.id].text : starter.text;

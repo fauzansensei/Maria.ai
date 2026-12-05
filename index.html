@@ -54,6 +54,16 @@
     </noscript>
     <script>
       (function () {
+        window.addEventListener(
+          'error',
+          function (e) {
+            if (e && typeof e.filename === 'string' && e.filename.indexOf('chrome-extension://') === 0) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+            }
+          },
+          true
+        );
         try {
           var t = localStorage.getItem('maria_theme') || 'light';
           var d = t === 'system' ? window.matchMedia('(prefers-color-scheme: dark)').matches : t === 'dark';
