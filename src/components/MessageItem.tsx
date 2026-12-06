@@ -48,6 +48,8 @@ import {
   getMediaBase64,
 } from '../lib/mediaUtils.ts';
 import { MediaLightboxModal, LightboxMedia } from './MediaLightboxModal.tsx';
+import { MediaShareSheet, MediaShareSheetState } from './MediaShareSheet.tsx';
+import { shareMediaWithFallback } from '../lib/mediaShareUtils.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
 
 interface MessageItemProps {
@@ -169,7 +171,8 @@ const HighResImage: React.FC<{
 const HighResVideoGif: React.FC<{
   vid: MediaAttachment;
   onOpenLightbox: (url: string) => void;
-}> = ({ vid, onOpenLightbox }) => {
+  onShare?: (url: string) => void;
+}> = ({ vid, onOpenLightbox, onShare }) => {
   const [resolvedUrl, setResolvedUrl] = useState<string>(() => {
     const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
     return (
@@ -253,6 +256,22 @@ const HighResVideoGif: React.FC<{
       <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-bold tracking-wider uppercase pointer-events-none">
         GIF
       </span>
+
+      {/* Top-right Share Button */}
+      {onShare && resolvedUrl && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onShare(resolvedUrl);
+          }}
+          title="Bagikan GIF"
+          aria-label="Bagikan GIF"
+          className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md cursor-pointer transition-colors z-10"
+        >
+          <Share2 className="w-3.5 h-3.5" />
+        </button>
+      )}
 
       {/* Sound Toggle (shown whenever audio is detected or user wants to unmute a sound-GIF) */}
       {resolvedUrl && (
@@ -766,7 +785,8 @@ const InfoVisualCard: React.FC<{
   sourceUrls?: string[];
   isEn: boolean;
   onOpenLightbox: (media: LightboxMedia) => void;
-}> = ({ query, visualType, caption, sourceHint, sourceUrls, isEn, onOpenLightbox }) => {
+  onShareMedia?: (media: LightboxMedia) => void;
+}> = ({ query, visualType, caption, sourceHint, sourceUrls, isEn, onOpenLightbox, onShareMedia }) => {
   const cacheKey = `${visualType}:${query.toLowerCase()}`;
   const [resolved, setResolved] = useState<ResolvedVisualData | null>(() => {
     if (clientVisualCache.has(cacheKey)) return clientVisualCache.get(cacheKey)!;
@@ -858,22 +878,42 @@ const InfoVisualCard: React.FC<{
             </span>
           </div>
         ) : resolved?.imageUrl && !imgFailed ? (
-          <img
-            src={resolved.imageUrl}
-            alt={caption || query}
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-            onClick={() =>
-              onOpenLightbox({
-                url: resolved.imageUrl,
-                type: 'image',
-                name: caption || query,
-              })
-            }
-            className={`w-full max-h-[380px] cursor-pointer hover:opacity-95 transition-opacity ${
-              resolved.isDiagram ? 'object-contain p-2 bg-white' : 'object-cover'
-            }`}
-          />
+          <div className="relative group/vis">
+            <img
+              src={resolved.imageUrl}
+              alt={caption || query}
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              onClick={() =>
+                onOpenLightbox({
+                  url: resolved.imageUrl,
+                  type: 'image',
+                  name: caption || query,
+                })
+              }
+              className={`w-full max-h-[380px] cursor-pointer hover:opacity-95 transition-opacity ${
+                resolved.isDiagram ? 'object-contain p-2 bg-white' : 'object-cover'
+              }`}
+            />
+            {onShareMedia && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onShareMedia({
+                    url: resolved.imageUrl,
+                    type: 'image',
+                    name: caption || query,
+                  });
+                }}
+                title={isEn ? 'Share image' : 'Bagikan gambar'}
+                aria-label={isEn ? 'Share image' : 'Bagikan gambar'}
+                className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/50 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md cursor-pointer transition-colors"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         ) : (
           <div className="p-5 flex items-center gap-3 bg-slate-50 dark:bg-[#171920] text-slate-600 dark:text-slate-300">
             <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
@@ -1115,6 +1155,9 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   const [showWaitingDetails, setShowWaitingDetails] = useState(false);
   const [speechState, setSpeechState] = useState<SpeechState>(() => speechService.getState());
   const [lightboxMedia, setLightboxMedia] = useState<LightboxMedia | null>(null);
+  const [mediaToast, setMediaToast] = useState<string | null>(null);
+  const [mediaShareSheet, setMediaShareSheet] = useState<MediaShareSheetState | null>(null);
+  const mediaToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content);
   const [resendAfterEdit, setResendAfterEdit] = useState(true);
@@ -1122,6 +1165,49 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const streamStartRef = useRef<number | null>(message.isStreaming ? Date.now() : null);
   const [thoughtSeconds, setThoughtSeconds] = useState<number | null>(null);
+
+  const showTransientMediaToast = (msg: string, durationMs: number = 2400) => {
+    setMediaToast(msg);
+    if (mediaToastTimerRef.current) clearTimeout(mediaToastTimerRef.current);
+    if (durationMs > 0) {
+      mediaToastTimerRef.current = setTimeout(() => {
+        setMediaToast(null);
+      }, durationMs);
+    }
+  };
+
+  const handleDirectShareMedia = async (media: {
+    url: string;
+    type: 'image' | 'video';
+    name?: string;
+    isGif?: boolean;
+  }) => {
+    const result = await shareMediaWithFallback({
+      url: media.url,
+      type: media.type,
+      name: media.name,
+      isGif: media.isGif,
+      isEn,
+      onStatus: (msg) => showTransientMediaToast(msg, 0),
+    });
+    setMediaToast(null);
+    if (result.status === 'fallback') {
+      setMediaShareSheet({
+        url: media.url,
+        type: media.type,
+        name: media.name,
+        isGif: media.isGif,
+        asset: result.asset,
+        publicUrl: result.publicUrl,
+      });
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (mediaToastTimerRef.current) clearTimeout(mediaToastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (message.isStreaming && streamStartRef.current === null) {
@@ -1507,7 +1593,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         if (!src || !isAllowedMarkdownImageUrl(src)) return null;
         return (
           <figure className="my-4 max-w-xl">
-            <div className="rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/60 bg-slate-100 dark:bg-[#171920] shadow-sm">
+            <div className="relative rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/60 bg-slate-100 dark:bg-[#171920] shadow-sm">
               <img
                 src={src}
                 alt={alt || 'Gambar informasi'}
@@ -1517,10 +1603,28 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                     url: src,
                     type: 'image',
                     name: alt || 'Gambar informasi',
+                    isGif: /\.gif(\?|$)/i.test(src),
                   })
                 }
                 className="w-full max-h-[380px] object-contain cursor-pointer hover:opacity-95 transition-opacity"
               />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleDirectShareMedia({
+                    url: src,
+                    type: 'image',
+                    name: alt || 'Gambar informasi',
+                    isGif: /\.gif(\?|$)/i.test(src),
+                  });
+                }}
+                title={isEn ? 'Share image' : 'Bagikan gambar'}
+                aria-label={isEn ? 'Share image' : 'Bagikan gambar'}
+                className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/50 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md cursor-pointer transition-colors"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
             </div>
             {alt && (
               <figcaption className="mt-2 text-xs italic font-mono text-slate-500 dark:text-slate-400 leading-relaxed">
@@ -1587,12 +1691,26 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
     ) || [];
   const hasGrounding = effectiveSources.length > 0;
 
-  const lightboxModal = lightboxMedia ? (
-    <MediaLightboxModal
-      media={lightboxMedia}
-      onClose={() => setLightboxMedia(null)}
-    />
-  ) : null;
+  const lightboxModal = (
+    <>
+      {lightboxMedia && (
+        <MediaLightboxModal
+          media={lightboxMedia}
+          onClose={() => setLightboxMedia(null)}
+        />
+      )}
+      <MediaShareSheet
+        shareData={mediaShareSheet}
+        onClose={() => setMediaShareSheet(null)}
+        onToast={(msg) => showTransientMediaToast(msg, 2400)}
+      />
+      {mediaToast && (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[10001] w-[min(92vw,360px)] px-4 py-3 rounded-2xl bg-[#202229] border border-white/10 text-white text-xs sm:text-sm font-medium shadow-2xl flex items-center justify-between gap-2 animate-in fade-in slide-in-from-bottom-2 duration-150">
+          <span className="truncate">{mediaToast}</span>
+        </div>
+      )}
+    </>
+  );
 
   // Select Text Modal (matching "Select text" context action in reference)
   const selectTextModal = showSelectTextModal ? (
@@ -1701,10 +1819,34 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                       GIF
                     </span>
                   )}
-                  <div className="absolute inset-0 pointer-events-none bg-black/25 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white text-[11px] font-semibold">
-                    <Eye className="w-4 h-4" />
-                    <span>Lihat</span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      const bestUrl =
+                        img.originalUrl ||
+                        getOriginalMedia(img.id) ||
+                        getOriginalMedia(img.name) ||
+                        (await getOriginalMediaBlob(img.id)) ||
+                        (await getOriginalMediaBlob(img.name)) ||
+                        (img.base64Data ? `data:${img.mimeType || 'image/jpeg'};base64,${img.base64Data}` : '') ||
+                        img.previewUrl ||
+                        '';
+                      if (bestUrl) {
+                        handleDirectShareMedia({
+                          url: bestUrl,
+                          type: 'image',
+                          name: img.name || (isGifImg ? 'GIF Lampiran' : 'Gambar Lampiran'),
+                          isGif: isGifImg,
+                        });
+                      }
+                    }}
+                    title={isEn ? 'Share' : 'Bagikan'}
+                    aria-label={isEn ? 'Share' : 'Bagikan'}
+                    className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md transition-colors cursor-pointer z-10"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                  </button>
                   {onSaveImageToLibrary && (
                     <button
                       type="button"
@@ -1731,7 +1873,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                         setSavedToLibIds((prev) => ({ ...prev, [sourceKey]: true }));
                       }}
                       title={isEn ? 'Save to Library' : 'Simpan ke Pustaka'}
-                      className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/65 hover:bg-blue-600 text-white transition-colors cursor-pointer"
+                      className="absolute top-2 right-11 w-8 h-8 rounded-full bg-black/55 hover:bg-blue-600 backdrop-blur-sm text-white flex items-center justify-center shadow-md transition-colors cursor-pointer z-10"
                     >
                       {savedToLibIds[`att-${img.id}`] ? (
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -1759,6 +1901,14 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                         type: 'video',
                         name: vid.name || 'GIF Lampiran',
                         size: vid.size,
+                        isGif: true,
+                      })
+                    }
+                    onShare={(url) =>
+                      handleDirectShareMedia({
+                        url,
+                        type: 'video',
+                        name: vid.name || 'GIF Lampiran',
                         isGif: true,
                       })
                     }
@@ -1802,6 +1952,34 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                         <Film className="w-8 h-8 text-white/50" />
                       </div>
                     )}
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
+                        const bestUrl =
+                          vid.originalUrl ||
+                          getOriginalMedia(vid.id) ||
+                          getOriginalMedia(vid.name) ||
+                          (await getOriginalMediaBlob(vid.id)) ||
+                          (await getOriginalMediaBlob(vid.name)) ||
+                          (cachedB64 ? `data:${vid.mimeType || 'video/mp4'};base64,${cachedB64}` : '') ||
+                          vid.previewUrl ||
+                          '';
+                        if (bestUrl) {
+                          handleDirectShareMedia({
+                            url: bestUrl,
+                            type: 'video',
+                            name: vid.name || 'Video Lampiran',
+                          });
+                        }
+                      }}
+                      title={isEn ? 'Share video' : 'Bagikan video'}
+                      aria-label={isEn ? 'Share video' : 'Bagikan video'}
+                      className="absolute top-2 right-2 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md transition-colors cursor-pointer z-10"
+                    >
+                      <Share2 className="w-3.5 h-3.5" />
+                    </button>
                     <div className="absolute inset-0 bg-black/25 group-hover/vid:bg-black/35 transition-colors flex items-center justify-center">
                       <div className="w-10 h-10 rounded-full bg-white/95 text-slate-900 flex items-center justify-center shadow-md">
                         <Play className="w-4 h-4 ml-0.5 fill-current" />
@@ -2218,6 +2396,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                       sourceUrls={effectiveSources.slice(0, 3).map((s) => s.uri)}
                       isEn={isEn}
                       onOpenLightbox={(media) => setLightboxMedia(media)}
+                      onShareMedia={(media) => handleDirectShareMedia(media)}
                     />
                   );
                 }
@@ -2307,19 +2486,37 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                   </button>
                 </div>
               ) : (
-                <img
-                  src={currentImageUri}
-                  alt="Hasil generasi gambar"
-                  onError={() => setImageError(true)}
-                  onClick={() =>
-                    setLightboxMedia({
-                      url: currentImageUri,
-                      type: 'image',
-                      name: 'Maria_AI_Generated.png',
-                    })
-                  }
-                  className="w-full max-h-[480px] object-contain cursor-pointer hover:opacity-95 transition-opacity"
-                />
+                <>
+                  <img
+                    src={currentImageUri}
+                    alt="Hasil generasi gambar"
+                    onError={() => setImageError(true)}
+                    onClick={() =>
+                      setLightboxMedia({
+                        url: currentImageUri,
+                        type: 'image',
+                        name: 'Maria_AI_Generated.png',
+                      })
+                    }
+                    className="w-full max-h-[480px] object-contain cursor-pointer hover:opacity-95 transition-opacity"
+                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDirectShareMedia({
+                        url: currentImageUri,
+                        type: 'image',
+                        name: 'Maria_AI_Generated.png',
+                      });
+                    }}
+                    title={isEn ? 'Share image' : 'Bagikan gambar'}
+                    aria-label={isEn ? 'Share image' : 'Bagikan gambar'}
+                    className="absolute top-2.5 right-2.5 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md transition-colors cursor-pointer z-10"
+                  >
+                    <Share2 className="w-4 h-4" />
+                  </button>
+                </>
               )}
             </div>
 

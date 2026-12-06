@@ -1,6 +1,20 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { ArrowLeft, Download, X } from 'lucide-react';
-import { formatBytes } from '../lib/mediaUtils.ts';
+import {
+  CircleArrowDown,
+  Loader2,
+  Pause,
+  Play,
+  Share2,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import {
+  downloadMediaFullSize,
+  shareMediaWithFallback,
+} from '../lib/mediaShareUtils.ts';
+import { MediaShareSheet, MediaShareSheetState } from './MediaShareSheet.tsx';
+import { useLanguage } from '../context/LanguageContext.tsx';
 
 export interface LightboxMedia {
   url: string;
@@ -16,49 +30,120 @@ interface MediaLightboxModalProps {
 }
 
 export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, onClose }) => {
+  const { isEn } = useLanguage();
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [dragStart, setDragStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-
-  // Swipe-to-dismiss displacement when zoom is 1
   const [dismissY, setDismissY] = useState<number>(0);
 
-  // Touch gesture refs
+  // Full-screen overlay chrome visibility (tap anywhere to toggle like reference video)
+  const [showChrome, setShowChrome] = useState<boolean>(true);
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isSharing, setIsSharing] = useState<boolean>(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [shareSheetData, setShareSheetData] = useState<MediaShareSheetState | null>(null);
+
+  // Video / sound-GIF playback state
+  const [isMuted, setIsMuted] = useState<boolean>(true);
+  const [isPlaying, setIsPlaying] = useState<boolean>(true);
+  const [videoDuration, setVideoDuration] = useState<number>(0);
+  const [videoTime, setVideoTime] = useState<number>(0);
+
+  // Gesture refs
   const initialPinchDistRef = useRef<number | null>(null);
   const initialZoomRef = useRef<number>(1);
   const touchStartRef = useRef<{ x: number; y: number; time: number }>({ x: 0, y: 0, time: 0 });
   const lastTapRef = useRef<number>(0);
+  const movedDuringGestureRef = useRef<boolean>(false);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
 
-  // Reset state when new media opens
+  const showToast = useCallback((msg: string, durationMs: number = 2600) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    if (durationMs > 0) {
+      toastTimerRef.current = setTimeout(() => {
+        setToastMessage(null);
+      }, durationMs);
+    }
+  }, []);
+
+  // Reset state whenever media opens/changes
   useEffect(() => {
     if (media) {
       setZoom(1);
       setPan({ x: 0, y: 0 });
       setDismissY(0);
+      setShowChrome(true);
+      setIsSaving(false);
+      setIsSharing(false);
+      setShareSheetData(null);
+      setToastMessage(null);
+      setIsPlaying(true);
+      setIsMuted(Boolean(media.isGif));
+      setVideoDuration(0);
+      setVideoTime(0);
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = 'auto';
     }
     return () => {
       document.body.style.overflow = 'auto';
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, [media]);
 
-  // Keyboard shortcut Esc to close
+  // Esc key to close share sheet first, then lightbox
   useEffect(() => {
     if (!media) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (shareSheetData) {
+          setShareSheetData(null);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [media, onClose]);
+  }, [media, onClose, shareSheetData]);
 
-  // Touch Handlers for Pinch-to-Zoom ("swist") & Swipe-to-Dismiss / 1-finger Pan
+  const scheduleChromeToggle = useCallback(() => {
+    if (singleTapTimerRef.current) {
+      clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
+    singleTapTimerRef.current = setTimeout(() => {
+      setShowChrome((prev) => !prev);
+      singleTapTimerRef.current = null;
+    }, 210);
+  }, []);
+
+  const toggleDoubleTapZoom = useCallback(() => {
+    if (singleTapTimerRef.current) {
+      clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = null;
+    }
+    if (media?.type !== 'image') return;
+    if (zoom > 1.05) {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      setDismissY(0);
+    } else {
+      setZoom(2.5);
+      setPan({ x: 0, y: 0 });
+    }
+  }, [media?.type, zoom]);
+
+  // Touch handlers for pinch-to-zoom, swipe-to-dismiss, 1-finger pan, and tap-to-toggle chrome
   const handleTouchStart = (e: React.TouchEvent) => {
-    // 2-finger pinch gesture
-    if (e.touches.length === 2) {
+    movedDuringGestureRef.current = false;
+
+    if (e.touches.length === 2 && media?.type === 'image') {
       const dist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
@@ -69,7 +154,6 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
       return;
     }
 
-    // 1-finger gesture
     if (e.touches.length === 1) {
       const touch = e.touches[0];
       const now = Date.now();
@@ -78,21 +162,12 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
 
       touchStartRef.current = { x: touch.clientX, y: touch.clientY, time: now };
 
-      // Double-tap gesture: toggle between 1x and 2.5x zoom
-      if (timeDiff < 280 && timeDiff > 0) {
+      if (media?.type === 'image' && timeDiff < 260 && timeDiff > 0) {
         e.preventDefault();
-        if (zoom > 1.05) {
-          setZoom(1);
-          setPan({ x: 0, y: 0 });
-          setDismissY(0);
-        } else {
-          setZoom(2.5);
-          setPan({ x: 0, y: 0 });
-        }
+        toggleDoubleTapZoom();
         return;
       }
 
-      // 1-finger pan if zoomed in
       if (zoom > 1.05) {
         setIsDragging(true);
         setDragStart({ x: touch.clientX - pan.x, y: touch.clientY - pan.y });
@@ -101,9 +176,9 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    // 2-finger pinch gesture (smooth fluid zoom from 1x to 6x)
-    if (e.touches.length === 2 && initialPinchDistRef.current !== null) {
+    if (e.touches.length === 2 && initialPinchDistRef.current !== null && media?.type === 'image') {
       e.preventDefault();
+      movedDuringGestureRef.current = true;
       const currentDist = Math.hypot(
         e.touches[0].clientX - e.touches[1].clientX,
         e.touches[0].clientY - e.touches[1].clientY
@@ -117,11 +192,16 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
       return;
     }
 
-    // 1-finger touch move
     if (e.touches.length === 1) {
       const touch = e.touches[0];
+      const movedDist = Math.hypot(
+        touch.clientX - touchStartRef.current.x,
+        touch.clientY - touchStartRef.current.y
+      );
+      if (movedDist > 8) {
+        movedDuringGestureRef.current = true;
+      }
 
-      // If zoomed in: pan around image
       if (zoom > 1.05 && isDragging) {
         e.preventDefault();
         setPan({
@@ -131,11 +211,11 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
         return;
       }
 
-      // If at 1x zoom: swipe down/up to dismiss ("swist")
       if (zoom <= 1.05) {
         const deltaY = touch.clientY - touchStartRef.current.y;
-        // Track dismiss displacement
-        setDismissY(deltaY);
+        if (Math.abs(deltaY) > 10) {
+          setDismissY(deltaY);
+        }
       }
     }
   };
@@ -147,16 +227,11 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
     if (e.touches.length === 0) {
       setIsDragging(false);
 
-      // If at 1x zoom and swiped up or down significantly (> 90px), dismiss!
-      if (zoom <= 1.05) {
-        if (Math.abs(dismissY) > 90) {
-          onClose();
-          return;
-        } else {
-          // Snap back
-          setDismissY(0);
-        }
+      if (zoom <= 1.05 && Math.abs(dismissY) > 95) {
+        onClose();
+        return;
       }
+      setDismissY(0);
 
       if (zoom <= 1.05) {
         setPan({ x: 0, y: 0 });
@@ -164,8 +239,9 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
     }
   };
 
-  // Mouse wheel & drag handlers for desktop
   const handleMouseDown = (e: React.MouseEvent) => {
+    movedDuringGestureRef.current = false;
+    touchStartRef.current = { x: e.clientX, y: e.clientY, time: Date.now() };
     if (zoom <= 1.05) return;
     e.preventDefault();
     setIsDragging(true);
@@ -173,6 +249,13 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    const movedDist = Math.hypot(
+      e.clientX - touchStartRef.current.x,
+      e.clientY - touchStartRef.current.y
+    );
+    if (movedDist > 6) {
+      movedDuringGestureRef.current = true;
+    }
     if (!isDragging || zoom <= 1.05) return;
     e.preventDefault();
     setPan({
@@ -185,91 +268,169 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
     setIsDragging(false);
   };
 
-  const handleWheel = useCallback((e: React.WheelEvent) => {
-    if (media?.type !== 'image') return;
-    e.preventDefault();
+  const handleWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (media?.type !== 'image') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.deltaY < 0) {
+        setZoom((prev) => Math.min(6.0, +(prev + 0.25).toFixed(2)));
+      } else {
+        setZoom((prev) => {
+          const next = Math.max(1.0, +(prev - 0.25).toFixed(2));
+          if (next <= 1.05) setPan({ x: 0, y: 0 });
+          return next;
+        });
+      }
+    },
+    [media]
+  );
+
+  const handleViewportClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (e.deltaY < 0) {
-      setZoom((prev) => Math.min(6.0, +(prev + 0.25).toFixed(2)));
+    if (movedDuringGestureRef.current) return;
+    if (media?.type === 'image') {
+      scheduleChromeToggle();
     } else {
-      setZoom((prev) => {
-        const next = Math.max(1.0, +(prev - 0.25).toFixed(2));
-        if (next <= 1.05) setPan({ x: 0, y: 0 });
-        return next;
-      });
+      setShowChrome((prev) => !prev);
     }
-  }, [media]);
+  };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (zoom > 1.05) {
-      setZoom(1);
-      setPan({ x: 0, y: 0 });
+    toggleDoubleTapZoom();
+  };
+
+  const handleSave = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!media || isSaving) return;
+    setIsSaving(true);
+    try {
+      await downloadMediaFullSize({
+        url: media.url,
+        type: media.type,
+        name: media.name,
+        isGif: media.isGif,
+        isEn,
+        onStatus: (msg) => showToast(msg, 2800),
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleShare = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!media || isSharing) return;
+    setIsSharing(true);
+    try {
+      const result = await shareMediaWithFallback({
+        url: media.url,
+        type: media.type,
+        name: media.name,
+        isGif: media.isGif,
+        isEn,
+        onStatus: (msg) => showToast(msg, 0),
+      });
+      if (result.status === 'fallback') {
+        setToastMessage(null);
+        setShareSheetData({
+          url: media.url,
+          type: media.type,
+          name: media.name,
+          isGif: media.isGif,
+          asset: result.asset,
+          publicUrl: result.publicUrl,
+        });
+      } else {
+        setToastMessage(null);
+      }
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
+  const toggleVideoPlay = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const el = videoElRef.current;
+    if (!el) return;
+    if (el.paused) {
+      el.play().then(() => setIsPlaying(true)).catch(() => {});
     } else {
-      setZoom(2.5);
-      setPan({ x: 0, y: 0 });
+      el.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const toggleVideoMute = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const el = videoElRef.current;
+    const next = !isMuted;
+    setIsMuted(next);
+    if (el) {
+      el.muted = next;
     }
   };
 
   if (!media) return null;
 
-  // Background opacity fades as user swipes down/up to dismiss
-  const bgOpacity = Math.max(0.2, 1 - Math.abs(dismissY) / 300);
+  const bgOpacity = Math.max(0.25, 1 - Math.abs(dismissY) / 320);
 
   return (
     <div
-      className="fixed inset-0 z-[9999] flex flex-col items-center justify-between bg-black select-none overflow-hidden animate-in fade-in duration-150"
-      style={{ backgroundColor: `rgba(10, 15, 29, ${bgOpacity})` }}
-      onClick={onClose}
+      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#090a0e] select-none overflow-hidden animate-in fade-in duration-150"
+      style={{ opacity: bgOpacity }}
       onWheel={handleWheel}
       onMouseUp={handleMouseUp}
     >
-      {/* Top minimal action bar - No zoom buttons, clean header */}
-      <div
-        className="w-full p-3 sm:p-4 flex items-center justify-between bg-gradient-to-b from-[#0a0f1d]/95 via-[#0a0f1d]/60 to-transparent z-30 shrink-0"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center gap-2.5 text-white min-w-0">
-          <button
-            onClick={onClose}
-            className="p-2 -ml-1 rounded-full bg-slate-800/60 hover:bg-slate-700 text-white transition-colors"
-            title="Kembali"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-semibold truncate max-w-[200px] sm:max-w-md text-white">
-              {media.name || (media.isGif ? 'Pratinjau GIF' : media.type === 'video' ? 'Pratinjau Video' : 'Pratinjau Gambar')}
-            </div>
-            {media.size ? (
-              <div className="text-[10px] text-blue-300/80 font-medium">{formatBytes(media.size)}</div>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <a
-            href={media.url}
-            download={media.name || (media.isGif ? (media.type === 'video' ? 'gif-video.mp4' : 'animation.gif') : media.type === 'video' ? 'video.mp4' : 'image.png')}
-            className="p-2 rounded-full bg-blue-600/80 hover:bg-blue-600 text-white transition-colors shadow-sm"
-            title="Unduh resolusi asli"
-          >
-            <Download className="w-4 h-4" />
-          </a>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-full bg-slate-800/60 hover:bg-slate-700 text-white transition-colors"
-            title="Tutup"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+      {/* Ambient Blurred Media Backdrop (matching Gemini full-screen lightbox) */}
+      <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        {media.type === 'video' ? (
+          <video
+            src={media.url}
+            autoPlay
+            loop
+            muted
+            playsInline
+            aria-hidden="true"
+            className="w-full h-full object-cover scale-125 blur-3xl opacity-55 brightness-50"
+          />
+        ) : (
+          <img
+            src={media.url}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover scale-125 blur-3xl opacity-55 brightness-50"
+          />
+        )}
+        <div className="absolute inset-0 bg-black/35" />
       </div>
 
-      {/* Main Full-Screen Media Viewport - Edge-to-Edge with fluid pinch/swipe ("swist") */}
+      {/* Top-Left Minimal Floating Circular Close Button */}
       <div
-        className="relative flex-1 w-full h-full flex items-center justify-center overflow-hidden touch-none"
-        onClick={(e) => e.stopPropagation()}
+        className={`fixed top-4 left-4 z-30 transition-all duration-200 ${
+          showChrome ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2 pointer-events-none'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClose();
+          }}
+          aria-label={isEn ? 'Close preview' : 'Tutup pratinjau'}
+          title={isEn ? 'Close' : 'Tutup'}
+          className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-black/50 hover:bg-black/70 backdrop-blur-md border border-white/15 text-white flex items-center justify-center shadow-lg transition-colors cursor-pointer active:scale-95"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      {/* Main Edge-to-Edge Media Viewport (Single-Tap Toggles Overlay Chrome) */}
+      <div
+        className="relative z-10 w-full h-full flex items-center justify-center overflow-hidden touch-none"
+        onClick={handleViewportClick}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onTouchStart={handleTouchStart}
@@ -277,19 +438,31 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
         onTouchEnd={handleTouchEnd}
       >
         {media.type === 'video' ? (
-          <video
-            src={media.url}
-            controls
-            autoPlay
-            loop={Boolean(media.isGif)}
-            playsInline
-            className="w-full h-full object-contain bg-black"
-          />
+          <div
+            className="w-full h-full flex items-center justify-center transition-transform duration-100 ease-out"
+            style={{
+              transform: `translate3d(0px, ${dismissY}px, 0px)`,
+            }}
+          >
+            <video
+              ref={videoElRef}
+              src={media.url}
+              autoPlay
+              loop
+              muted={isMuted}
+              playsInline
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => setIsPlaying(false)}
+              onLoadedMetadata={(e) => setVideoDuration(e.currentTarget.duration || 0)}
+              onTimeUpdate={(e) => setVideoTime(e.currentTarget.currentTime || 0)}
+              className="w-full h-full max-w-full max-h-full object-contain shadow-2xl"
+            />
+          </div>
         ) : (
           <div
             className={`w-full h-full flex items-center justify-center transition-transform ${
               isDragging ? 'cursor-grabbing duration-0' : 'duration-100 ease-out'
-            } ${zoom > 1.05 ? 'cursor-grab' : 'cursor-zoom-in'}`}
+            } ${zoom > 1.05 ? 'cursor-grab' : 'cursor-pointer'}`}
             style={{
               transform: `translate3d(${pan.x}px, ${pan.y + dismissY}px, 0px) scale3d(${zoom}, ${zoom}, 1)`,
               transformOrigin: 'center center',
@@ -298,17 +471,130 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
           >
             <img
               src={media.url}
-              alt={media.name || 'Pratinjau media'}
+              alt={media.name || (media.isGif ? 'GIF' : 'Pratinjau media')}
+              referrerPolicy="no-referrer"
               draggable={false}
               className="w-full h-full max-w-full max-h-full object-contain select-none"
-              style={{
-                imageRendering: 'auto',
-                filter: 'none',
-              }}
             />
           </div>
         )}
       </div>
+
+      {/* Slim Video Scrubber above bottom pill (for non-GIF videos when chrome is visible) */}
+      {media.type === 'video' && !media.isGif && videoDuration > 0 && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-30 w-[min(90vw,360px)] px-4 py-2 rounded-full bg-black/55 backdrop-blur-md border border-white/10 flex items-center gap-3 transition-all duration-200 ${
+            showChrome ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'
+          }`}
+        >
+          <span className="text-[11px] font-mono tabular-nums text-white/80 shrink-0">
+            {Math.floor(videoTime / 60)}:{String(Math.floor(videoTime % 60)).padStart(2, '0')}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={videoDuration}
+            step={0.05}
+            value={Math.min(videoTime, videoDuration)}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              setVideoTime(next);
+              if (videoElRef.current) videoElRef.current.currentTime = next;
+            }}
+            aria-label={isEn ? 'Seek video' : 'Geser posisi video'}
+            className="flex-1 accent-white h-1 cursor-pointer"
+          />
+          <span className="text-[11px] font-mono tabular-nums text-white/60 shrink-0">
+            {Math.floor(videoDuration / 60)}:{String(Math.floor(videoDuration % 60)).padStart(2, '0')}
+          </span>
+        </div>
+      )}
+
+      {/* Bottom Floating Frosted Action Pill (Share, Save, plus Sound/Play for Video & GIF) */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`fixed bottom-7 left-1/2 -translate-x-1/2 z-30 transition-all duration-200 ${
+          showChrome ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'
+        }`}
+      >
+        <div className="rounded-full bg-[#1b1c20]/85 backdrop-blur-xl border border-white/10 shadow-2xl px-5 py-2 flex items-center gap-5 sm:gap-7">
+          {media.type === 'video' && !media.isGif && (
+            <button
+              type="button"
+              onClick={toggleVideoPlay}
+              className="flex flex-col items-center justify-center gap-1 min-w-[48px] min-h-[44px] text-white/90 hover:text-white transition-colors cursor-pointer active:scale-95"
+            >
+              {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
+              <span className="text-[11px] font-medium leading-none whitespace-nowrap">
+                {isPlaying ? (isEn ? 'Pause' : 'Jeda') : isEn ? 'Play' : 'Putar'}
+              </span>
+            </button>
+          )}
+
+          {media.type === 'video' && (
+            <button
+              type="button"
+              onClick={toggleVideoMute}
+              className="flex flex-col items-center justify-center gap-1 min-w-[48px] min-h-[44px] text-white/90 hover:text-white transition-colors cursor-pointer active:scale-95"
+            >
+              {isMuted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5 text-blue-300" />}
+              <span className="text-[11px] font-medium leading-none whitespace-nowrap">
+                {isMuted ? (isEn ? 'Sound' : 'Suara') : isEn ? 'Mute' : 'Bisukan'}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleShare}
+            disabled={isSharing}
+            className="flex flex-col items-center justify-center gap-1 min-w-[48px] min-h-[44px] text-white/90 hover:text-white transition-colors cursor-pointer active:scale-95 disabled:opacity-60"
+          >
+            {isSharing ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : (
+              <Share2 className="w-5 h-5" />
+            )}
+            <span className="text-[11px] font-medium leading-none whitespace-nowrap">
+              {isEn ? 'Share' : 'Bagikan'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={isSaving}
+            className="flex flex-col items-center justify-center gap-1 min-w-[48px] min-h-[44px] text-white/90 hover:text-white transition-colors cursor-pointer active:scale-95 disabled:opacity-60"
+          >
+            {isSaving ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : (
+              <CircleArrowDown className="w-5 h-5" />
+            )}
+            <span className="text-[11px] font-medium leading-none whitespace-nowrap">
+              {isEn ? 'Save' : 'Simpan'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Transient Status Toast (Downloading full size / Preparing share / Downloaded) */}
+      {toastMessage && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[10001] w-[min(92vw,380px)] px-4 py-3 rounded-2xl bg-[#202229] border border-white/10 text-white text-xs sm:text-sm font-medium shadow-2xl flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-150"
+        >
+          <span className="truncate">{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Fallback Share Bottom Sheet (when native Web Share files isn't supported) */}
+      <MediaShareSheet
+        shareData={shareSheetData}
+        onClose={() => setShareSheetData(null)}
+        onToast={(msg) => showToast(msg, 2400)}
+      />
     </div>
   );
 };
