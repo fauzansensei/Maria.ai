@@ -17,6 +17,14 @@ export interface MediaAttachment {
   fileUri?: string;
   duration?: number;
   waveform?: number[];
+  isGif?: boolean;
+  analysisData?: string;
+  analysisMimeType?: string;
+  gifMeta?: {
+    frameCount?: number;
+    durationMs?: number;
+    hasAudio?: boolean;
+  };
   isLoading?: boolean;
   progress?: number;
 }

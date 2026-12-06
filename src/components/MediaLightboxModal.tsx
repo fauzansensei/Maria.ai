@@ -7,6 +7,7 @@ export interface LightboxMedia {
   type: 'image' | 'video';
   name?: string;
   size?: number;
+  isGif?: boolean;
 }
 
 interface MediaLightboxModalProps {
@@ -238,7 +239,7 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
           </button>
           <div className="min-w-0">
             <div className="text-xs sm:text-sm font-semibold truncate max-w-[200px] sm:max-w-md text-white">
-              {media.name || (media.type === 'video' ? 'Pratinjau Video' : 'Pratinjau Gambar')}
+              {media.name || (media.isGif ? 'Pratinjau GIF' : media.type === 'video' ? 'Pratinjau Video' : 'Pratinjau Gambar')}
             </div>
             {media.size ? (
               <div className="text-[10px] text-blue-300/80 font-medium">{formatBytes(media.size)}</div>
@@ -249,7 +250,7 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
         <div className="flex items-center gap-2">
           <a
             href={media.url}
-            download={media.name || (media.type === 'video' ? 'video.mp4' : 'image.png')}
+            download={media.name || (media.isGif ? (media.type === 'video' ? 'gif-video.mp4' : 'animation.gif') : media.type === 'video' ? 'video.mp4' : 'image.png')}
             className="p-2 rounded-full bg-blue-600/80 hover:bg-blue-600 text-white transition-colors shadow-sm"
             title="Unduh resolusi asli"
           >
@@ -280,6 +281,7 @@ export const MediaLightboxModal: React.FC<MediaLightboxModalProps> = ({ media, o
             src={media.url}
             controls
             autoPlay
+            loop={Boolean(media.isGif)}
             playsInline
             className="w-full h-full object-contain bg-black"
           />

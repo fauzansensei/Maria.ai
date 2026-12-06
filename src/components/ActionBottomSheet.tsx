@@ -23,6 +23,7 @@ export interface ActionBottomSheetProps {
   // Circular quick actions
   onSelectPhotosVideos: () => void;
   onSelectCamera: () => void;
+  onSelectGif: () => void;
   onSelectVoice: () => void;
   onSelectFiles: () => void;
   // Feature list actions
@@ -43,6 +44,7 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
   onClose,
   onSelectPhotosVideos,
   onSelectCamera,
+  onSelectGif,
   onSelectVoice,
   onSelectFiles,
   onOpenImageStudio,
@@ -57,6 +59,25 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
 }) => {
   const { isEn } = useLanguage();
   if (!isOpen) return null;
+
+  const GifBadgeIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="2.5" y="4.5" width="19" height="15" rx="3.2" />
+      <path d="M9.6 9.8A2 2 0 0 0 6.3 11.3v1.4a2 2 0 0 0 3.5 1.3v-1.3H8.3" />
+      <path d="M12.2 9.4v5.2" />
+      <path d="M14.8 14.6V9.4h2.9" />
+      <path d="M14.8 12h2.2" />
+    </svg>
+  );
 
   const quickActions = [
     {
@@ -75,6 +96,15 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
       onClick: () => {
         onClose();
         onSelectCamera();
+      },
+    },
+    {
+      id: 'gif',
+      label: 'GIF',
+      icon: GifBadgeIcon,
+      onClick: () => {
+        onClose();
+        onSelectGif();
       },
     },
     {
@@ -134,8 +164,8 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
           </button>
         </div>
 
-        {/* 4 Circular Quick Capture Actions */}
-        <div className="grid grid-cols-4 gap-2 px-1 mb-5">
+        {/* 5 Circular Quick Capture Actions */}
+        <div className="grid grid-cols-5 gap-1.5 sm:gap-2 px-0.5 mb-5">
           {quickActions.map((item) => {
             const Icon = item.icon;
             return (
@@ -145,10 +175,10 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
                 onClick={item.onClick}
                 className="flex flex-col items-center group cursor-pointer focus-visible:outline-none"
               >
-                <div className="w-13 h-13 rounded-full bg-slate-100 group-hover:bg-slate-200/80 dark:bg-[#1d1f26] dark:group-hover:bg-[#262832] border border-slate-200/80 dark:border-white/[0.06] flex items-center justify-center text-slate-700 group-hover:text-slate-950 dark:text-neutral-200 dark:group-hover:text-white transition-colors active:scale-95">
+                <div className="w-12 h-12 sm:w-13 sm:h-13 rounded-full bg-slate-100 group-hover:bg-slate-200/80 dark:bg-[#1d1f26] dark:group-hover:bg-[#262832] border border-slate-200/80 dark:border-white/[0.06] flex items-center justify-center text-slate-700 group-hover:text-slate-950 dark:text-neutral-200 dark:group-hover:text-white transition-colors active:scale-95">
                   <Icon className="w-5 h-5" strokeWidth={1.75} />
                 </div>
-                <span className="text-[11.5px] text-slate-600 dark:text-neutral-300 font-medium mt-2 text-center leading-tight">
+                <span className="text-[11px] sm:text-[11.5px] text-slate-600 dark:text-neutral-300 font-medium mt-2 text-center leading-tight">
                   {item.label}
                 </span>
               </button>

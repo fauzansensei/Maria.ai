@@ -165,6 +165,114 @@ const HighResImage: React.FC<{
   );
 };
 
+// Inline auto-looping GIF video player with optional audio mute/unmute toggle (supports GIFs with or without sound)
+const HighResVideoGif: React.FC<{
+  vid: MediaAttachment;
+  onOpenLightbox: (url: string) => void;
+}> = ({ vid, onOpenLightbox }) => {
+  const [resolvedUrl, setResolvedUrl] = useState<string>(() => {
+    const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
+    return (
+      vid.originalUrl ||
+      getOriginalMedia(vid.id) ||
+      getOriginalMedia(vid.name) ||
+      (cachedB64 ? `data:${vid.mimeType || 'video/mp4'};base64,${cachedB64}` : '') ||
+      ''
+    );
+  });
+  const [isMuted, setIsMuted] = useState(true);
+  const [hasAudioTrack, setHasAudioTrack] = useState<boolean>(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const blobUrl = (await getOriginalMediaBlob(vid.id)) || (await getOriginalMediaBlob(vid.name));
+      if (blobUrl && mounted) {
+        setResolvedUrl(blobUrl);
+      } else if (!resolvedUrl && mounted) {
+        const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
+        if (cachedB64) {
+          setResolvedUrl(`data:${vid.mimeType || 'video/mp4'};base64,${cachedB64}`);
+        }
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [vid.id, vid.name, vid.base64Data, vid.mimeType, resolvedUrl]);
+
+  const detectAudioPresence = () => {
+    const el = videoRef.current as any;
+    if (!el) return;
+    if (
+      el.mozHasAudio === true ||
+      Boolean(el.webkitAudioDecodedByteCount && el.webkitAudioDecodedByteCount > 0) ||
+      Boolean(el.audioTracks && el.audioTracks.length > 0)
+    ) {
+      setHasAudioTrack(true);
+    }
+  };
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={(e) => {
+        e.stopPropagation();
+        const fallback = resolvedUrl || vid.previewUrl || '';
+        if (fallback) onOpenLightbox(fallback);
+      }}
+      className="relative rounded-2xl overflow-hidden cursor-pointer group/vid border border-slate-200/80 dark:border-slate-700/70 aspect-video bg-slate-900 active:scale-[0.98] transition-all shadow-sm flex items-center justify-center"
+    >
+      {resolvedUrl ? (
+        <video
+          ref={videoRef}
+          src={resolvedUrl}
+          autoPlay
+          loop
+          muted={isMuted}
+          playsInline
+          onLoadedData={detectAudioPresence}
+          onTimeUpdate={detectAudioPresence}
+          className="w-full h-full object-cover"
+        />
+      ) : vid.previewUrl && vid.previewUrl.startsWith('data:image/') ? (
+        <img
+          src={vid.previewUrl}
+          alt={vid.name}
+          className="w-full h-full object-cover group-hover/vid:scale-105 transition-transform duration-200"
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center bg-slate-950 text-white">
+          <Film className="w-8 h-8 text-white/50" />
+        </div>
+      )}
+
+      {/* Crisp GIF Pill Tag */}
+      <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-bold tracking-wider uppercase pointer-events-none">
+        GIF
+      </span>
+
+      {/* Sound Toggle (shown whenever audio is detected or user wants to unmute a sound-GIF) */}
+      {resolvedUrl && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsMuted((prev) => !prev);
+          }}
+          title={isMuted ? (hasAudioTrack ? 'Nyalakan suara GIF' : 'Cek / Nyalakan suara') : 'Bisukan suara GIF'}
+          aria-label={isMuted ? 'Nyalakan suara GIF' : 'Bisukan suara GIF'}
+          className="absolute bottom-2 right-2 w-7 h-7 rounded-full bg-black/70 hover:bg-black text-white flex items-center justify-center shadow-md cursor-pointer transition-colors z-10"
+        >
+          {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-blue-300" />}
+        </button>
+      )}
+    </div>
+  );
+};
+
 // Interactive WhatsApp-style Voice Note player bubble
 const VoiceNoteBubble: React.FC<{
   audio: MediaAttachment;
@@ -1541,7 +1649,13 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           {/* Floating Media Attachments ABOVE Bubble (Images, Videos, Documents) */}
           {images.length > 0 && (
             <div className={`grid gap-1.5 ${images.length === 1 ? 'grid-cols-1 max-w-[260px] sm:max-w-[300px]' : 'grid-cols-2 max-w-[320px]'}`}>
-              {images.map((img) => (
+              {images.map((img) => {
+                const isGifImg = Boolean(
+                  img.isGif ||
+                    img.mimeType === 'image/gif' ||
+                    /\.gif(\?|$)/i.test(img.name || '')
+                );
+                return (
                 <div
                   key={img.id}
                   role="button"
@@ -1561,8 +1675,9 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                       setLightboxMedia({
                         url: bestUrl,
                         type: 'image',
-                        name: img.name || 'Gambar Lampiran',
+                        name: img.name || (isGifImg ? 'GIF Lampiran' : 'Gambar Lampiran'),
                         size: img.size,
+                        isGif: isGifImg,
                       });
                     }
                   }}
@@ -1574,12 +1689,18 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                       setLightboxMedia({
                         url,
                         type: 'image',
-                        name: img.name || 'Gambar Lampiran',
+                        name: img.name || (isGifImg ? 'GIF Lampiran' : 'Gambar Lampiran'),
                         size: img.size,
+                        isGif: isGifImg,
                       })
                     }
                     className="w-full max-h-64 object-cover"
                   />
+                  {isGifImg && (
+                    <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-bold tracking-wider uppercase pointer-events-none">
+                      GIF
+                    </span>
+                  )}
                   <div className="absolute inset-0 pointer-events-none bg-black/25 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white text-[11px] font-semibold">
                     <Eye className="w-4 h-4" />
                     <span>Lihat</span>
@@ -1620,62 +1741,79 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                     </button>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
           {videos.length > 0 && (
             <div className={`grid gap-1.5 ${videos.length === 1 ? 'grid-cols-1 w-64 sm:w-72' : 'grid-cols-2 max-w-[320px]'}`}>
-              {videos.map((vid) => (
-                <div
-                  key={vid.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={async (e) => {
-                    e.stopPropagation();
-                    const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
-                    const bestUrl =
-                      vid.originalUrl ||
-                      getOriginalMedia(vid.id) ||
-                      getOriginalMedia(vid.name) ||
-                      (await getOriginalMediaBlob(vid.id)) ||
-                      (await getOriginalMediaBlob(vid.name)) ||
-                      (cachedB64 ? `data:${vid.mimeType || 'video/mp4'};base64,${cachedB64}` : '') ||
-                      vid.previewUrl ||
-                      '';
-                    if (bestUrl) {
+              {videos.map((vid) =>
+                vid.isGif || /\.gifv(\?|$)/i.test(vid.name || '') ? (
+                  <HighResVideoGif
+                    key={vid.id}
+                    vid={vid}
+                    onOpenLightbox={(url) =>
                       setLightboxMedia({
-                        url: bestUrl,
+                        url,
                         type: 'video',
-                        name: vid.name || 'Video Lampiran',
+                        name: vid.name || 'GIF Lampiran',
                         size: vid.size,
-                      });
+                        isGif: true,
+                      })
                     }
-                  }}
-                  className="relative rounded-2xl overflow-hidden cursor-pointer group/vid border border-slate-200/80 dark:border-slate-700/70 aspect-video bg-slate-900 active:scale-[0.98] transition-all shadow-sm flex items-center justify-center"
-                >
-                  {vid.previewUrl && vid.previewUrl.startsWith('data:image/') ? (
-                    <img
-                      src={vid.previewUrl}
-                      alt={vid.name}
-                      className="w-full h-full object-cover group-hover/vid:scale-105 transition-transform duration-200"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-slate-950 text-white">
-                      <Film className="w-8 h-8 text-white/50" />
+                  />
+                ) : (
+                  <div
+                    key={vid.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
+                      const bestUrl =
+                        vid.originalUrl ||
+                        getOriginalMedia(vid.id) ||
+                        getOriginalMedia(vid.name) ||
+                        (await getOriginalMediaBlob(vid.id)) ||
+                        (await getOriginalMediaBlob(vid.name)) ||
+                        (cachedB64 ? `data:${vid.mimeType || 'video/mp4'};base64,${cachedB64}` : '') ||
+                        vid.previewUrl ||
+                        '';
+                      if (bestUrl) {
+                        setLightboxMedia({
+                          url: bestUrl,
+                          type: 'video',
+                          name: vid.name || 'Video Lampiran',
+                          size: vid.size,
+                        });
+                      }
+                    }}
+                    className="relative rounded-2xl overflow-hidden cursor-pointer group/vid border border-slate-200/80 dark:border-slate-700/70 aspect-video bg-slate-900 active:scale-[0.98] transition-all shadow-sm flex items-center justify-center"
+                  >
+                    {vid.previewUrl && vid.previewUrl.startsWith('data:image/') ? (
+                      <img
+                        src={vid.previewUrl}
+                        alt={vid.name}
+                        className="w-full h-full object-cover group-hover/vid:scale-105 transition-transform duration-200"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-slate-950 text-white">
+                        <Film className="w-8 h-8 text-white/50" />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 bg-black/25 group-hover/vid:bg-black/35 transition-colors flex items-center justify-center">
+                      <div className="w-10 h-10 rounded-full bg-white/95 text-slate-900 flex items-center justify-center shadow-md">
+                        <Play className="w-4 h-4 ml-0.5 fill-current" />
+                      </div>
                     </div>
-                  )}
-                  <div className="absolute inset-0 bg-black/25 group-hover/vid:bg-black/35 transition-colors flex items-center justify-center">
-                    <div className="w-10 h-10 rounded-full bg-white/95 text-slate-900 flex items-center justify-center shadow-md">
-                      <Play className="w-4 h-4 ml-0.5 fill-current" />
+                    <div className="absolute bottom-1.5 left-2 right-2 flex items-center justify-between text-white text-[10px] font-medium bg-black/75 px-2 py-0.5 rounded-md truncate">
+                      <span className="truncate">{vid.name}</span>
+                      {vid.size ? <span className="shrink-0 ml-1.5 opacity-90">{formatBytes(vid.size)}</span> : null}
                     </div>
                   </div>
-                  <div className="absolute bottom-1.5 left-2 right-2 flex items-center justify-between text-white text-[10px] font-medium bg-black/75 px-2 py-0.5 rounded-md truncate">
-                    <span className="truncate">{vid.name}</span>
-                    {vid.size ? <span className="shrink-0 ml-1.5 opacity-90">{formatBytes(vid.size)}</span> : null}
-                  </div>
-                </div>
-              ))}
+                )
+              )}
             </div>
           )}
 

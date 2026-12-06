@@ -7,6 +7,16 @@ const chatAttachmentSchema = z.object({
   fileUri: z.string().max(2048).optional(),
   name: z.string().max(255).optional(),
   size: z.number().nonnegative().max(200_000_000).optional(),
+  isGif: z.boolean().optional(),
+  analysisData: z.string().max(12_000_000).optional(),
+  analysisMimeType: z.string().max(120).optional(),
+  gifMeta: z
+    .object({
+      frameCount: z.number().int().nonnegative().max(100_000).optional(),
+      durationMs: z.number().nonnegative().max(3_600_000).optional(),
+      hasAudio: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 const chatTurnSchema = z.object({

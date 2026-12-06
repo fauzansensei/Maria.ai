@@ -1,4 +1,5 @@
 // Media & File utilities for upload, thumbnail generation, base64 conversions, and full-resolution IndexedDB caching
+import { GifReader } from 'omggif';
 import { authFetch } from './security.ts';
 
 export function formatBytes(bytes: number, decimals: number = 1): string {
@@ -18,10 +19,18 @@ export function formatAudioDuration(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
+export function isGifFileLike(name?: string, mimeType?: string): boolean {
+  const mime = (mimeType || '').split(';')[0].trim().toLowerCase();
+  const lower = (name || '').toLowerCase();
+  return mime === 'image/gif' || /\.(gif|gifv)(\?|$)/i.test(lower);
+}
+
 export function getMediaType(file: File): 'image' | 'video' | 'audio' | 'file' {
-  if (file.type.startsWith('image/')) return 'image';
-  if (file.type.startsWith('video/')) return 'video';
-  if (file.type.startsWith('audio/')) return 'audio';
+  const lowerName = (file.name || '').toLowerCase();
+  if (lowerName.endsWith('.gifv')) return 'video';
+  if (file.type.startsWith('image/') || lowerName.endsWith('.gif')) return 'image';
+  if (file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv|3gp|avi|m4v)$/i.test(lowerName)) return 'video';
+  if (file.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i.test(lowerName)) return 'audio';
   return 'file';
 }
 
@@ -97,6 +106,32 @@ export function storeMediaFileUri(key: string, fileUri: string): void {
 export function getMediaFileUri(key: string): string | undefined {
   if (!key) return undefined;
   return mediaFileUriCache.get(key);
+}
+
+export interface CachedMediaAnalysis {
+  data: string;
+  mimeType: string;
+  gifMeta?: {
+    frameCount?: number;
+    durationMs?: number;
+    hasAudio?: boolean;
+  };
+}
+
+const mediaAnalysisCache = new Map<string, CachedMediaAnalysis>();
+
+export function storeMediaAnalysis(key: string, entry: CachedMediaAnalysis): void {
+  if (!key || !entry?.data) return;
+  if (mediaAnalysisCache.size > 150) {
+    const firstKey = mediaAnalysisCache.keys().next().value;
+    if (firstKey) mediaAnalysisCache.delete(firstKey);
+  }
+  mediaAnalysisCache.set(key, entry);
+}
+
+export function getMediaAnalysis(key: string): CachedMediaAnalysis | undefined {
+  if (!key) return undefined;
+  return mediaAnalysisCache.get(key);
 }
 
 export async function resolveOriginalBlob(key: string): Promise<Blob | null> {
@@ -554,8 +589,18 @@ export async function clearStoredMediaUploads(
   return targets.length;
 }
 
-// Generate crystal-sharp high-fidelity thumbnail for image preview (up to 480px with clean quality, safe for Firestore)
-export function generateImageThumbnail(file: File, maxDimension: number = 480, quality: number = 0.72): Promise<string> {
+// Generate crystal-sharp high-fidelity thumbnail for image preview (preserves animated GIF up to 180KB for Firestore)
+export async function generateImageThumbnail(file: File, maxDimension: number = 480, quality: number = 0.72): Promise<string> {
+  const isGif = file.type === 'image/gif' || file.name.toLowerCase().endsWith('.gif');
+  if (isGif && file.size <= 180_000) {
+    try {
+      const rawDataUrl = await readFileAsDataUrl(file);
+      if (rawDataUrl && rawDataUrl.length <= 200_000) {
+        return rawDataUrl;
+      }
+    } catch {}
+  }
+
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -600,6 +645,246 @@ export function generateImageThumbnail(file: File, maxDimension: number = 480, q
     reader.onerror = () => resolve('');
     reader.readAsDataURL(file);
   });
+}
+
+function selectEvenFrameIndices(totalFrames: number, maxSamples: number = 9): number[] {
+  if (totalFrames <= 0) return [];
+  if (totalFrames <= maxSamples) {
+    return Array.from({ length: totalFrames }, (_, i) => i);
+  }
+  const indices: number[] = [];
+  for (let i = 0; i < maxSamples; i++) {
+    const idx = Math.round((i * (totalFrames - 1)) / (maxSamples - 1));
+    if (indices[indices.length - 1] !== idx) {
+      indices.push(idx);
+    }
+  }
+  return indices;
+}
+
+function buildStoryboardFromFrameCanvases(
+  frames: Array<{ canvas: HTMLCanvasElement; timestampMs: number }>,
+  totalFrames: number,
+  totalDurationMs: number
+): CachedMediaAnalysis | null {
+  if (frames.length === 0) return null;
+
+  if (frames.length === 1) {
+    const single = frames[0].canvas;
+    const maxDim = 960;
+    const scale = Math.min(1, maxDim / Math.max(single.width, single.height));
+    const outW = Math.max(1, Math.round(single.width * scale));
+    const outH = Math.max(1, Math.round(single.height * scale));
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = outW;
+    outCanvas.height = outH;
+    const ctx = outCanvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(single, 0, 0, outW, outH);
+    const dataUrl = outCanvas.toDataURL('image/jpeg', 0.88);
+    return {
+      data: extractBase64(dataUrl),
+      mimeType: 'image/jpeg',
+      gifMeta: { frameCount: totalFrames, durationMs: totalDurationMs, hasAudio: false },
+    };
+  }
+
+  const srcW = Math.max(1, frames[0].canvas.width);
+  const srcH = Math.max(1, frames[0].canvas.height);
+  const cols = frames.length <= 4 ? 2 : 3;
+  const rows = Math.ceil(frames.length / cols);
+  const maxCellDim = cols === 2 ? 420 : 340;
+  const scale = Math.min(1.5, maxCellDim / Math.max(srcW, srcH));
+  const cellW = Math.max(120, Math.round(srcW * scale));
+  const cellH = Math.max(90, Math.round(srcH * scale));
+  const pad = 6;
+
+  const sheet = document.createElement('canvas');
+  sheet.width = cols * cellW + (cols + 1) * pad;
+  sheet.height = rows * cellH + (rows + 1) * pad;
+  const ctx = sheet.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+
+  frames.forEach((frame, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const x = pad + col * (cellW + pad);
+    const y = pad + row * (cellH + pad);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x, y, cellW, cellH);
+    ctx.drawImage(frame.canvas, x, y, cellW, cellH);
+
+    // Crisp chronological frame badge so Maria reads exact motion sequence
+    const label = `F${idx + 1} ${(frame.timestampMs / 1000).toFixed(1)}s`;
+    ctx.font = 'bold 12px sans-serif';
+    const textW = ctx.measureText(label).width;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.fillRect(x + 4, y + 4, textW + 10, 18);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillText(label, x + 9, y + 17);
+  });
+
+  const dataUrl = sheet.toDataURL('image/jpeg', 0.84);
+  return {
+    data: extractBase64(dataUrl),
+    mimeType: 'image/jpeg',
+    gifMeta: {
+      frameCount: totalFrames,
+      durationMs: totalDurationMs,
+      hasAudio: false,
+    },
+  };
+}
+
+/**
+ * Extracts evenly spaced chronological keyframes from an animated GIF (or animated WebP)
+ * into a single JPEG storyboard so Gemini can accurately read every frame & motion sequence.
+ */
+export async function extractGifStoryboard(file: File): Promise<CachedMediaAnalysis | null> {
+  const mime = (file.type || 'image/gif').split(';')[0].trim().toLowerCase() || 'image/gif';
+
+  // 1. Primary: WebCodecs ImageDecoder (fast native decoding in Chromium / Android / Edge)
+  try {
+    const ImageDecoderCtor = (window as any).ImageDecoder;
+    if (typeof ImageDecoderCtor === 'function') {
+      const supported =
+        typeof ImageDecoderCtor.isTypeSupported === 'function'
+          ? await ImageDecoderCtor.isTypeSupported(mime).catch(() => false)
+          : false;
+      if (supported) {
+        const buffer = await file.arrayBuffer();
+        const decoder = new ImageDecoderCtor({ data: buffer, type: mime });
+        await decoder.tracks.ready;
+        const track = decoder.tracks.selectedTrack;
+        const totalFrames = Math.max(1, Number(track?.frameCount || 1));
+
+        // If static 1-frame WebP, no storyboard override needed (Gemini reads WebP directly)
+        if (mime === 'image/webp' && totalFrames <= 1) {
+          decoder.close?.();
+          return null;
+        }
+
+        const sampleIndices = selectEvenFrameIndices(totalFrames, 9);
+        const sampledFrames: Array<{ canvas: HTMLCanvasElement; timestampMs: number }> = [];
+        let totalDurationMs = 0;
+
+        for (let i = 0; i < totalFrames; i++) {
+          const decoded = await decoder.decode({ frameIndex: i });
+          const videoFrame = decoded.image;
+          const durMs = Math.max(20, Math.round((videoFrame.duration || 100_000) / 1000));
+          const timestampMs = totalDurationMs;
+          totalDurationMs += durMs;
+
+          if (sampleIndices.includes(i)) {
+            const c = document.createElement('canvas');
+            c.width = videoFrame.displayWidth || videoFrame.codedWidth || 320;
+            c.height = videoFrame.displayHeight || videoFrame.codedHeight || 240;
+            const cCtx = c.getContext('2d');
+            if (cCtx) {
+              cCtx.drawImage(videoFrame, 0, 0, c.width, c.height);
+              sampledFrames.push({ canvas: c, timestampMs });
+            }
+          }
+          videoFrame.close?.();
+        }
+        decoder.close?.();
+
+        const sheet = buildStoryboardFromFrameCanvases(sampledFrames, totalFrames, totalDurationMs);
+        if (sheet) return sheet;
+      }
+    }
+  } catch (decoderErr) {
+    console.warn('ImageDecoder GIF extraction fallback to omggif:', decoderErr);
+  }
+
+  // 2. Universal Cross-Browser Fallback: omggif (Safari, iOS, Firefox, etc.)
+  if (mime === 'image/gif' || file.name.toLowerCase().endsWith('.gif')) {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const reader = new GifReader(bytes);
+      const totalFrames = Math.max(1, reader.numFrames());
+      const width = reader.width;
+      const height = reader.height;
+
+      const sampleIndices = new Set(selectEvenFrameIndices(totalFrames, 9));
+      const compositeCanvas = document.createElement('canvas');
+      compositeCanvas.width = width;
+      compositeCanvas.height = height;
+      const compositeCtx = compositeCanvas.getContext('2d');
+      if (!compositeCtx) return null;
+
+      const frameCanvas = document.createElement('canvas');
+      frameCanvas.width = width;
+      frameCanvas.height = height;
+      const frameCtx = frameCanvas.getContext('2d');
+      if (!frameCtx) return null;
+
+      const rgbaBuffer = new Uint8ClampedArray(width * height * 4);
+      const sampledFrames: Array<{ canvas: HTMLCanvasElement; timestampMs: number }> = [];
+      let totalDurationMs = 0;
+
+      for (let i = 0; i < totalFrames; i++) {
+        const info = reader.frameInfo(i);
+        const delayMs = Math.max(20, (info.delay || 10) * 10);
+        const timestampMs = totalDurationMs;
+        totalDurationMs += delayMs;
+
+        const prevSnapshot =
+          info.disposal === 3 ? compositeCtx.getImageData(0, 0, width, height) : null;
+
+        rgbaBuffer.fill(0);
+        reader.decodeAndBlitFrameRGBA(i, rgbaBuffer);
+
+        const imgData = new ImageData(rgbaBuffer, width, height);
+        frameCtx.putImageData(imgData, 0, 0);
+        compositeCtx.drawImage(frameCanvas, 0, 0);
+
+        if (sampleIndices.has(i)) {
+          const snap = document.createElement('canvas');
+          snap.width = width;
+          snap.height = height;
+          const snapCtx = snap.getContext('2d');
+          if (snapCtx) {
+            snapCtx.drawImage(compositeCanvas, 0, 0);
+            sampledFrames.push({ canvas: snap, timestampMs });
+          }
+        }
+
+        if (info.disposal === 2) {
+          compositeCtx.clearRect(info.x, info.y, info.width, info.height);
+        } else if (info.disposal === 3 && prevSnapshot) {
+          compositeCtx.putImageData(prevSnapshot, 0, 0);
+        }
+      }
+
+      const sheet = buildStoryboardFromFrameCanvases(sampledFrames, totalFrames, totalDurationMs);
+      if (sheet) return sheet;
+    } catch (gifErr) {
+      console.warn('omggif GIF extraction fallback to static frame:', gifErr);
+    }
+
+    // 3. Final static frame fallback so raw image/gif is never sent unsupported
+    try {
+      const jpegDataUrl = await generateImageThumbnail(file, 960, 0.86);
+      if (jpegDataUrl) {
+        return {
+          data: extractBase64(jpegDataUrl),
+          mimeType: 'image/jpeg',
+          gifMeta: { frameCount: 1, durationMs: 0, hasAudio: false },
+        };
+      }
+    } catch {}
+  }
+
+  return null;
 }
 
 // Generate thumbnail for video preview from the first video frame

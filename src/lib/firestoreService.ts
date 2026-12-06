@@ -303,6 +303,16 @@ export async function addMessage(
       mimeType: truncateUtf8Bytes(String(a.mimeType || 'image/jpeg'), 64),
       type: truncateUtf8Bytes(String(a.type || 'image'), 20),
       previewUrl: typeof a.previewUrl === 'string' && a.previewUrl.length <= 200000 ? a.previewUrl : '',
+      ...(a.isGif ? { isGif: true } : {}),
+      ...(a.gifMeta
+        ? {
+            gifMeta: {
+              ...(typeof a.gifMeta.frameCount === 'number' ? { frameCount: a.gifMeta.frameCount } : {}),
+              ...(typeof a.gifMeta.durationMs === 'number' ? { durationMs: a.gifMeta.durationMs } : {}),
+              ...(typeof a.gifMeta.hasAudio === 'boolean' ? { hasAudio: a.gifMeta.hasAudio } : {}),
+            },
+          }
+        : {}),
       ...(typeof a.duration === 'number' && Number.isFinite(a.duration) ? { duration: Math.max(0, Math.round(a.duration * 10) / 10) } : {}),
       ...(Array.isArray(a.waveform)
         ? { waveform: a.waveform.slice(0, 64).map((n: unknown) => Math.max(0.05, Math.min(1, Number(n) || 0.2))) }

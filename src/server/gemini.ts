@@ -1,5 +1,14 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { execFile } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { promisify } from 'util';
+import zlib from 'zlib';
+import { GifReader } from 'omggif';
 import { sanitizeModelText } from '../lib/formatUtils.ts';
+
+const execFileAsync = promisify(execFile);
 import {
   isPureLocalTimeDateQuery,
   resolveAuthoritativeDeviceTime,
@@ -62,6 +71,14 @@ export interface ChatAttachment {
   fileUri?: string; // Gemini Files API URI
   name?: string;
   size?: number;
+  isGif?: boolean;
+  analysisData?: string;
+  analysisMimeType?: string;
+  gifMeta?: {
+    frameCount?: number;
+    durationMs?: number;
+    hasAudio?: boolean;
+  };
 }
 
 export interface ChatMessageTurn {
@@ -133,10 +150,12 @@ Aturan Output Bersih (WAJIB):
 Fitur Windows Open & Pembuka Aplikasi / Musik / Situs Eksternal:
 - Anda memiliki fitur Windows Open interaktif. Ketika pengguna meminta memutar lagu/musik ("putar lagu ...", "dengerin lagu ..."), membuka aplikasi ("open discord", "open youtube", "buka spotify"), atau membuka situs ("buka situs ..."): berikan pengantar singkat (1 kalimat sesuai gaya kepribadian aktif Anda). Antarmuka otomatis meluncurkan aksi Windows Open.
 
-Kemampuan Vision & Analisis Multimodal (Video, Audio, Gambar, & Dokumen):
-- Pengguna dapat mengunggah video (MP4, WebM, MOV, TikTok, Reels, dsb.), audio, gambar/screenshot, dokumen teks/PDF, dan kode.
+Kemampuan Vision & Analisis Multimodal (Video, GIF, Audio, Gambar, & Dokumen):
+- Pengguna dapat mengunggah video (MP4, WebM, MOV, TikTok, Reels, dsb.), GIF (baik GIF animasi tanpa suara maupun GIF/klip looping yang bersuara), audio, gambar/screenshot, dokumen teks/PDF, dan kode.
+- Untuk GIF animasi tanpa suara (rangkaian frame kronologis atau video hening): amati urutan gerakan dari frame pertama hingga akhir, ekspresi, aksi objek, teks/meme, serta konteksnya.
+- Untuk GIF yang bersuara (video-GIF MP4/WebM/MOV/GIFV): amati visual gerakannya sekaligus dengarkan ucapan, musik, efek suara, atau audio di dalamnya (dan jelaskan jika ternyata tidak ada suara).
 - Amati alur visual video bingkai demi bingkai secara kronologis, dengar audio, baca teks/watermark, dan pahami konteksnya secara mendalam.
-- DILARANG mengatakan bahwa Anda tidak dapat melihat atau memutar video jika ada lampiran video yang disertakan.
+- DILARANG mengatakan bahwa Anda tidak dapat melihat atau memutar video/GIF jika ada lampiran video atau GIF yang disertakan.
 
 Kemampuan Studio Gambar & Visual AI:
 - Anda memiliki kapabilitas membuat dan mengedit gambar AI secara penuh (bertenaga Gemini Nano Banana & Flux AI). Jangan pernah mengatakan Anda tidak dapat membuat gambar.
@@ -215,8 +234,108 @@ Informasi Status Cuaca Global & Lokal:
   return instruction;
 }
 
+async function convertGifBase64ToMp4Fallback(gifBase64: string): Promise<string | null> {
+  const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'maria-gif-')).catch(() => null);
+  if (!tmpDir) return null;
+  const inPath = path.join(tmpDir, 'input.gif');
+  const outPath = path.join(tmpDir, 'output.mp4');
+  try {
+    await fs.promises.writeFile(inPath, Buffer.from(gifBase64, 'base64'));
+    await execFileAsync(
+      'ffmpeg',
+      [
+        '-y',
+        '-i',
+        inPath,
+        '-movflags',
+        'faststart',
+        '-pix_fmt',
+        'yuv420p',
+        '-vf',
+        'scale=trunc(iw/2)*2:trunc(ih/2)*2',
+        outPath,
+      ],
+      { timeout: 15_000 }
+    );
+    const mp4Buf = await fs.promises.readFile(outPath);
+    if (mp4Buf.length > 0) {
+      return mp4Buf.toString('base64');
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+function encodeRgbaToPngBase64(width: number, height: number, rgba: Uint8Array): string {
+  const crcTable = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) {
+      c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    crcTable[n] = c >>> 0;
+  }
+  const crc32 = (buf: Buffer): number => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) {
+      c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const makeChunk = (type: string, data: Buffer): Buffer => {
+    const typeBuf = Buffer.from(type, 'ascii');
+    const lenBuf = Buffer.alloc(4);
+    lenBuf.writeUInt32BE(data.length, 0);
+    const crcBuf = Buffer.alloc(4);
+    crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+    return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
+  };
+
+  const stride = width * 4;
+  const rawScanlines = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const rowOut = y * (stride + 1);
+    rawScanlines[rowOut] = 0; // filter type 0
+    Buffer.from(rgba.buffer, rgba.byteOffset + y * stride, stride).copy(rawScanlines, rowOut + 1);
+  }
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const compressed = zlib.deflateSync(rawScanlines);
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const png = Buffer.concat([
+    sig,
+    makeChunk('IHDR', ihdr),
+    makeChunk('IDAT', compressed),
+    makeChunk('IEND', Buffer.alloc(0)),
+  ]);
+  return png.toString('base64');
+}
+
+function extractGifPngFallback(gifBase64: string): string | null {
+  try {
+    const bytes = new Uint8Array(Buffer.from(gifBase64, 'base64'));
+    const reader = new GifReader(bytes);
+    const rgba = new Uint8Array(reader.width * reader.height * 4);
+    reader.decodeAndBlitFrameRGBA(0, rgba);
+    return encodeRgbaToPngBase64(reader.width, reader.height, rgba);
+  } catch {
+    return null;
+  }
+}
+
 // Ensure multi-turn conversation strictly alternates user -> model -> user -> model without empty turns
-function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
+async function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
   const rawTurns: Array<{ role: 'user' | 'model'; parts: any[] }> = [];
 
   for (let idx = 0; idx < messages.length; idx++) {
@@ -229,11 +348,18 @@ function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
       for (const att of m.attachments) {
         const rawMime = (att.mimeType || '').split(';')[0].trim().toLowerCase();
         const name = (att.name || '').toLowerCase();
+        const isGifAtt = Boolean(
+          att.isGif ||
+            rawMime === 'image/gif' ||
+            name.endsWith('.gif') ||
+            name.endsWith('.gifv')
+        );
 
         const resolveCleanMime = (): string => {
           let cleanMime = rawMime;
           if (!cleanMime || cleanMime === 'application/octet-stream') {
-            if (name.endsWith('.mp4')) cleanMime = att.type === 'audio' ? 'audio/mp4' : 'video/mp4';
+            if (name.endsWith('.gifv')) cleanMime = 'video/mp4';
+            else if (name.endsWith('.mp4')) cleanMime = att.type === 'audio' ? 'audio/mp4' : 'video/mp4';
             else if (name.endsWith('.m4a')) cleanMime = 'audio/mp4';
             else if (name.endsWith('.mp3')) cleanMime = 'audio/mpeg';
             else if (name.endsWith('.wav')) cleanMime = 'audio/wav';
@@ -245,6 +371,7 @@ function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
             else if (name.endsWith('.avi')) cleanMime = 'video/x-msvideo';
             else if (name.endsWith('.mkv')) cleanMime = 'video/webm';
             else if (name.endsWith('.pdf')) cleanMime = 'application/pdf';
+            else if (name.endsWith('.gif')) cleanMime = 'image/gif';
             else if (name.endsWith('.jpg') || name.endsWith('.jpeg')) cleanMime = 'image/jpeg';
             else if (name.endsWith('.png')) cleanMime = 'image/png';
             else if (name.endsWith('.webp')) cleanMime = 'image/webp';
@@ -255,13 +382,44 @@ function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
           return cleanMime;
         };
 
+        const resolvedMime = resolveCleanMime();
+
+        // 1. Prefer pre-extracted chronological storyboard for animated GIF / WebP
+        if (att.analysisData) {
+          const cleanAnalysis = att.analysisData.includes(',')
+            ? att.analysisData.split(',')[1].trim()
+            : att.analysisData.trim();
+          if (cleanAnalysis) {
+            parts.push({
+              inlineData: {
+                mimeType: att.analysisMimeType || 'image/jpeg',
+                data: cleanAnalysis,
+              },
+            });
+            const frameInfo = att.gifMeta?.frameCount ? ` | ${att.gifMeta.frameCount} frame` : '';
+            const durInfo =
+              typeof att.gifMeta?.durationMs === 'number' && att.gifMeta.durationMs > 0
+                ? ` | Durasi ${(att.gifMeta.durationMs / 1000).toFixed(1)} detik`
+                : '';
+            parts.push({
+              text: `[Konteks Lampiran GIF Animasi: "${att.name || 'animasi.gif'}" | Tanpa suara/audio${frameInfo}${durInfo}. Gambar di atas adalah storyboard kronologis dari frame awal (kiri atas) ke frame akhir (kanan bawah) untuk menjelaskan gerakan dan isi GIF.]`,
+            });
+            continue;
+          }
+        }
+
         if (att.fileUri) {
           parts.push({
             fileData: {
-              mimeType: resolveCleanMime(),
+              mimeType: resolvedMime,
               fileUri: att.fileUri,
             },
           });
+          if (isGifAtt) {
+            parts.push({
+              text: `[Konteks Lampiran GIF: "${att.name || 'gif_video'}" — Ini adalah GIF berformat video yang mungkin memiliki suara/audio ataupun hening. Amati gerakan visualnya frame demi frame sekaligus dengarkan trek audionya jika ada suara.]`,
+            });
+          }
         } else if (att.data) {
           const cleanData = att.data.includes(',')
             ? att.data.split(',')[1].trim()
@@ -309,13 +467,46 @@ function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
                   },
                 });
               }
+            } else if (resolvedMime === 'image/gif') {
+              // Server-side fallback when raw image/gif arrives without pre-extracted storyboard
+              const mp4Base64 = await convertGifBase64ToMp4Fallback(cleanData);
+              if (mp4Base64) {
+                parts.push({
+                  inlineData: {
+                    mimeType: 'video/mp4',
+                    data: mp4Base64,
+                  },
+                });
+                parts.push({
+                  text: `[Konteks Lampiran GIF Animasi: "${att.name || 'animasi.gif'}" | Tanpa suara/audio. Dikonversi otomatis ke klip agar alur gerakan terbaca penuh.]`,
+                });
+              } else {
+                const pngBase64 = extractGifPngFallback(cleanData);
+                if (pngBase64) {
+                  parts.push({
+                    inlineData: {
+                      mimeType: 'image/png',
+                      data: pngBase64,
+                    },
+                  });
+                } else {
+                  parts.push({
+                    text: `[Lampiran GIF: "${att.name || 'animasi.gif'}" — Tidak dapat didekode di server.]`,
+                  });
+                }
+              }
             } else {
               parts.push({
                 inlineData: {
-                  mimeType: resolveCleanMime(),
+                  mimeType: resolvedMime,
                   data: cleanData,
                 },
               });
+              if (isGifAtt && resolvedMime.startsWith('video/')) {
+                parts.push({
+                  text: `[Konteks Lampiran GIF: "${att.name || 'gif_video'}" — Periksa visual animasi sekaligus trek audio/suara bila ada suara.]`,
+                });
+              }
             }
           }
         } else if (att.name) {
@@ -330,11 +521,17 @@ function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
     if (m.content && m.content.trim()) {
       parts.push({ text: m.content.trim() });
     } else if (parts.length > 0) {
+      const hasGif = m.attachments?.some(
+        (a) =>
+          a.isGif ||
+          (a.mimeType && a.mimeType.toLowerCase() === 'image/gif') ||
+          (a.name && /\.(gif|gifv)$/i.test(a.name))
+      );
       const hasVid = m.attachments?.some(
         (a) =>
           a.type === 'video' ||
           (a.mimeType && a.mimeType.toLowerCase().startsWith('video/')) ||
-          (a.name && /\.(mp4|webm|mov|mkv|3gp|avi)$/i.test(a.name))
+          (a.name && /\.(mp4|webm|mov|mkv|3gp|avi|gifv)$/i.test(a.name))
       );
       const hasAudio = m.attachments?.some(
         (a) =>
@@ -343,7 +540,11 @@ function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
           (a.name && /\.(mp3|wav|ogg|m4a|aac|opus)$/i.test(a.name))
       );
       parts.push({
-        text: hasVid
+        text: hasGif && hasVid
+          ? 'Mohon amati dan jelaskan isi GIF ini secara lengkap: alur gerakan animasi, ekspresi/adegan visual, teks di dalamnya, serta dengarkan dan jelaskan suara/audio/ucapan di dalamnya jika GIF ini memiliki suara (atau sebutkan jika tidak bersuara).'
+          : hasGif
+          ? 'Mohon amati dan jelaskan isi GIF animasi ini secara menyeluruh berdasarkan urutan frame gerakannya dari awal hingga akhir (adegan, ekspresi, aksi, teks/meme, dan maknanya).'
+          : hasVid
           ? 'Mohon tonton dan analisis seluruh isi video ini secara mendalam (alur kejadian, visual, objek, suara, dan teks), lalu berikan penjelasan yang lengkap dan ramah.'
           : hasAudio
           ? 'Dengarkan pesan suara (voice note) dari pengguna ini dengan saksama, pahami isi pembicaraannya, lalu tanggapi secara langsung, natural, dan membantu dalam bahasa yang digunakan pengguna.'
@@ -761,7 +962,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
 
   config.systemInstruction = activeSystemInstruction;
 
-  const contents = sanitizeConversationTurns(effectiveMessages);
+  const contents = await sanitizeConversationTurns(effectiveMessages);
   if (contents.length === 0) {
     contents.push({
       role: 'user',
@@ -774,7 +975,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
       (a) =>
         a.type === 'video' ||
         (a.mimeType && a.mimeType.toLowerCase().startsWith('video/')) ||
-        (a.name && /\.(mp4|webm|mov|mkv|3gp|avi)$/i.test(a.name))
+        (a.name && /\.(mp4|webm|mov|mkv|3gp|avi|gifv)$/i.test(a.name))
     )
   );
   const baseCandidates =
@@ -1091,7 +1292,7 @@ export async function generateChatResponse(options: GenerateOptions) {
 
   config.systemInstruction = activeSystemInstruction;
 
-  const contents = sanitizeConversationTurns(effectiveMessages);
+  const contents = await sanitizeConversationTurns(effectiveMessages);
   if (contents.length === 0) {
     contents.push({
       role: 'user',
@@ -1104,7 +1305,7 @@ export async function generateChatResponse(options: GenerateOptions) {
       (a) =>
         a.type === 'video' ||
         (a.mimeType && a.mimeType.toLowerCase().startsWith('video/')) ||
-        (a.name && /\.(mp4|webm|mov|mkv|3gp|avi)$/i.test(a.name))
+        (a.name && /\.(mp4|webm|mov|mkv|3gp|avi|gifv)$/i.test(a.name))
     )
   );
   const baseCandidates =

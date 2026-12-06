@@ -29,15 +29,18 @@ import {
   formatBytes,
   formatAudioDuration,
   getMediaType,
+  isGifFileLike,
   readFileAsDataUrl,
   extractBase64,
   generateImageThumbnail,
   generateVideoThumbnail,
+  extractGifStoryboard,
   storeOriginalMedia,
   storeOriginalMediaBlob,
   storeMediaBase64,
   storeOriginalFile,
   storeMediaFileUri,
+  storeMediaAnalysis,
   uploadMediaToGemini,
 } from '../lib/mediaUtils.ts';
 import type { LightboxMedia } from './MediaLightboxModal.tsx';
@@ -132,6 +135,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
   const recognitionRef = useRef<any>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const gifInputRef = useRef<HTMLInputElement>(null);
   const docInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const allFileInputRef = useRef<HTMLInputElement>(null);
@@ -376,7 +380,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
   };
 
   // Process files concurrently into MediaAttachment objects with offline pre-loading
-  const processFiles = useCallback(async (files: FileList | File[]) => {
+  const processFiles = useCallback(async (files: FileList | File[], options?: { forceGif?: boolean }) => {
     const filesArr = Array.from(files);
     if (filesArr.length === 0) return;
 
@@ -385,27 +389,37 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
     const pendingItems = filesArr.map((file) => {
       const attId = `att_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       const mediaType = getMediaType(file);
+      const isGif = Boolean(options?.forceGif || isGifFileLike(file.name, file.type));
       const tempUrl = URL.createObjectURL(file);
       const item: MediaAttachment = {
         id: attId,
         name: file.name,
         size: file.size,
-        mimeType: file.type || (mediaType === 'video' ? 'video/mp4' : mediaType === 'image' ? 'image/jpeg' : 'application/octet-stream'),
+        mimeType:
+          file.type ||
+          (file.name.toLowerCase().endsWith('.gif')
+            ? 'image/gif'
+            : mediaType === 'video'
+            ? 'video/mp4'
+            : mediaType === 'image'
+            ? 'image/jpeg'
+            : 'application/octet-stream'),
         type: mediaType,
+        isGif,
         previewUrl: tempUrl,
         originalUrl: tempUrl,
         base64Data: '',
         isLoading: true,
         progress: 15,
       };
-      return { file, id: attId, initialAtt: item };
+      return { file, id: attId, initialAtt: item, isGif };
     });
 
     setAttachments((prev) => [...prev, ...pendingItems.map((p) => p.initialAtt)]);
 
     // 2. Concurrently read and prepare media/file data for the AI
     await Promise.all(
-      pendingItems.map(async ({ file, id }) => {
+      pendingItems.map(async ({ file, id, isGif }) => {
         try {
           // Prepare thumbnail + MIME and avoid giant base64 strings for videos/large files (>6 MB)
           const mediaType = getMediaType(file);
@@ -417,13 +431,6 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
           await storeOriginalMediaBlob(id, file);
           await storeOriginalMediaBlob(file.name, file);
 
-          let previewUrl = '';
-          if (mediaType === 'image') {
-            previewUrl = await generateImageThumbnail(file, 480, 0.72);
-          } else if (mediaType === 'video') {
-            previewUrl = await generateVideoThumbnail(file);
-          }
-
           let detectedMime = (file.type || '').split(';')[0].trim().toLowerCase();
           if (!detectedMime || detectedMime === 'application/octet-stream') {
             const lowerName = file.name.toLowerCase();
@@ -432,16 +439,43 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             else if (lowerName.endsWith('.json')) detectedMime = 'application/json';
             else if (lowerName.endsWith('.csv')) detectedMime = 'text/csv';
             else if (lowerName.endsWith('.pdf')) detectedMime = 'application/pdf';
+            else if (lowerName.endsWith('.gifv')) detectedMime = 'video/mp4';
             else if (lowerName.endsWith('.mp4')) detectedMime = 'video/mp4';
             else if (lowerName.endsWith('.webm')) detectedMime = 'video/webm';
             else if (lowerName.endsWith('.mov')) detectedMime = 'video/quicktime';
             else if (lowerName.endsWith('.3gp')) detectedMime = 'video/3gpp';
             else if (lowerName.endsWith('.avi')) detectedMime = 'video/x-msvideo';
             else if (lowerName.endsWith('.mkv')) detectedMime = 'video/webm';
+            else if (lowerName.endsWith('.gif')) detectedMime = 'image/gif';
             else if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) detectedMime = 'image/jpeg';
             else if (lowerName.endsWith('.png')) detectedMime = 'image/png';
             else if (lowerName.endsWith('.webp')) detectedMime = 'image/webp';
             else detectedMime = mediaType === 'video' ? 'video/mp4' : mediaType === 'image' ? 'image/jpeg' : 'application/octet-stream';
+          }
+
+          let previewUrl = '';
+          if (mediaType === 'image') {
+            previewUrl = await generateImageThumbnail(file, 480, 0.72);
+          } else if (mediaType === 'video') {
+            previewUrl = await generateVideoThumbnail(file);
+          }
+
+          // Extract multi-frame chronological storyboard for animated GIF / WebP so Gemini can read every frame cleanly
+          let analysisData: string | undefined;
+          let analysisMimeType: string | undefined;
+          let gifMeta: MediaAttachment['gifMeta'];
+          if (
+            mediaType === 'image' &&
+            (detectedMime === 'image/gif' || detectedMime === 'image/webp' || isGif)
+          ) {
+            const extracted = await extractGifStoryboard(file).catch(() => null);
+            if (extracted) {
+              analysisData = extracted.data;
+              analysisMimeType = extracted.mimeType;
+              gifMeta = extracted.gifMeta;
+              storeMediaAnalysis(id, extracted);
+              storeMediaAnalysis(file.name, extracted);
+            }
           }
 
           const shouldUseFilesApi = mediaType === 'video' || file.size > 6 * 1024 * 1024;
@@ -497,6 +531,9 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                     base64Data,
                     fileUri,
                     mimeType: detectedMime,
+                    isGif,
+                    ...(analysisData ? { analysisData, analysisMimeType } : {}),
+                    ...(gifMeta ? { gifMeta } : {}),
                     isLoading: false,
                     progress: 100,
                   }
@@ -516,9 +553,9 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
     );
   }, [isEn]);
 
-  const handleMediaFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleMediaFileChange = (e: React.ChangeEvent<HTMLInputElement>, forceGif: boolean = false) => {
     if (e.target.files && e.target.files.length > 0) {
-      processFiles(e.target.files);
+      processFiles(e.target.files, { forceGif });
     }
     setIsAttachmentOpen(false);
     if (e.target) e.target.value = '';
@@ -1144,6 +1181,16 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
         onChange={handleMediaFileChange}
       />
       <input
+        ref={gifInputRef}
+        type="file"
+        accept="image/gif,image/webp,video/mp4,video/webm,video/quicktime,.gif,.webp,.mp4,.webm,.mov,.gifv"
+        multiple
+        tabIndex={-1}
+        aria-hidden="true"
+        className="hidden"
+        onChange={(e) => handleMediaFileChange(e, true)}
+      />
+      <input
         ref={cameraInputRef}
         type="file"
         accept="image/*"
@@ -1186,6 +1233,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             onClose={() => setIsAttachmentOpen(false)}
             onSelectPhotosVideos={() => mediaInputRef.current?.click()}
             onSelectCamera={() => cameraInputRef.current?.click()}
+            onSelectGif={() => gifInputRef.current?.click()}
             onSelectVoice={() => {
               setIsAttachmentOpen(false);
               toggleRecording();
@@ -1258,7 +1306,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
               {/* Media Preview */}
               {att.type === 'image' ? (
                 <img
-                  src={att.previewUrl || att.originalUrl}
+                  src={att.originalUrl || att.previewUrl}
                   alt={att.name}
                   onClick={() =>
                     !att.isLoading &&
@@ -1267,6 +1315,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                       type: 'image',
                       name: att.name,
                       size: att.size,
+                      isGif: Boolean(att.isGif || att.mimeType === 'image/gif'),
                     })
                   }
                   className={`w-full h-full object-cover transition-opacity ${
@@ -1282,18 +1331,28 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                       type: 'video',
                       name: att.name,
                       size: att.size,
+                      isGif: Boolean(att.isGif),
                     })
                   }
                   className={`w-full h-full relative overflow-hidden flex items-center justify-center bg-slate-950 ${
                     att.isLoading ? 'opacity-50' : 'cursor-pointer'
                   }`}
                 >
-                  {att.previewUrl && att.previewUrl.startsWith('data:image/') ? (
+                  {att.isGif && att.originalUrl ? (
+                    <video
+                      src={att.originalUrl}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                  ) : att.previewUrl && att.previewUrl.startsWith('data:image/') ? (
                     <img src={att.previewUrl} alt={att.name} className="w-full h-full object-cover" />
                   ) : (
                     <Film className="w-6 h-6 text-white/70" />
                   )}
-                  {!att.isLoading && (
+                  {!att.isLoading && !att.isGif && (
                     <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
                       <Play className="w-4 h-4 text-white fill-current" />
                     </div>
@@ -1343,6 +1402,13 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                     />
                   </svg>
                 </div>
+              )}
+
+              {/* GIF Corner Tag */}
+              {(att.isGif || att.mimeType === 'image/gif') && !att.isLoading && (
+                <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[9px] font-bold tracking-wider uppercase pointer-events-none z-10">
+                  GIF
+                </span>
               )}
 
               {/* Close Button on Top Right (Matching Video) */}

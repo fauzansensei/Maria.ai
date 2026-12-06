@@ -73,6 +73,7 @@ import { buildClientDeviceTime } from './lib/timeUtils.ts';
 import {
   getMediaBase64,
   getMediaFileUri,
+  getMediaAnalysis,
   storeMediaFileUri,
   resolveOriginalBlob,
   resolveMediaBase64,
@@ -1099,6 +1100,10 @@ function AppContent() {
           role: m.role as 'user' | 'model',
           content: m.content,
           attachments: m.attachments?.map((a) => {
+            const cachedAnalysis = getMediaAnalysis(a.id) || getMediaAnalysis(a.name);
+            const analysisData = a.analysisData || cachedAnalysis?.data;
+            const analysisMimeType = a.analysisMimeType || cachedAnalysis?.mimeType;
+            const gifMeta = a.gifMeta || cachedAnalysis?.gifMeta;
             const cachedUri = a.fileUri || getMediaFileUri(a.id) || getMediaFileUri(a.name);
             if (cachedUri && isCurrentOrRecent) {
               return {
@@ -1108,6 +1113,8 @@ function AppContent() {
                 data: '',
                 name: a.name,
                 size: a.size,
+                ...(a.isGif ? { isGif: true } : {}),
+                ...(gifMeta ? { gifMeta } : {}),
               };
             }
             const rawData = isCurrentOrRecent
@@ -1124,6 +1131,9 @@ function AppContent() {
               data: safeData,
               name: a.name,
               size: a.size,
+              ...(a.isGif ? { isGif: true } : {}),
+              ...(isCurrentOrRecent && analysisData ? { analysisData, analysisMimeType } : {}),
+              ...(gifMeta ? { gifMeta } : {}),
             };
           }),
         };
@@ -1766,6 +1776,11 @@ function AppContent() {
                 }
               }
 
+              const cachedAnalysis = getMediaAnalysis(a.id) || getMediaAnalysis(a.name);
+              const analysisData = a.analysisData || cachedAnalysis?.data;
+              const analysisMimeType = a.analysisMimeType || cachedAnalysis?.mimeType;
+              const gifMeta = a.gifMeta || cachedAnalysis?.gifMeta;
+
               return {
                 type: a.type,
                 mimeType: a.mimeType,
@@ -1773,6 +1788,9 @@ function AppContent() {
                 data,
                 name: a.name,
                 size: a.size,
+                ...(a.isGif ? { isGif: true } : {}),
+                ...(analysisData ? { analysisData, analysisMimeType } : {}),
+                ...(gifMeta ? { gifMeta } : {}),
               };
             })
           )
@@ -1799,6 +1817,10 @@ function AppContent() {
           role: m.role as 'user' | 'model',
           content: m.content,
           attachments: m.attachments?.map((a) => {
+            const cachedAnalysis = getMediaAnalysis(a.id) || getMediaAnalysis(a.name);
+            const analysisData = a.analysisData || cachedAnalysis?.data;
+            const analysisMimeType = a.analysisMimeType || cachedAnalysis?.mimeType;
+            const gifMeta = a.gifMeta || cachedAnalysis?.gifMeta;
             const cachedUri = a.fileUri || getMediaFileUri(a.id);
             if (cachedUri && isVeryRecent) {
               return {
@@ -1808,6 +1830,8 @@ function AppContent() {
                 data: '',
                 name: a.name,
                 size: a.size,
+                ...(a.isGif ? { isGif: true } : {}),
+                ...(gifMeta ? { gifMeta } : {}),
               };
             }
             const rawData =
@@ -1825,6 +1849,9 @@ function AppContent() {
               data: safeData,
               name: a.name,
               size: a.size,
+              ...(a.isGif ? { isGif: true } : {}),
+              ...(isVeryRecent && analysisData ? { analysisData, analysisMimeType } : {}),
+              ...(gifMeta ? { gifMeta } : {}),
             };
           }),
         };
