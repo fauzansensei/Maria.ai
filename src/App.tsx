@@ -1397,8 +1397,10 @@ function AppContent() {
         promptText.slice(0, 32) || 'Studio Gambar AI',
         'image'
       );
-      activeConvIdRef.current = currentConvId;
-      setActiveConvId(currentConvId);
+      if (currentConvId) {
+        activeConvIdRef.current = currentConvId;
+        setActiveConvId(currentConvId);
+      }
     }
 
     const modelMessageObj: Message = {
@@ -1578,15 +1580,17 @@ function AppContent() {
               ? trimmed.slice(0, 35) + '...'
               : trimmed || voiceTitle || 'Percakapan Baru';
           convId = await fs.createConversation(user.uid, titleSnippet, mode);
-          currentConvId = convId;
-          resolvedConvId = convId;
-          activeConvIdRef.current = convId;
-          setActiveConvId(convId);
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === userMsgId || m.id === streamAiId ? { ...m, conversationId: convId! } : m
-            )
-          );
+          if (convId) {
+            currentConvId = convId;
+            resolvedConvId = convId;
+            activeConvIdRef.current = convId;
+            setActiveConvId(convId);
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === userMsgId || m.id === streamAiId ? { ...m, conversationId: convId! } : m
+              )
+            );
+          }
         }
 
         if (convId) {
@@ -2399,9 +2403,12 @@ function AppContent() {
         liveConvCreatePromiseRef.current = getFirestoreService()
           .then((fs) => fs.createConversation(user.uid, titleSnippet, 'general'))
           .then((newId) => {
-            activeConvIdRef.current = newId;
-            setActiveConvId(newId);
-            return newId;
+            if (newId) {
+              activeConvIdRef.current = newId;
+              setActiveConvId(newId);
+              return newId;
+            }
+            return null;
           })
           .catch(() => null)
           .finally(() => {

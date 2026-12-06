@@ -122,7 +122,10 @@ export async function createConversation(
   mode: AiMode = 'general',
   model: string = 'gemini-3.5-flash'
 ): Promise<string> {
-  const effectiveUid = auth.currentUser?.uid || userId;
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || (userId && effectiveUid !== userId)) {
+    return '';
+  }
   const convId = generateId('conv');
   const path = `conversations/${convId}`;
 
@@ -140,7 +143,7 @@ export async function createConversation(
     return convId;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
-    return convId;
+    return '';
   }
 }
 
@@ -191,6 +194,9 @@ export function subscribeMessages(
   onUpdate: (messages: Message[]) => void,
   onError?: (error: any) => void
 ) {
+  if (!convId || convId === 'guest_conv' || !auth.currentUser?.uid) {
+    return () => {};
+  }
   const collPath = `conversations/${convId}/messages`;
   const q = query(
     collection(db, 'conversations', convId, 'messages'),
@@ -249,7 +255,10 @@ export async function addMessage(
     launchAction?: any;
   }
 ): Promise<string> {
-  const effectiveUid = auth.currentUser?.uid || userId;
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || !convId || convId === 'guest_conv' || (userId && effectiveUid !== userId)) {
+    return '';
+  }
   const messageId = generateId('msg');
   const path = `conversations/${convId}/messages/${messageId}`;
   const docRef = doc(db, 'conversations', convId, 'messages', messageId);
@@ -311,10 +320,12 @@ export async function addMessage(
   // Ensure parent conversation exists and belongs to caller before creating child message
   const convPath = `conversations/${convId}`;
   const convRef = doc(db, 'conversations', convId);
+  let parentReady = false;
   try {
     await updateDoc(convRef, {
       updatedAt: serverTimestamp(),
     });
+    parentReady = true;
   } catch (touchError: any) {
     const touchCode = String(touchError?.code || '').toLowerCase();
     const touchMsg = String(touchError?.message || '').toLowerCase();
@@ -337,19 +348,24 @@ export async function addMessage(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        parentReady = true;
       } catch (recreateErr) {
-        console.warn(`Non-fatal parent conversation ensure warning for ${convPath}:`, recreateErr);
+        handleFirestoreError(recreateErr, OperationType.CREATE, convPath);
+        return '';
       }
     } else {
       handleFirestoreError(touchError, OperationType.UPDATE, convPath);
+      return '';
     }
   }
+
+  if (!parentReady) return '';
 
   try {
     await setDoc(docRef, dataToSave);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
-    return messageId;
+    return '';
   }
 
   return messageId;
