@@ -7,9 +7,9 @@ interface MariaStarburstEmblemProps {
 }
 
 /**
- * Segmented luminous orbital HUD barrier emblem for active Maria AI responses.
- * Features dual asymmetric sweeping outer energy arcs, segmented orbital wisps,
- * and a counter-rotating dotted precision dial with radial tick marks.
+ * Hollow segmented luminous orbital HUD barrier emblem for active Maria AI responses.
+ * Purely stroke-based (zero dark/black fill or core disc) with opposing sweeping outer arcs,
+ * micro-dash orbital wisps, and a counter-rotating dotted reticle with radial tick marks.
  */
 export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
   size = 'sm',
@@ -28,44 +28,31 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
       ? 'w-10 h-10'
       : 'w-12 h-12';
 
-  // Primary cardinal & secondary diagonal radial tick coordinates on r=28 dial
-  const cardinalTicks = [
-    { x1: 50, y1: 21.5, x2: 50, y2: 29.5 },
-    { x1: 78.5, y1: 50, x2: 70.5, y2: 50 },
-    { x1: 50, y1: 78.5, x2: 50, y2: 70.5 },
-    { x1: 21.5, y1: 50, x2: 29.5, y2: 50 },
-  ];
-  const diagonalTicks = [
-    { x1: 69.8, y1: 30.2, x2: 65.9, y2: 34.1 },
-    { x1: 69.8, y1: 69.8, x2: 65.9, y2: 65.9 },
-    { x1: 30.2, y1: 69.8, x2: 34.1, y2: 65.9 },
-    { x1: 30.2, y1: 30.2, x2: 34.1, y2: 34.1 },
-  ];
+  // 12 radial ticks around r=26.5 reticle (4 prominent cardinal + 8 subtle intermediate ticks)
+  const ticks = Array.from({ length: 12 }, (_, idx) => {
+    const angleDeg = idx * 30;
+    const rad = (angleDeg * Math.PI) / 180;
+    const isCardinal = idx % 3 === 0;
+    const innerR = isCardinal ? 20.5 : 23.5;
+    const outerR = isCardinal ? 28.5 : 27;
+    return {
+      isCardinal,
+      x1: Number((50 + Math.cos(rad) * innerR).toFixed(2)),
+      y1: Number((50 + Math.sin(rad) * innerR).toFixed(2)),
+      x2: Number((50 + Math.cos(rad) * outerR).toFixed(2)),
+      y2: Number((50 + Math.sin(rad) * outerR).toFixed(2)),
+    };
+  });
 
   return (
     <span
       aria-hidden="true"
-      className={`relative inline-flex items-center justify-center shrink-0 maria-hud-enter ${sizeClass} ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 bg-transparent maria-hud-enter ${sizeClass} ${className}`}
+      style={{
+        filter: 'drop-shadow(0 0 3px rgba(37, 99, 235, 0.45))',
+      }}
     >
-      {/* Ambient electric-blue bloom */}
-      <span
-        className={`absolute -inset-1 rounded-full bg-blue-500/45 blur-[6px] pointer-events-none ${
-          spinning ? 'maria-hud-aura' : ''
-        }`}
-      />
-
-      {/* Crisp dark obsidian core disc so neon blue arcs stay razor-sharp on Light & Dark modes */}
-      <span
-        className="absolute inset-[4%] rounded-full pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(circle at 50% 50%, #091d3e 0%, #040e22 70%, #020612 100%)',
-          boxShadow:
-            '0 0 10px rgba(59, 130, 246, 0.78), inset 0 0 8px rgba(37, 99, 235, 0.48)',
-        }}
-      />
-
-      {/* Layer 1: Fast clockwise sweeping neon blue barrier arcs */}
+      {/* Layer 1: Fast clockwise sweeping hollow blue barrier arcs */}
       <span
         className={`absolute inset-0 pointer-events-none ${
           spinning ? 'maria-hud-outer-spin' : ''
@@ -74,75 +61,63 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
         <svg viewBox="0 0 100 100" fill="none" className="w-full h-full overflow-visible">
           <defs>
             <linearGradient id={`maria-hud-arc-a-${uid}`} x1="15%" y1="10%" x2="85%" y2="90%">
-              <stop offset="0%" stopColor="#f0f9ff" />
-              <stop offset="40%" stopColor="#60a5fa" />
-              <stop offset="100%" stopColor="#2563eb" stopOpacity="0.22" />
+              <stop offset="0%" stopColor="#38bdf8" />
+              <stop offset="50%" stopColor="#2563eb" />
+              <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0.25" />
             </linearGradient>
             <linearGradient id={`maria-hud-arc-b-${uid}`} x1="85%" y1="90%" x2="15%" y2="10%">
-              <stop offset="0%" stopColor="#f0f9ff" />
-              <stop offset="40%" stopColor="#38bdf8" />
-              <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0.22" />
+              <stop offset="0%" stopColor="#38bdf8" />
+              <stop offset="50%" stopColor="#2563eb" />
+              <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0.25" />
             </linearGradient>
           </defs>
 
-          {/* Top-right sweeping barrier arc */}
-          <path
-            d="M 27 14.5 A 42 42 0 0 1 91.5 55.5"
-            stroke="#2563eb"
-            strokeOpacity="0.58"
-            strokeWidth="7.2"
-            strokeLinecap="round"
-          />
+          {/* Outer sweeping arc A (top-right) */}
           <path
             d="M 27 14.5 A 42 42 0 0 1 91.5 55.5"
             stroke={`url(#maria-hud-arc-a-${uid})`}
-            strokeWidth="3.4"
+            strokeWidth="3.6"
             strokeLinecap="round"
           />
           <path
-            d="M 43 9.2 A 42 42 0 0 1 83 27.5"
-            stroke="#ffffff"
-            strokeWidth="1.6"
+            d="M 41 9.8 A 42 42 0 0 1 84.5 30"
+            stroke="#60a5fa"
+            strokeOpacity="0.9"
+            strokeWidth="1.8"
             strokeLinecap="round"
           />
 
-          {/* Bottom-left opposing sweeping barrier arc */}
-          <path
-            d="M 73 85.5 A 42 42 0 0 1 8.5 44.5"
-            stroke="#0284c7"
-            strokeOpacity="0.58"
-            strokeWidth="7.2"
-            strokeLinecap="round"
-          />
+          {/* Outer sweeping arc B (bottom-left) */}
           <path
             d="M 73 85.5 A 42 42 0 0 1 8.5 44.5"
             stroke={`url(#maria-hud-arc-b-${uid})`}
-            strokeWidth="3.4"
+            strokeWidth="3.6"
             strokeLinecap="round"
           />
           <path
-            d="M 57 90.8 A 42 42 0 0 1 17 72.5"
-            stroke="#ffffff"
-            strokeWidth="1.6"
+            d="M 59 90.2 A 42 42 0 0 1 15.5 70"
+            stroke="#60a5fa"
+            strokeOpacity="0.9"
+            strokeWidth="1.8"
             strokeLinecap="round"
           />
 
-          {/* Outer orbital segmented micro-dash energy wisps */}
+          {/* Outer segmented orbital energy wisps */}
           <circle
             cx="50"
             cy="50"
             r="46"
-            stroke="#bae6fd"
-            strokeOpacity="0.88"
+            stroke="#38bdf8"
+            strokeOpacity="0.85"
             strokeWidth="1.7"
             strokeLinecap="round"
-            strokeDasharray="18 11 8 15 24 72"
-            transform="rotate(-18 50 50)"
+            strokeDasharray="16 12 7 18 22 75"
+            transform="rotate(-16 50 50)"
           />
         </svg>
       </span>
 
-      {/* Layer 2: Counter-sweeping secondary blue energy ring */}
+      {/* Layer 2: Counter-sweeping thin orbital ring */}
       <span
         className={`absolute inset-0 pointer-events-none ${
           spinning ? 'maria-hud-mid-counter' : ''
@@ -153,16 +128,16 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
             cx="50"
             cy="50"
             r="36.5"
-            stroke="#60a5fa"
-            strokeOpacity="0.65"
-            strokeWidth="1.5"
+            stroke="#3b82f6"
+            strokeOpacity="0.72"
+            strokeWidth="1.6"
             strokeLinecap="round"
-            strokeDasharray="28 86 16 100"
+            strokeDasharray="24 72 14 95"
           />
         </svg>
       </span>
 
-      {/* Layer 3: Counter-rotating inner precision dotted HUD dial & tick marks */}
+      {/* Layer 3: Counter-rotating hollow inner dotted precision reticle & radial ticks */}
       <span
         className={`absolute inset-0 pointer-events-none ${
           spinning ? 'maria-hud-dial-spin' : ''
@@ -172,48 +147,24 @@ export const MariaStarburstEmblem: React.FC<MariaStarburstEmblemProps> = ({
           <circle
             cx="50"
             cy="50"
-            r="27.5"
-            stroke="#e0f2fe"
-            strokeOpacity="0.94"
+            r="26.5"
+            stroke="#2563eb"
+            strokeOpacity="0.88"
             strokeWidth="2.1"
             strokeLinecap="round"
-            strokeDasharray="0.9 4.5"
+            strokeDasharray="0.8 4.4"
           />
 
-          {cardinalTicks.map((t, idx) => (
-            <g key={`c-${idx}`}>
-              <line
-                x1={t.x1}
-                y1={t.y1}
-                x2={t.x2}
-                y2={t.y2}
-                stroke="#38bdf8"
-                strokeOpacity="0.72"
-                strokeWidth="5.2"
-                strokeLinecap="round"
-              />
-              <line
-                x1={t.x1}
-                y1={t.y1}
-                x2={t.x2}
-                y2={t.y2}
-                stroke="#ffffff"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-            </g>
-          ))}
-
-          {diagonalTicks.map((t, idx) => (
+          {ticks.map((t, idx) => (
             <line
-              key={`d-${idx}`}
+              key={`tick-${idx}`}
               x1={t.x1}
               y1={t.y1}
               x2={t.x2}
               y2={t.y2}
-              stroke="#bae6fd"
-              strokeOpacity="0.92"
-              strokeWidth="1.8"
+              stroke={t.isCardinal ? '#2563eb' : '#60a5fa'}
+              strokeOpacity={t.isCardinal ? 0.95 : 0.85}
+              strokeWidth={t.isCardinal ? 3.1 : 1.7}
               strokeLinecap="round"
             />
           ))}
