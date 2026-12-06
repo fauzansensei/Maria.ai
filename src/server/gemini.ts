@@ -190,7 +190,7 @@ Selalu kenali dan panggil pengguna menggunakan nama akun "${cleanUserName}" seca
 
   // Append user memory context safely wrapped as passive user profile data
   if (userMemories && userMemories.trim()) {
-    instruction = `${instruction}\n\n${wrapUntrusted(userMemories.trim().slice(0, 10000), 'user_memories')}`;
+    instruction = `${instruction}\n\n${wrapUntrusted(userMemories.trim().slice(0, 32_000), 'user_memories')}`;
   }
 
   const resolvedTime = resolveAuthoritativeDeviceTime(deviceTime);

@@ -84,7 +84,7 @@ export function sanitizeCustomInstruction(raw?: string): string {
     .replace(/<\/?(?:system|developer|untrusted_content|user_preferences)[^>]*>/gi, '')
     .replace(/MARIA-SYS-GUARD-[A-Za-z0-9-]+/gi, '')
     .trim()
-    .slice(0, 4000);
+    .slice(0, 60_000);
 }
 
 // Per-deployment or per-process ephemeral canary token; never hardcoded to a predictable public constant

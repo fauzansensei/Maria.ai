@@ -57,6 +57,18 @@ function sendJson(res: any, statusCode: number, data: any) {
   res.end(JSON.stringify(data));
 }
 
+function formatValidationError(zodError: any, fallback: string): string {
+  const issue = zodError?.issues?.[0];
+  if (!issue) return fallback;
+  const field = Array.isArray(issue.path) && issue.path.length > 0 ? issue.path.join('.') : '';
+  if (issue.code === 'too_big' && issue.maximum) {
+    return field
+      ? `Ukuran parameter "${field}" melebihi batas maksimal (${issue.maximum}).`
+      : `Ukuran data melebihi batas maksimal (${issue.maximum}).`;
+  }
+  return field ? `${field}: ${issue.message}` : issue.message || fallback;
+}
+
 const UPLOAD_ROOT = path.resolve(os.tmpdir(), 'maria_uploads');
 
 // Health Check
@@ -207,7 +219,7 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
   try {
     const parsed = chatRequestSchema.safeParse(req.body || {});
     if (!parsed.success) {
-      sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Permintaan chat tidak valid.' });
+      sendJson(res, 400, { error: formatValidationError(parsed.error, 'Permintaan chat tidak valid.') });
       return;
     }
 
@@ -351,7 +363,7 @@ apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: Authentica
   try {
     const parsed = chatRequestSchema.safeParse(req.body || {});
     if (!parsed.success) {
-      sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Permintaan chat tidak valid.' });
+      sendJson(res, 400, { error: formatValidationError(parsed.error, 'Permintaan chat tidak valid.') });
       return;
     }
 
@@ -523,7 +535,7 @@ apiRouter.post('/live-turn', createSecurityMiddleware('chat'), async (req: Authe
     const parsed = liveTurnRequestSchema.safeParse(req.body || {});
     if (!parsed.success) {
       sendJson(res, 400, {
-        error: parsed.error.issues[0]?.message || 'Input suara, visual, atau teks wajib disertakan.',
+        error: formatValidationError(parsed.error, 'Input suara, visual, atau teks wajib disertakan.'),
       });
       return;
     }

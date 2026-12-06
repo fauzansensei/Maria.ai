@@ -11,7 +11,7 @@ const chatAttachmentSchema = z.object({
 
 const chatTurnSchema = z.object({
   role: z.enum(['user', 'model']),
-  content: z.string().max(60_000).default(''),
+  content: z.string().max(120_000).default(''),
   attachments: z.array(chatAttachmentSchema).max(12).optional(),
 });
 
@@ -36,24 +36,24 @@ const activeConnectorSchema = z
     authType: z.enum(['none', 'bearer', 'header']).optional(),
     authHeaderName: z.string().max(80).optional(),
     authToken: z.string().max(2048).optional(),
-    tools: z.array(z.string().max(120)).max(30).optional(),
+    tools: z.array(z.string().max(120)).max(60).optional(),
     discoveredTools: z
       .array(
         z.object({
           name: z.string().max(120),
-          description: z.string().max(500).optional(),
+          description: z.string().max(4000).optional(),
           inputSchema: z.unknown().optional(),
         })
       )
-      .max(30)
+      .max(60)
       .optional(),
   })
   .passthrough();
 
 export const chatRequestSchema = z.object({
-  messages: z.array(chatTurnSchema).min(1, 'Daftar pesan tidak boleh kosong.').max(60),
+  messages: z.array(chatTurnSchema).min(1, 'Daftar pesan tidak boleh kosong.').max(100),
   mode: z.enum(['general', 'thinking', 'fast', 'search', 'maps', 'science']).optional(),
-  systemInstruction: z.string().max(6000).optional(),
+  systemInstruction: z.string().max(80_000).optional(),
   location: z
     .object({
       latitude: z.number().min(-90).max(90),
@@ -66,9 +66,9 @@ export const chatRequestSchema = z.object({
   webSearch: z.boolean().optional(),
   allowEmojis: z.boolean().optional(),
   deviceTime: deviceTimeSchema,
-  userMemories: z.string().max(12_000).optional(),
+  userMemories: z.string().max(40_000).optional(),
   userName: z.string().max(120).optional(),
-  activeConnectors: z.array(activeConnectorSchema).max(20).optional(),
+  activeConnectors: z.array(activeConnectorSchema).max(40).optional(),
   autonomousMode: z.boolean().optional(),
   networkMode: z.enum(['fast', 'normal', 'slow', 'very-slow']).optional(),
 });
@@ -105,20 +105,20 @@ export const liveTurnRequestSchema = z
     audioMimeType: z.string().max(80).optional(),
     imageBase64: z.string().max(20_000_000).optional(),
     imageMimeType: z.string().max(80).optional(),
-    textPrompt: z.string().max(10_000).optional(),
+    textPrompt: z.string().max(20_000).optional(),
     history: z
       .array(
         z.object({
           role: z.enum(['user', 'model']),
-          content: z.string().max(12_000),
+          content: z.string().max(24_000),
         })
       )
-      .max(20)
+      .max(30)
       .optional(),
     voiceName: z.string().max(60).optional(),
     personaId: z.string().max(60).optional(),
-    customInstruction: z.string().max(6000).optional(),
-    userMemories: z.string().max(12_000).optional(),
+    customInstruction: z.string().max(80_000).optional(),
+    userMemories: z.string().max(40_000).optional(),
     userName: z.string().max(120).optional(),
     deviceTime: deviceTimeSchema,
     allowEmojis: z.boolean().optional(),

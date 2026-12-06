@@ -1092,8 +1092,9 @@ function AppContent() {
     try {
       // Prepare conversation history up to the edited user message, preferring lightweight Gemini fileUris
       let remainingEditMediaBudget = 8 * 1024 * 1024;
-      const historyTurns = prunedList.map((m, idx) => {
-        const isCurrentOrRecent = idx >= Math.max(0, prunedList.length - 3);
+      const boundedPrunedList = prunedList.slice(-24);
+      const historyTurns = boundedPrunedList.map((m, idx) => {
+        const isCurrentOrRecent = idx >= Math.max(0, boundedPrunedList.length - 3);
         return {
           role: m.role as 'user' | 'model',
           content: m.content,
