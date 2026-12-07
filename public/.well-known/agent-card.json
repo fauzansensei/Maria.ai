@@ -1,0 +1,35 @@
+{
+  "name": "Maria AI",
+  "description": "Intelligent multi-modal AI assistant for real-time web research, document and media analysis, structured coding, and bilingual live voice interaction in Indonesian and English.",
+  "url": "https://maria-ai-tau.vercel.app/",
+  "version": "1.0.0",
+  "capabilities": {
+    "streaming": true,
+    "multimodal": true,
+    "webSearch": true,
+    "liveVoice": true
+  },
+  "defaultInputModes": [
+    "text/plain",
+    "image/*",
+    "video/*",
+    "audio/*"
+  ],
+  "defaultOutputModes": [
+    "text/markdown",
+    "image/png",
+    "audio/*"
+  ],
+  "skills": [
+    {
+      "id": "ask_maria",
+      "name": "Ask Maria AI",
+      "description": "Send a prompt, question, or multi-modal attachment to Maria AI for real-time research, reasoning, coding, or analysis."
+    },
+    {
+      "id": "start_new_chat",
+      "name": "Start New Chat",
+      "description": "Start a fresh blank conversation session in Maria AI."
+    }
+  ]
+}

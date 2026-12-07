@@ -1,0 +1,30 @@
+{
+  "entries": [
+    {
+      "identifier": "urn:air:maria-ai-tau.vercel.app:maria-ai:agent",
+      "displayName": "Maria AI",
+      "type": "application/agent-card+json",
+      "url": "https://maria-ai-tau.vercel.app/.well-known/agent-card.json",
+      "description": "Maria AI is an intelligent multi-modal AI assistant for real-time Google Search grounded research, document and media analysis, structured coding, and bilingual live voice interaction in Indonesian and English.",
+      "capabilities": [
+        "web-search",
+        "multimodal-analysis",
+        "code-generation",
+        "live-voice"
+      ],
+      "tags": [
+        "assistant",
+        "ai",
+        "research",
+        "coding",
+        "indonesian",
+        "english"
+      ],
+      "representativeQueries": [
+        "Ask Maria AI to research a topic online with grounded citations",
+        "Analyze an image, video, GIF, audio file, or document in Maria AI",
+        "Start a bilingual Indonesian or English live voice session with Maria AI"
+      ]
+    }
+  ]
+}

@@ -10,6 +10,7 @@
     <title>Maria AI</title>
     <link rel="canonical" href="https://maria-ai-tau.vercel.app/" />
     <link rel="alternate" type="text/markdown" href="/llms.txt" title="Maria AI Context (llms.txt)" />
+    <link rel="ard" type="application/json" href="/.well-known/ard.json" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
     <meta name="description" content="Maria AI — Asisten AI cerdas Teman cerdas untuk mendampingi produktivitas Anda. Bisa bantu cari info, analisis data, hingga berdiskusi dengan respons cepat dan akurat." />
@@ -80,27 +81,86 @@
   </head>
   <body class="bg-white text-gray-900 dark:bg-[#0e0f12] dark:text-white antialiased font-sans">
     <div id="root">
-      <div style="height:100dvh;width:100vw;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;">
-        <div style="height:56px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(148,163,184,0.14);">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <div style="width:28px;height:28px;border-radius:9999px;background:rgba(148,163,184,0.18);"></div>
-            <div style="width:82px;height:14px;border-radius:8px;background:rgba(148,163,184,0.18);"></div>
+      <div class="h-[100dvh] w-full flex flex-col overflow-hidden select-none bg-white text-gray-900 dark:bg-[#0e0f12] dark:text-slate-100">
+        <header class="h-14 px-3 sm:px-4 border-b flex items-center justify-between shrink-0 border-gray-100 bg-white dark:border-[#1e2028] dark:bg-[#0e0f12]">
+          <div class="flex items-center gap-2 min-w-0">
+            <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-gray-700 dark:text-slate-200" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+            </div>
+            <div class="flex items-center gap-2 min-w-0">
+              <svg width="32" height="32" viewBox="0 0 100 100" fill="none" class="w-8 h-8 shrink-0" aria-hidden="true">
+                <rect x="2" y="2" width="96" height="96" rx="26" fill="#171e36"/>
+                <circle cx="50" cy="50" r="28.5" stroke="#b8c5d6" stroke-width="2" fill="none"/>
+                <line x1="29.5" y1="77" x2="45.5" y2="61" stroke="#f39296" stroke-width="2.2" stroke-linecap="round"/>
+                <line x1="58.5" y1="36" x2="70.5" y2="24" stroke="#f39296" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M76.5 30.5 Q76.5 33.5 79.5 33.5 Q76.5 33.5 76.5 36.5 Q76.5 33.5 73.5 33.5 Q76.5 33.5 76.5 30.5 Z" fill="#f39296"/>
+                <path d="M40 39 H44.2 L50 51.5 L55.8 39 H60 V61 H56.2 V45.2 L51.6 55.2 H48.4 L43.8 45.2 V61 H40 Z" fill="#ffffff"/>
+              </svg>
+              <span class="font-bold text-sm sm:text-base tracking-tight text-[#0f172a] dark:text-white whitespace-nowrap shrink-0">Maria AI</span>
+            </div>
           </div>
-          <div style="width:32px;height:32px;border-radius:9999px;background:rgba(148,163,184,0.14);"></div>
+          <div class="flex items-center gap-1.5" aria-hidden="true">
+            <div class="w-9 h-9 rounded-xl"></div>
+            <div class="w-7 h-7 rounded-full bg-gray-100 dark:bg-[#1a1c24] border border-gray-200 dark:border-[#2a2d3a]"></div>
+          </div>
+        </header>
+        <div class="flex-1 flex flex-col justify-between overflow-hidden">
+          <div class="flex-1 flex flex-col items-center justify-center px-4 pt-3 pb-1">
+            <div class="mb-4 sm:mb-6 w-20 h-20 sm:w-24 sm:h-24 shrink-0">
+              <svg viewBox="0 0 100 100" fill="none" class="w-full h-full" aria-hidden="true">
+                <rect x="2" y="2" width="96" height="96" rx="26" fill="#171e36"/>
+                <circle cx="50" cy="50" r="28.5" stroke="#b8c5d6" stroke-width="2" fill="none"/>
+                <line x1="29.5" y1="77" x2="45.5" y2="61" stroke="#f39296" stroke-width="2.2" stroke-linecap="round"/>
+                <line x1="58.5" y1="36" x2="70.5" y2="24" stroke="#f39296" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M76.5 30.5 Q76.5 33.5 79.5 33.5 Q76.5 33.5 76.5 36.5 Q76.5 33.5 73.5 33.5 Q76.5 33.5 76.5 30.5 Z" fill="#f39296"/>
+                <path d="M40 39 H44.2 L50 51.5 L55.8 39 H60 V61 H56.2 V45.2 L51.6 55.2 H48.4 L43.8 45.2 V61 H40 Z" fill="#ffffff"/>
+              </svg>
+            </div>
+            <h1 id="maria-boot-h1" class="text-xl sm:text-2xl font-bold tracking-tight text-center text-[#0f172a] dark:text-white">Dari mana kita harus mulai?</h1>
+          </div>
+          <div id="maria-boot-starters" class="max-w-3xl mx-auto w-full px-3 sm:px-4 pb-3 sm:pb-5 pt-1 overflow-hidden">
+            <div class="flex flex-col items-start gap-2.5 sm:gap-3.5">
+              <span class="px-1.5 py-1 text-[13.5px] font-medium text-slate-600 dark:text-slate-300">Email Profesional</span>
+              <span class="px-1.5 py-1 text-[13.5px] font-medium text-slate-600 dark:text-slate-300">Analisis Ide Bisnis</span>
+              <span class="px-1.5 py-1 text-[13.5px] font-medium text-slate-600 dark:text-slate-300">Koreksi Tata Bahasa</span>
+              <span class="px-1.5 py-1 text-[13.5px] font-medium text-slate-600 dark:text-slate-300">Buat Rencana Belajar</span>
+            </div>
+          </div>
         </div>
-        <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;">
-          <svg width="44" height="44" viewBox="0 0 100 100" fill="none" aria-hidden="true" style="opacity:0.85;">
-            <circle cx="50" cy="50" r="38" stroke="#3b82f6" stroke-width="4" stroke-dasharray="140 100" stroke-linecap="round">
-              <animateTransform attributeName="transform" type="rotate" from="0 50 50" to="360 50 50" dur="1.4s" repeatCount="indefinite" />
-            </circle>
-          </svg>
-          <div style="width:180px;height:14px;border-radius:8px;background:rgba(148,163,184,0.16);"></div>
-        </div>
-        <div style="padding:12px 16px 20px;max-width:768px;width:100%;margin:0 auto;">
-          <div style="height:50px;border-radius:9999px;background:rgba(148,163,184,0.12);border:1px solid rgba(148,163,184,0.14);"></div>
+        <div class="shrink-0 pt-2 pb-2 border-t shadow-xs bg-white border-slate-200 dark:bg-[#0e0f12] dark:border-[#1e2028]">
+          <div class="max-w-3xl mx-auto w-full px-3 sm:px-4">
+            <div class="flex items-center gap-2 px-3 sm:px-4 py-2 rounded-full border-2 shadow-sm bg-white border-slate-300 dark:bg-[#171920] dark:border-[#2a2d3a]">
+              <div class="w-8 h-8 rounded-full border border-slate-300 dark:border-[#343846] shrink-0"></div>
+              <div id="maria-boot-ph" class="flex-1 py-1.5 px-1.5 text-sm leading-relaxed text-slate-500 dark:text-slate-400">Tanya Maria...</div>
+              <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/30 shrink-0"></div>
+            </div>
+            <div class="flex items-center justify-center pt-2 pb-1 text-[10px] font-medium tracking-wider text-slate-600 dark:text-slate-400 uppercase">
+              <span id="maria-boot-disc">MARIA ADALAH AI YANG DAPAT MELAKUKAN KESALAHAN</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
+    <script>
+      try {
+        var raw = localStorage.getItem('maria_settings');
+        if (raw) {
+          var s = JSON.parse(raw);
+          if (s && s.language === 'English') {
+            var h = document.getElementById('maria-boot-h1');
+            var p = document.getElementById('maria-boot-ph');
+            var d = document.getElementById('maria-boot-disc');
+            if (h) h.textContent = 'Where should we start?';
+            if (p) p.textContent = 'Ask Maria...';
+            if (d) d.textContent = 'MARIA IS AN AI AND CAN MAKE MISTAKES';
+          }
+          if (s && s.homepageSuggestions === false) {
+            var st = document.getElementById('maria-boot-starters');
+            if (st) st.style.display = 'none';
+          }
+        }
+      } catch (e) {}
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
