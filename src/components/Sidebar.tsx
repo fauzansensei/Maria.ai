@@ -71,6 +71,7 @@ const GoogleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' })
 
 interface SidebarProps {
   conversations: Conversation[];
+  isLoadingConversations?: boolean;
   activeConvId: string | null;
   onSelectConversation: (id: string) => void;
   onNewConversation: () => void;
@@ -93,6 +94,7 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = React.memo(
   ({
     conversations,
+    isLoadingConversations = false,
     activeConvId,
     onSelectConversation,
     onNewConversation,
@@ -586,7 +588,14 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                 </button>
               </div>
 
-              {filteredConversations.length === 0 ? (
+              {isLoadingConversations && filteredConversations.length === 0 ? (
+                <div className="space-y-2 px-2 py-2" aria-label={isEn ? 'Loading conversations' : 'Memuat riwayat chat'}>
+                  <div className="h-8 w-[82%] rounded-xl maria-shimmer" />
+                  <div className="h-8 w-[68%] rounded-xl maria-shimmer" />
+                  <div className="h-8 w-[76%] rounded-xl maria-shimmer" />
+                  <div className="h-8 w-[60%] rounded-xl maria-shimmer" />
+                </div>
+              ) : filteredConversations.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-400 px-4 leading-relaxed">
                   {searchQuery
                     ? isEn

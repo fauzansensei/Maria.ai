@@ -156,6 +156,8 @@ function AppContent() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [isConversationsLoading, setIsConversationsLoading] = useState(false);
+  const [isMessagesLoading, setIsMessagesLoading] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [activeMode, setActiveMode] = useState<AiMode>('search');
   const [isLiveActive, setIsLiveActive] = useState(false);
@@ -528,12 +530,16 @@ function AppContent() {
       activeConvIdRef.current = null;
       setConversations([]);
       setActiveConvId(null);
+      setIsConversationsLoading(false);
       return;
     }
 
     const cachedConvs = loadCachedConversations(user.uid);
     if (cachedConvs.length > 0) {
       setConversations((prev) => (prev.length === 0 ? cachedConvs : prev));
+      setIsConversationsLoading(false);
+    } else {
+      setIsConversationsLoading(true);
     }
 
     let active = true;
@@ -545,14 +551,17 @@ function AppContent() {
           user.uid,
           (convs) => {
             setConversations(convs);
+            setIsConversationsLoading(false);
             cacheConversationsLocally(user.uid, convs);
           },
           (err) => {
+            setIsConversationsLoading(false);
             console.warn('Conversations Firestore sync fallback:', err);
           }
         );
       })
       .catch((err) => {
+        setIsConversationsLoading(false);
         console.warn('Conversations Firestore sync init warning:', err);
       });
 
@@ -608,6 +617,7 @@ function AppContent() {
       if (prevCtx.uid !== null) {
         setMessages(guestMessagesRef.current);
       }
+      setIsMessagesLoading(false);
       prevSubscribedConvRef.current = { uid: null, convId: null };
       return;
     }
@@ -615,17 +625,21 @@ function AppContent() {
     if (!activeConvId) {
       // Switching from an existing conversation back to New Chat already clears messages in handleNewConversation;
       // Do NOT clear messages here so Temporary Chat & saveChatHistory=false sessions keep their live messages.
+      setIsMessagesLoading(false);
       prevSubscribedConvRef.current = { uid: user.uid, convId: null };
       return;
     }
 
+    const cachedForConv = loadCachedMessages(activeConvId);
     if (prevCtx.convId && prevCtx.convId !== activeConvId) {
-      const cached = loadCachedMessages(activeConvId);
-      setMessages(cached);
+      setMessages(cachedForConv);
+      setIsMessagesLoading(cachedForConv.length === 0);
     } else if (!prevCtx.convId && activeConvId) {
-      const cached = loadCachedMessages(activeConvId);
-      if (cached.length > 0) {
-        setMessages((prev) => (prev.length === 0 ? cached : prev));
+      if (cachedForConv.length > 0) {
+        setMessages((prev) => (prev.length === 0 ? cachedForConv : prev));
+        setIsMessagesLoading(false);
+      } else {
+        setIsMessagesLoading(true);
       }
     }
     prevSubscribedConvRef.current = { uid: user.uid, convId: activeConvId };
@@ -646,7 +660,8 @@ function AppContent() {
         unsubscribe = fs.subscribeMessages(
           activeConvId,
           (msgs) => {
-        setMessages((prev) => {
+            setIsMessagesLoading(false);
+            setMessages((prev) => {
           const seenIds = new Set<string>();
           const merged: Message[] = [];
           for (const m of msgs) {
@@ -693,11 +708,13 @@ function AppContent() {
         });
       },
       (err) => {
+        setIsMessagesLoading(false);
         console.warn('Messages Firestore sync fallback:', err);
       }
         );
       })
       .catch((err) => {
+        setIsMessagesLoading(false);
         console.warn('Messages Firestore init warning:', err);
       });
 
@@ -2517,6 +2534,7 @@ function AppContent() {
       {/* Navigation Sidebar */}
       <Sidebar
         conversations={conversations}
+        isLoadingConversations={isConversationsLoading}
         activeConvId={activeConvId}
         onSelectConversation={(id) => {
           activeConvIdRef.current = id;
@@ -2550,6 +2568,7 @@ function AppContent() {
             activeConversation={activeConversation}
             messages={messages}
             isLoading={isLoading}
+            isLoadingMessages={isMessagesLoading}
             activeMode={activeMode}
             onModeChange={(m) => setActiveMode(m)}
             onSendMessage={handleSendMessage}

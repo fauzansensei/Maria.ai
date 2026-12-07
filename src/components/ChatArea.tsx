@@ -16,6 +16,8 @@ import {
   User as UserIcon,
   Archive,
   ChevronRight,
+  ArrowDown,
+  Globe,
 } from 'lucide-react';
 import { Message, Conversation, AiMode, MediaAttachment, VoicePersonaGender, LaunchAction } from '../types/index.ts';
 import { PROMPT_STARTERS } from '../constants.ts';
@@ -40,6 +42,7 @@ interface ChatAreaProps {
   activeConversation: Conversation | null;
   messages: Message[];
   isLoading: boolean;
+  isLoadingMessages?: boolean;
   activeMode: AiMode;
   onModeChange: (mode: AiMode) => void;
   onSendMessage: (
@@ -100,6 +103,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   activeConversation,
   messages,
   isLoading,
+  isLoadingMessages = false,
   activeMode,
   onModeChange,
   onSendMessage,
@@ -142,6 +146,8 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
 }) => {
   const { language, isEn } = useLanguage();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef<boolean>(true);
   const menuContainerRef = useRef<HTMLDivElement>(null);
   const notifContainerRef = useRef<HTMLDivElement>(null);
 
@@ -153,6 +159,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   const [loadedInputText, setLoadedInputText] = useState('');
   const [isLiveActive, setIsLiveActive] = useState(false);
   const [showWaitingDetails, setShowWaitingDetails] = useState(false);
+  const [showScrollBottomBtn, setShowScrollBottomBtn] = useState(false);
 
   useEffect(() => {
     if (!isLoading) setShowWaitingDetails(false);
@@ -242,9 +249,32 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
     ];
   });
 
-  // Auto-scroll on new message or loading change so streaming typewriter text is never clipped
+  const handleChatScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 140;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollBottomBtn(!nearBottom && messages.length > 0);
+  }, [messages.length]);
+
+  const scrollToBottom = useCallback((smooth: boolean = true) => {
+    messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
+    isNearBottomRef.current = true;
+    setShowScrollBottomBtn(false);
+  }, []);
+
+  // Reset scroll button when switching conversations
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    isNearBottomRef.current = true;
+    setShowScrollBottomBtn(false);
+  }, [activeConversation?.id]);
+
+  // Auto-scroll when user is near bottom so streaming typewriter text is never clipped without yanking readers
+  useEffect(() => {
+    if (isNearBottomRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    }
   }, [messages, isLoading]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
@@ -681,8 +711,36 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
       )}
 
       {/* Main Chat Scrollable Content Area */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col">
-        {messages.length === 0 ? (
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleChatScroll}
+        className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col relative"
+      >
+        {isLoadingMessages && messages.length === 0 ? (
+          /* Shimmer Skeleton Chat Loading State (matching ChatGPT reference video) */
+          <div className="max-w-3xl mx-auto w-full px-4 sm:px-6 pt-6 pb-20 space-y-6 animate-in fade-in duration-150">
+            <div className="flex justify-end">
+              <div className="w-[68%] max-w-xs h-11 rounded-3xl rounded-br-md maria-shimmer" />
+            </div>
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-full maria-shimmer shrink-0" />
+                <div className="w-24 h-3.5 rounded-md maria-shimmer" />
+              </div>
+              <div className="h-4 w-[92%] rounded-lg maria-shimmer" />
+              <div className="h-4 w-[78%] rounded-lg maria-shimmer" />
+              <div className="h-4 w-[84%] rounded-lg maria-shimmer" />
+              <div className="h-32 w-full max-w-md rounded-2xl maria-shimmer mt-3" />
+            </div>
+            <div className="flex justify-end pt-2">
+              <div className="w-[54%] max-w-[220px] h-10 rounded-3xl rounded-br-md maria-shimmer" />
+            </div>
+            <div className="space-y-3">
+              <div className="h-4 w-[88%] rounded-lg maria-shimmer" />
+              <div className="h-4 w-[64%] rounded-lg maria-shimmer" />
+            </div>
+          </div>
+        ) : messages.length === 0 ? (
           /* Empty State Hero + Bottom-Left Typewriter Prompt Starters */
           <div className="flex-1 flex flex-col justify-between min-h-full select-none">
             <div className="flex-1 flex flex-col items-center justify-center px-4 pt-3 pb-1">
@@ -759,11 +817,18 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                         onClick={() => setShowWaitingDetails((prev) => !prev)}
                         className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
                       >
+                        {activeMode === 'search' && connectionStatus !== 'reconnecting' && (
+                          <Globe className="w-3.5 h-3.5 text-blue-500 animate-pulse shrink-0" />
+                        )}
                         <span className="maria-thinking-text">
                           {connectionStatus === 'reconnecting'
                             ? isEn
                               ? 'Reconnecting...'
                               : 'Menghubungkan kembali...'
+                            : activeMode === 'search'
+                            ? isEn
+                              ? 'Searching the web...'
+                              : 'Mencari di web...'
                             : isEn
                             ? 'Thinking...'
                             : 'Berpikir...'}
@@ -795,6 +860,21 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {/* Floating Scroll-to-Bottom Pill Button (matching reference video 01:34 / 01:54) */}
+      {showScrollBottomBtn && !isLiveActive && (
+        <div className="relative z-20 flex justify-center pointer-events-none h-0">
+          <button
+            type="button"
+            onClick={() => scrollToBottom(true)}
+            aria-label={isEn ? 'Scroll to bottom' : 'Gulir ke bawah'}
+            title={isEn ? 'Scroll to bottom' : 'Gulir ke bawah'}
+            className="pointer-events-auto -translate-y-12 w-9 h-9 rounded-full bg-white/95 dark:bg-[#1f222b]/95 hover:bg-slate-100 dark:hover:bg-[#2a2e3a] text-slate-700 dark:text-slate-100 border border-slate-200 dark:border-white/15 shadow-lg flex items-center justify-center transition-all active:scale-95 cursor-pointer animate-in fade-in zoom-in-95 duration-150"
+          >
+            <ArrowDown className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Quiet Human Connection Status Strip (only shown when non-normal state or queued offline items exist) */}
       {(connectionStatus !== 'connected' || outboxCount > 0) && !isLiveActive && (

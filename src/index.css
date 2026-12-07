@@ -188,9 +188,41 @@ body {
   animation: mariaThinkingSweep 1.8s ease-in-out infinite;
 }
 
+@keyframes mariaShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.maria-shimmer {
+  background-color: #e2e8f0;
+  background-image: linear-gradient(
+    90deg,
+    rgba(226, 232, 240, 0) 0%,
+    rgba(255, 255, 255, 0.72) 50%,
+    rgba(226, 232, 240, 0) 100%
+  );
+  background-size: 200% 100%;
+  animation: mariaShimmer 1.45s ease-in-out infinite;
+}
+
+html.dark .maria-shimmer {
+  background-color: #191b22;
+  background-image: linear-gradient(
+    90deg,
+    rgba(25, 27, 34, 0) 0%,
+    rgba(255, 255, 255, 0.065) 50%,
+    rgba(25, 27, 34, 0) 100%
+  );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .maria-stream-dot,
-  .maria-thinking-text {
+  .maria-thinking-text,
+  .maria-shimmer {
     animation: none !important;
   }
 }

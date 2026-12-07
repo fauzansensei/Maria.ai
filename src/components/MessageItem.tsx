@@ -111,6 +111,11 @@ const HighResImage: React.FC<{
     );
   });
   const [loadError, setLoadError] = useState(false);
+  const [isLoaded, setIsLoaded] = useState(false);
+
+  useEffect(() => {
+    setIsLoaded(false);
+  }, [resolvedUrl]);
 
   useEffect(() => {
     let isMounted = true;
@@ -150,20 +155,137 @@ const HighResImage: React.FC<{
   }
 
   return (
-    <img
-      src={resolvedUrl}
-      alt={img.name}
-      onError={() => {
-        if (img.previewUrl && resolvedUrl !== img.previewUrl && img.previewUrl.length > 20) {
-          setResolvedUrl(img.previewUrl);
-        } else {
-          setLoadError(true);
-        }
-      }}
-      onClick={() => onOpenLightbox(resolvedUrl)}
-      className={className}
-      style={{ imageRendering: 'auto' }}
-    />
+    <div className="relative w-full h-full">
+      {!isLoaded && (
+        <div className="absolute inset-0 maria-shimmer min-h-[120px] pointer-events-none" />
+      )}
+      <img
+        src={resolvedUrl}
+        alt={img.name}
+        onLoad={() => setIsLoaded(true)}
+        onError={() => {
+          if (img.previewUrl && resolvedUrl !== img.previewUrl && img.previewUrl.length > 20) {
+            setResolvedUrl(img.previewUrl);
+          } else {
+            setLoadError(true);
+          }
+        }}
+        onClick={() => onOpenLightbox(resolvedUrl)}
+        className={`${className} transition-opacity duration-200 ${isLoaded ? 'opacity-100' : 'opacity-0'}`}
+        style={{ imageRendering: 'auto' }}
+      />
+    </div>
+  );
+};
+
+const MarkdownCodeBlock: React.FC<{
+  className?: string;
+  children: React.ReactNode;
+  isEn: boolean;
+  [key: string]: any;
+}> = ({ className, children, isEn, ...props }) => {
+  const [copiedCode, setCopiedCode] = useState(false);
+  const match = /language-(\w+)/.exec(className || '');
+
+  const handleCopyCode = async () => {
+    const ok = await copyTextSafely(String(children).replace(/\n$/, ''));
+    if (ok) {
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    }
+  };
+
+  return (
+    <div className="my-3.5 rounded-xl overflow-hidden border border-slate-200 dark:border-[#272a36] bg-[#0d1117] text-slate-100 shadow-xs">
+      <div className="flex items-center justify-between px-3.5 py-2 bg-[#161b22] border-b border-slate-800 text-[11px] font-mono text-slate-400">
+        <span className="text-blue-400 font-semibold lowercase">{match ? match[1] : 'code'}</span>
+        <button
+          type="button"
+          onClick={handleCopyCode}
+          className={`transition-colors flex items-center gap-1.5 text-[11px] font-sans font-medium cursor-pointer whitespace-nowrap shrink-0 ${
+            copiedCode ? 'text-emerald-400' : 'text-slate-300 hover:text-white'
+          }`}
+        >
+          {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+          <span>{copiedCode ? (isEn ? 'Copied' : 'Tersalin') : (isEn ? 'Copy' : 'Salin kode')}</span>
+        </button>
+      </div>
+      <pre className="p-3.5 text-xs leading-relaxed font-mono overflow-x-auto m-0 bg-[#0d1117]">
+        <code className={className} {...props}>
+          {children}
+        </code>
+      </pre>
+    </div>
+  );
+};
+
+const MarkdownImageFigure: React.FC<{
+  src: string;
+  alt?: string;
+  isEn: boolean;
+  onOpenLightbox: (media: LightboxMedia) => void;
+  onShareMedia: (media: { url: string; type: 'image' | 'video'; name?: string; isGif?: boolean }) => void;
+}> = ({ src, alt, isEn, onOpenLightbox, onShareMedia }) => {
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgLoaded(false);
+    setImgFailed(false);
+  }, [src]);
+
+  if (imgFailed) return null;
+
+  return (
+    <figure className="my-4 max-w-xl">
+      <div className="relative rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/60 bg-slate-100 dark:bg-[#171920] shadow-sm min-h-[160px]">
+        {!imgLoaded && (
+          <div className="w-full aspect-[16/9] maria-shimmer" />
+        )}
+        <img
+          src={src}
+          alt={alt || 'Gambar informasi'}
+          referrerPolicy="no-referrer"
+          onLoad={() => setImgLoaded(true)}
+          onError={() => setImgFailed(true)}
+          onClick={() =>
+            onOpenLightbox({
+              url: src,
+              type: 'image',
+              name: alt || 'Gambar informasi',
+              isGif: /\.gif(\?|$)/i.test(src),
+            })
+          }
+          className={`w-full max-h-[380px] object-contain cursor-pointer hover:opacity-95 transition-opacity duration-200 ${
+            imgLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0'
+          }`}
+        />
+        {imgLoaded && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onShareMedia({
+                url: src,
+                type: 'image',
+                name: alt || 'Gambar informasi',
+                isGif: /\.gif(\?|$)/i.test(src),
+              });
+            }}
+            title={isEn ? 'Share image' : 'Bagikan gambar'}
+            aria-label={isEn ? 'Share image' : 'Bagikan gambar'}
+            className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/50 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md cursor-pointer transition-colors"
+          >
+            <Share2 className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+      {alt && (
+        <figcaption className="mt-2 text-xs italic font-mono text-slate-500 dark:text-slate-400 leading-relaxed">
+          {alt}
+        </figcaption>
+      )}
+    </figure>
   );
 };
 
@@ -871,14 +993,14 @@ const InfoVisualCard: React.FC<{
         }`}
       >
         {isLoading ? (
-          <div className="aspect-[16/9] w-full flex flex-col items-center justify-center gap-2 bg-slate-100 dark:bg-[#171920] text-slate-400 animate-pulse">
+          <div className="aspect-[16/9] w-full flex flex-col items-center justify-center gap-2 maria-shimmer text-slate-500 dark:text-slate-400">
             <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
             <span className="text-xs font-medium">
               {isEn ? 'Loading visual illustration...' : 'Memuat gambar informasi...'}
             </span>
           </div>
         ) : resolved?.imageUrl && !imgFailed ? (
-          <div className="relative group/vis">
+          <div className="relative group/vis min-h-[160px]">
             <img
               src={resolved.imageUrl}
               alt={caption || query}
@@ -1232,10 +1354,12 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   // Resilient Image Loading & Recovery State
   const [imageError, setImageError] = useState(false);
   const [isRetryingImage, setIsRetryingImage] = useState(false);
+  const [generatedImgLoaded, setGeneratedImgLoaded] = useState(false);
   const [currentImageUri, setCurrentImageUri] = useState<string | undefined>(message.imageUri);
 
   useEffect(() => {
     setCurrentImageUri(message.imageUri);
+    setGeneratedImgLoaded(false);
     // Auto-detect if imageUri was corrupted/truncated at 5000 characters by the old Firestore bug
     if (message.imageUri?.startsWith('data:image/') && message.imageUri.length <= 5000) {
       setImageError(true);
@@ -1492,27 +1616,14 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           </blockquote>
         );
       },
+      hr() {
+        return <hr className="my-5 border-0 border-t border-slate-200/80 dark:border-white/10" />;
+      },
       code({ node, inline, className, children, ...props }: any) {
-        const match = /language-(\w+)/.exec(className || '');
         return !inline ? (
-          <div className="my-3 rounded-xl overflow-hidden border border-slate-200 dark:border-[#272a36] bg-[#0d1117] text-slate-100 shadow-xs">
-            <div className="flex items-center justify-between px-3.5 py-1.5 bg-[#161b22] border-b border-slate-800 text-[11px] font-mono text-slate-400">
-              <span className="text-blue-400 font-semibold">{match ? match[1] : 'code'}</span>
-              <button
-                type="button"
-                onClick={() => copyTextSafely(String(children).replace(/\n$/, ''))}
-                className="hover:text-white transition-colors flex items-center gap-1 text-[11px] cursor-pointer"
-              >
-                <Copy className="w-3 h-3" />
-                <span>{isEn ? 'Copy Code' : 'Salin Kode'}</span>
-              </button>
-            </div>
-            <pre className="p-3.5 text-xs font-mono overflow-x-auto m-0 bg-[#0d1117]">
-              <code className={className} {...props}>
-                {children}
-              </code>
-            </pre>
-          </div>
+          <MarkdownCodeBlock className={className} isEn={isEn} {...props}>
+            {children}
+          </MarkdownCodeBlock>
         ) : (
           <code
             className="px-1.5 py-0.5 rounded-md font-mono text-[12px] bg-slate-100 dark:bg-[#1f222c] text-blue-700 dark:text-blue-300 border border-slate-200/70 dark:border-slate-700/70"
@@ -1524,8 +1635,8 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       },
       table({ children }: any) {
         return (
-          <div className="overflow-x-auto my-3 border border-slate-200 dark:border-slate-800 rounded-xl">
-            <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+          <div className="overflow-x-auto my-3.5 border border-slate-200/90 dark:border-white/10 rounded-xl bg-white dark:bg-[#14161b] shadow-2xs">
+            <table className="min-w-full divide-y divide-slate-200/90 dark:divide-white/10 text-[13px] leading-snug tabular-nums">
               {children}
             </table>
           </div>
@@ -1533,14 +1644,14 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       },
       th({ children }: any) {
         return (
-          <th className="px-3 py-2 bg-slate-100 dark:bg-[#181a22] text-left font-bold text-slate-900 dark:text-white border-b border-slate-200 dark:border-slate-800">
+          <th className="px-3.5 py-2.5 bg-slate-50/95 dark:bg-[#1a1c24] text-left font-semibold text-slate-900 dark:text-white border-b border-slate-200 dark:border-white/10 whitespace-nowrap">
             {children}
           </th>
         );
       },
       td({ children }: any) {
         return (
-          <td className="px-3 py-2 border-t border-slate-100 dark:border-slate-800/80 text-slate-700 dark:text-slate-300">
+          <td className="px-3.5 py-2.5 border-t border-slate-100 dark:border-white/[0.07] text-slate-700 dark:text-slate-200 align-top">
             {children}
           </td>
         );
@@ -1577,6 +1688,48 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           return <span>{children}</span>;
         }
 
+        const labelText = typeof children === 'string'
+          ? children
+          : Array.isArray(children)
+            ? children.map((c) => (typeof c === 'string' ? c : '')).join('')
+            : '';
+        const cleanPath = safeHref.split('?')[0].split('#')[0];
+        const fileExtMatch =
+          /\.(zip|html?|pdf|json|csv|md|txt|py|tsx?|jsx?|docx?|xlsx?|pptx?)$/i.exec(cleanPath) ||
+          /\.(zip|html?|pdf|json|csv|md|txt|py|tsx?|jsx?|docx?|xlsx?|pptx?)$/i.exec(labelText.trim());
+        const isFileArtifactLink =
+          Boolean(fileExtMatch) &&
+          labelText.trim().length > 0 &&
+          labelText.trim().length <= 90 &&
+          !labelText.trim().includes('\n');
+
+        if (isFileArtifactLink && fileExtMatch) {
+          const ext = fileExtMatch[1].toUpperCase();
+          const isCodeArtifact = /^(HTML?|JSON|CSV|MD|PY|TSX?|JSX?)$/i.test(ext);
+          return (
+            <a
+              href={safeHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              download
+              className="inline-flex items-center gap-2.5 px-3 py-2 my-1 rounded-xl border border-slate-200 dark:border-white/12 bg-slate-50/90 dark:bg-[#171920] hover:bg-slate-100 dark:hover:bg-[#1f222c] text-slate-900 dark:text-slate-100 transition-colors no-underline max-w-full shadow-2xs group/artifact align-middle"
+            >
+              <span className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                {isCodeArtifact ? <FileCode className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+              </span>
+              <span className="min-w-0 flex-1 text-left">
+                <span className="block text-[13px] font-medium truncate text-slate-900 dark:text-slate-100 group-hover/artifact:text-blue-600 dark:group-hover/artifact:text-blue-400">
+                  {children}
+                </span>
+                <span className="block text-[10px] font-mono uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                  {ext}
+                </span>
+              </span>
+              <Download className="w-4 h-4 text-slate-400 group-hover/artifact:text-blue-500 shrink-0" />
+            </a>
+          );
+        }
+
         return (
           <a
             href={safeHref}
@@ -1592,46 +1745,13 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       img({ src, alt }: any) {
         if (!src || !isAllowedMarkdownImageUrl(src)) return null;
         return (
-          <figure className="my-4 max-w-xl">
-            <div className="relative rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-700/60 bg-slate-100 dark:bg-[#171920] shadow-sm">
-              <img
-                src={src}
-                alt={alt || 'Gambar informasi'}
-                referrerPolicy="no-referrer"
-                onClick={() =>
-                  setLightboxMedia({
-                    url: src,
-                    type: 'image',
-                    name: alt || 'Gambar informasi',
-                    isGif: /\.gif(\?|$)/i.test(src),
-                  })
-                }
-                className="w-full max-h-[380px] object-contain cursor-pointer hover:opacity-95 transition-opacity"
-              />
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDirectShareMedia({
-                    url: src,
-                    type: 'image',
-                    name: alt || 'Gambar informasi',
-                    isGif: /\.gif(\?|$)/i.test(src),
-                  });
-                }}
-                title={isEn ? 'Share image' : 'Bagikan gambar'}
-                aria-label={isEn ? 'Share image' : 'Bagikan gambar'}
-                className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-black/50 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md cursor-pointer transition-colors"
-              >
-                <Share2 className="w-4 h-4" />
-              </button>
-            </div>
-            {alt && (
-              <figcaption className="mt-2 text-xs italic font-mono text-slate-500 dark:text-slate-400 leading-relaxed">
-                {alt}
-              </figcaption>
-            )}
-          </figure>
+          <MarkdownImageFigure
+            src={src}
+            alt={alt}
+            isEn={isEn}
+            onOpenLightbox={setLightboxMedia}
+            onShareMedia={handleDirectShareMedia}
+          />
         );
       },
     }),
@@ -2487,9 +2607,13 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                 </div>
               ) : (
                 <>
+                  {!generatedImgLoaded && (
+                    <div className="w-full aspect-[4/3] min-h-[220px] maria-shimmer" />
+                  )}
                   <img
                     src={currentImageUri}
                     alt="Hasil generasi gambar"
+                    onLoad={() => setGeneratedImgLoaded(true)}
                     onError={() => setImageError(true)}
                     onClick={() =>
                       setLightboxMedia({
@@ -2498,24 +2622,28 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                         name: 'Maria_AI_Generated.png',
                       })
                     }
-                    className="w-full max-h-[480px] object-contain cursor-pointer hover:opacity-95 transition-opacity"
+                    className={`w-full max-h-[480px] object-contain cursor-pointer hover:opacity-95 transition-opacity duration-200 ${
+                      generatedImgLoaded ? 'opacity-100' : 'opacity-0 absolute inset-0'
+                    }`}
                   />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDirectShareMedia({
-                        url: currentImageUri,
-                        type: 'image',
-                        name: 'Maria_AI_Generated.png',
-                      });
-                    }}
-                    title={isEn ? 'Share image' : 'Bagikan gambar'}
-                    aria-label={isEn ? 'Share image' : 'Bagikan gambar'}
-                    className="absolute top-2.5 right-2.5 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md transition-colors cursor-pointer z-10"
-                  >
-                    <Share2 className="w-4 h-4" />
-                  </button>
+                  {generatedImgLoaded && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDirectShareMedia({
+                          url: currentImageUri,
+                          type: 'image',
+                          name: 'Maria_AI_Generated.png',
+                        });
+                      }}
+                      title={isEn ? 'Share image' : 'Bagikan gambar'}
+                      aria-label={isEn ? 'Share image' : 'Bagikan gambar'}
+                      className="absolute top-2.5 right-2.5 w-9 h-9 rounded-full bg-black/50 hover:bg-black/75 backdrop-blur-sm text-white flex items-center justify-center shadow-md transition-colors cursor-pointer z-10"
+                    >
+                      <Share2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -2737,7 +2865,11 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                     </span>
                   ))}
                 </span>
-                <span>{isEn ? 'Sources' : 'Sumber'}</span>
+                <span>
+                  {isEn
+                    ? `${effectiveSources.length} ${effectiveSources.length === 1 ? 'Source' : 'Sources'}`
+                    : `${effectiveSources.length} Sumber`}
+                </span>
               </button>
             )}
 
