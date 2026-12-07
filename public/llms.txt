@@ -1,20 +1,17 @@
 # Maria AI
 
-> Maria AI — Asisten AI cerdas untuk mendampingi produktivitas Anda dengan percakapan real-time, pencarian informasi terintegrasi, analisis data & media, serta dukungan suara AI.
+> Maria AI is an intelligent multi-modal AI assistant for real-time web research, document and media analysis, structured coding, and bilingual live voice interaction in Indonesian and English.
 
-Maria AI membantu pengguna mencari informasi akurat, menganalisis gambar/video/dokumen, menulis kode dan catatan terstruktur, serta berdiskusi secara langsung melalui mode suara Maria Live dalam Bahasa Indonesia maupun English.
+Maria AI helps users find accurate, source-backed answers, inspect images, videos, GIFs, and documents, write code, organize study notebooks and projects, and hold real-time voice conversations via Maria Live.
 
-## Capabilities
+## Core Workspace
 
-- **Chat & Research**: Pencarian web real-time, penalaran mendalam, dan jawaban terstruktur.
-- **Maria Live**: Mode interaksi suara dan video real-time multi-bahasa.
-- **Media & Studio**: Pembuatan gambar, analisis dokumen/foto/video, Canvas kode, dan Music/Voice Studio.
-- **Workspace**: Notebooks, Projects, Library, Discover, Students, dan Skills.
+- [Maria AI Workspace](https://maria-ai-tau.vercel.app/): Interactive chat interface with real-time Google Search grounding, deep reasoning, and multi-modal attachments.
+- [Help Center](https://maria-ai-tau.vercel.app/help.html): Usage guide, tips, and troubleshooting for Maria AI features.
 
-## Pages & Documentation
+## Policies & Discovery
 
-- [Maria AI Workspace](https://maria-ai-tau.vercel.app/): Halaman utama asisten AI interaktif.
-- [Help Center](https://maria-ai-tau.vercel.app/help.html): Pusat bantuan dan panduan penggunaan Maria AI.
-- [Privacy Policy](https://maria-ai-tau.vercel.app/privacy.html): Kebijakan privasi pengguna dan perlindungan data.
-- [Terms of Service](https://maria-ai-tau.vercel.app/terms.html): Ketentuan layanan penggunaan Maria AI.
-- [Cookies Policy](https://maria-ai-tau.vercel.app/cookies.html): Informasi penggunaan cookie dan penyimpanan lokal.
+- [Privacy Policy](https://maria-ai-tau.vercel.app/privacy.html): User privacy commitments, local storage, and data protection details.
+- [Terms of Service](https://maria-ai-tau.vercel.app/terms.html): Terms governing access and use of Maria AI.
+- [Cookies Policy](https://maria-ai-tau.vercel.app/cookies.html): Information on essential local storage and session cookies.
+- [Sitemap](https://maria-ai-tau.vercel.app/sitemap.xml): XML sitemap indexing public Maria AI pages.

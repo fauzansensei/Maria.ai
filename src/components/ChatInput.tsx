@@ -1582,7 +1582,11 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
           className="relative flex items-center gap-2 px-3 sm:px-4 py-2 rounded-full border-2 shadow-sm bg-white border-slate-300 hover:border-slate-400 focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-200 dark:bg-[#171920] dark:border-[#2a2d3a] dark:hover:border-[#383c4c] dark:focus-within:border-blue-500/70 dark:focus-within:ring-blue-500/20"
         >
           {/* Schema-valid declarative WebMCP field synced with the rich editor */}
+          <label htmlFor="maria-prompt-input" className="sr-only">
+            {isEn ? 'Prompt text' : 'Teks prompt'}
+          </label>
           <textarea
+            id="maria-prompt-input"
             name="prompt"
             value={text}
             onChange={(e) => {

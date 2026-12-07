@@ -1,6 +1,6 @@
 // Action Launcher & Windows Open Engine for Maria AI
 // Auto-launches apps & external sites (YouTube Music, Discord, Spotify, YouTube, etc.) matching user intent
-import { launchActionSchema, sanitizeExternalLaunchUrl } from './security.ts';
+import { validateLaunchAction, sanitizeExternalLaunchUrl } from './security.ts';
 
 export interface LaunchAction {
   type: 'youtube_music' | 'youtube' | 'discord' | 'spotify' | 'web';
@@ -265,11 +265,11 @@ export function detectLaunchAction(text: string): LaunchAction | null {
 export function executeLaunch(action: LaunchAction): boolean {
   if (typeof window === 'undefined') return false;
 
-  const validated = launchActionSchema.safeParse(action);
-  if (!validated.success) {
+  const validated = validateLaunchAction(action);
+  if (!validated) {
     return false;
   }
-  const safeTargetUrl = sanitizeExternalLaunchUrl(validated.data.url);
+  const safeTargetUrl = sanitizeExternalLaunchUrl(validated.url);
   if (!safeTargetUrl) return false;
 
   try {

@@ -24,7 +24,6 @@ import { PROMPT_STARTERS } from '../constants.ts';
 import { ChatInput } from './ChatInput.tsx';
 import { MariaLogo } from './MariaLogo.tsx';
 import type { GeminiLiveConfig } from './GeminiLiveOverlay.tsx';
-import { speechService } from '../lib/speechService.ts';
 
 import { lazyWithRetry } from '../lib/lazyRetry.ts';
 
@@ -183,10 +182,6 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   const handleOpenImageStudioEmpty = useCallback(() => {
     onOpenImageStudio?.();
   }, [onOpenImageStudio]);
-
-  useEffect(() => {
-    return speechService.subscribe(() => {});
-  }, []);
 
   // Dismiss header popovers on outside click or Escape
   useEffect(() => {
@@ -759,7 +754,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                   {PROMPT_STARTERS.map((starter, idx) => {
                     const sTitle = isEn && enStarters[starter.id] ? enStarters[starter.id].title : starter.title;
                     const sText = isEn && enStarters[starter.id] ? enStarters[starter.id].text : starter.text;
-                    const staggerMs = (PROMPT_STARTERS.length - 1 - idx) * 85;
+                    const staggerMs = (PROMPT_STARTERS.length - 1 - idx) * 20;
                     return (
                       <button
                         key={starter.id}

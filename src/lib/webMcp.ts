@@ -11,9 +11,9 @@ interface ModelContextToolDefinition {
   execute: (input: Record<string, unknown>) => Promise<unknown> | unknown;
 }
 
-interface NavigatorModelContext {
-  registerTool?: (tool: ModelContextToolDefinition) => void;
-  unregisterTool?: (name: string) => void;
+interface ModelContextApi {
+  registerTool?: (tool: ModelContextToolDefinition) => Promise<void> | void;
+  unregisterTool?: (name: string) => Promise<void> | void;
 }
 
 interface MariaWebMcpHandlers {
@@ -22,22 +22,50 @@ interface MariaWebMcpHandlers {
 }
 
 /**
- * Progressively registers WebMCP tools (`navigator.modelContext`) when supported
- * by agentic browsers / Lighthouse WebMCP audits, with zero runtime overhead
- * on standard browsers.
+ * Registers WebMCP tools using `document.modelContext` (Chrome 150+ standard) with
+ * graceful fallback to legacy `navigator.modelContext`, avoiding collisions with
+ * the declarative `<form toolname="ask_maria">` when already mounted in the DOM.
  */
 export function registerMariaWebMcpTools(handlers: MariaWebMcpHandlers): () => void {
-  if (typeof navigator === 'undefined') return () => {};
-  const modelContext = (navigator as Navigator & { modelContext?: NavigatorModelContext })
-    .modelContext;
+  if (typeof document === 'undefined' && typeof navigator === 'undefined') {
+    return () => {};
+  }
+
+  const docModelContext =
+    typeof document !== 'undefined'
+      ? (document as Document & { modelContext?: ModelContextApi }).modelContext
+      : undefined;
+  const navModelContext =
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { modelContext?: ModelContextApi }).modelContext
+      : undefined;
+
+  const modelContext = docModelContext ?? navModelContext;
   if (!modelContext || typeof modelContext.registerTool !== 'function') {
     return () => {};
   }
 
   const registeredNames: string[] = [];
 
-  try {
-    modelContext.registerTool({
+  const registerSafely = (tool: ModelContextToolDefinition) => {
+    try {
+      const result = modelContext.registerTool?.(tool);
+      registeredNames.push(tool.name);
+      if (result && typeof (result as Promise<void>).catch === 'function') {
+        (result as Promise<void>).catch(() => {});
+      }
+    } catch {
+      // Ignore duplicate tool registration or unsupported browser contexts
+    }
+  };
+
+  // Avoid duplicate `ask_maria` collision when the declarative chat form is already rendered
+  const hasDeclarativeAskForm =
+    typeof document !== 'undefined' &&
+    Boolean(document.querySelector('form[toolname="ask_maria"]'));
+
+  if (!hasDeclarativeAskForm) {
+    registerSafely({
       name: 'ask_maria',
       description:
         'Send a prompt or question to Maria AI assistant and start or continue a conversation.',
@@ -51,7 +79,7 @@ export function registerMariaWebMcpTools(handlers: MariaWebMcpHandlers): () => v
           mode: {
             type: 'string',
             enum: ['search', 'thinking', 'general', 'science'],
-            description: 'Optional AI reasoning/search mode.',
+            description: 'Optional AI reasoning or search mode.',
           },
         },
         required: ['prompt'],
@@ -75,34 +103,29 @@ export function registerMariaWebMcpTools(handlers: MariaWebMcpHandlers): () => v
         };
       },
     });
-    registeredNames.push('ask_maria');
-  } catch {
-    // Ignore duplicate tool registration or unsupported browser contexts
   }
 
-  try {
-    modelContext.registerTool({
-      name: 'start_new_chat',
-      description: 'Start a fresh blank chat session in Maria AI.',
-      inputSchema: {
-        type: 'object',
-        properties: {},
-      },
-      execute: () => {
-        handlers.onNewChat();
-        return { ok: true, status: 'new_chat_started' };
-      },
-    });
-    registeredNames.push('start_new_chat');
-  } catch {
-    // Ignore
-  }
+  registerSafely({
+    name: 'start_new_chat',
+    description: 'Start a fresh blank chat session in Maria AI.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+    execute: () => {
+      handlers.onNewChat();
+      return { ok: true, status: 'new_chat_started' };
+    },
+  });
 
   return () => {
     if (typeof modelContext.unregisterTool === 'function') {
       for (const name of registeredNames) {
         try {
-          modelContext.unregisterTool(name);
+          const result = modelContext.unregisterTool(name);
+          if (result && typeof (result as Promise<void>).catch === 'function') {
+            (result as Promise<void>).catch(() => {});
+          }
         } catch {}
       }
     }

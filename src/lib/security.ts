@@ -1,6 +1,10 @@
-import DOMPurify from 'dompurify';
-import { z } from 'zod';
-import { auth } from './firebaseAuth.ts';
+let firebaseAuthPromise: Promise<typeof import('./firebaseAuth.ts')> | null = null;
+const getFirebaseAuth = () => {
+  if (!firebaseAuthPromise) {
+    firebaseAuthPromise = import('./firebaseAuth.ts');
+  }
+  return firebaseAuthPromise;
+};
 
 /**
  * Automatically attaches the signed-in user's Firebase ID Token as `Authorization: Bearer <token>`
@@ -9,8 +13,11 @@ import { auth } from './firebaseAuth.ts';
 export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers || {});
   const hadExplicitAuth = headers.has('Authorization');
+  let activeAuth: (typeof import('./firebaseAuth.ts'))['auth'] | null = null;
   try {
-    const user = auth.currentUser;
+    const fbAuth = await getFirebaseAuth();
+    activeAuth = fbAuth.auth;
+    const user = activeAuth.currentUser;
     if (user && !hadExplicitAuth) {
       const token = await user.getIdToken();
       if (token) {
@@ -26,9 +33,9 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
     headers,
   });
 
-  if (res.status === 401 && !hadExplicitAuth && auth.currentUser) {
+  if (res.status === 401 && !hadExplicitAuth && activeAuth?.currentUser) {
     try {
-      const freshToken = await auth.currentUser.getIdToken(true);
+      const freshToken = await activeAuth.currentUser.getIdToken(true);
       if (freshToken) {
         const retryHeaders = new Headers(init.headers || {});
         retryHeaders.set('Authorization', `Bearer ${freshToken}`);
@@ -45,6 +52,7 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
 
 export async function getAuthBearerToken(): Promise<string | null> {
   try {
+    const { auth } = await getFirebaseAuth();
     const user = auth.currentUser;
     if (!user) return null;
     return await user.getIdToken();
@@ -54,15 +62,16 @@ export async function getAuthBearerToken(): Promise<string | null> {
 }
 
 /**
- * Sanitizes any HTML markup cleanly via DOMPurify before rendering or injecting.
+ * Escapes untrusted HTML markup safely without pulling heavy sanitizer dependencies into startup bundles.
  */
 export function sanitizeHtml(dirtyHtml: string): string {
   if (!dirtyHtml || typeof dirtyHtml !== 'string') return '';
-  return DOMPurify.sanitize(dirtyHtml, {
-    USE_PROFILES: { html: true },
-    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'meta', 'base'],
-    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'formaction'],
-  });
+  return dirtyHtml
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 /**
@@ -169,25 +178,35 @@ export function isAllowedMarkdownImageUrl(rawSrc?: string | null): boolean {
   }
 }
 
-export const launchActionSchema = z.object({
-  type: z.enum(['youtube_music', 'youtube', 'discord', 'spotify', 'web']),
-  title: z.string().min(1).max(160),
-  subtitle: z.string().max(160).optional(),
-  url: z.string().min(1).max(2048).refine((val) => sanitizeExternalLaunchUrl(val) !== null, {
-    message: 'URL peluncuran tidak aman atau tidak valid.',
-  }),
-  statusText: z.string().min(1).max(160),
-  icon: z.enum([
-    'youtube',
-    'youtube_music',
-    'discord',
-    'spotify',
-    'google',
-    'instagram',
-    'tiktok',
-    'whatsapp',
-    'github',
-    'twitter',
-    'web',
-  ]),
-});
+const ALLOWED_LAUNCH_TYPES = new Set(['youtube_music', 'youtube', 'discord', 'spotify', 'web']);
+const ALLOWED_LAUNCH_ICONS = new Set([
+  'youtube',
+  'youtube_music',
+  'discord',
+  'spotify',
+  'google',
+  'instagram',
+  'tiktok',
+  'whatsapp',
+  'github',
+  'twitter',
+  'web',
+]);
+
+export function validateLaunchAction(raw: unknown): { url: string } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const candidate = raw as Record<string, unknown>;
+  if (typeof candidate.type !== 'string' || !ALLOWED_LAUNCH_TYPES.has(candidate.type)) return null;
+  if (typeof candidate.title !== 'string' || candidate.title.length < 1 || candidate.title.length > 160) return null;
+  if (candidate.subtitle !== undefined && (typeof candidate.subtitle !== 'string' || candidate.subtitle.length > 160)) {
+    return null;
+  }
+  if (typeof candidate.url !== 'string' || candidate.url.length < 1 || candidate.url.length > 2048) return null;
+  const safeUrl = sanitizeExternalLaunchUrl(candidate.url);
+  if (!safeUrl) return null;
+  if (typeof candidate.statusText !== 'string' || candidate.statusText.length < 1 || candidate.statusText.length > 160) {
+    return null;
+  }
+  if (typeof candidate.icon !== 'string' || !ALLOWED_LAUNCH_ICONS.has(candidate.icon)) return null;
+  return { url: safeUrl };
+}

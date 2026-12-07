@@ -1299,22 +1299,18 @@ html.dark .maria-shimmer {
    ========================================================= */
 @keyframes mariaTypewriterEmerge {
   0% {
-    opacity: 0;
-    transform: translate3d(0, 36px, 0) scale(0.95);
-  }
-  65% {
-    opacity: 1;
-    transform: translate3d(0, -2px, 0) scale(1.01);
+    opacity: 0.92;
+    transform: translate3d(0, 8px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .maria-typewriter-pill {
   transform-origin: bottom left;
-  animation: mariaTypewriterEmerge 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: mariaTypewriterEmerge 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
   will-change: transform, opacity;
 }
 
