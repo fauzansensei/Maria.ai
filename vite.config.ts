@@ -2,13 +2,29 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 dotenv.config();
 
+function nonBlockingCssPlugin(): Plugin {
+  return {
+    name: 'maria-non-blocking-css',
+    enforce: 'post',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace(
+        /<link\s+rel="stylesheet"\s+([^>]*href="\/assets\/[^"]+\.css"[^>]*)>/gi,
+        (_match, attrs) =>
+          `<link rel="preload" as="style" ${attrs} onload="this.onload=null;this.rel='stylesheet'">` +
+          `<noscript><link rel="stylesheet" ${attrs}></noscript>`
+      );
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), nonBlockingCssPlugin()],
     resolve: {
       alias: {
         '@': fileURLToPath(new URL('.', import.meta.url)),

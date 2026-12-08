@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ThemeProvider, useThemeActions } from './context/ThemeContext.tsx';
 import { LanguageProvider } from './context/LanguageContext.tsx';
-import { Sidebar, SidebarView } from './components/Sidebar.tsx';
+import type { SidebarView } from './components/Sidebar.tsx';
 import { ChatArea } from './components/ChatArea.tsx';
 import { registerMariaWebMcpTools } from './lib/webMcp.ts';
 import { analyzeMariaContext } from './lib/mariaContextAnalyzer.ts';
@@ -10,6 +10,10 @@ import type { GalleryImageRecord } from './components/ImagesArea.tsx';
 import { authFetch } from './lib/security.ts';
 
 import { lazyWithRetry } from './lib/lazyRetry.ts';
+
+const Sidebar = lazyWithRetry(() =>
+  import('./components/Sidebar.tsx').then((m) => ({ default: m.Sidebar }))
+);
 
 const LibraryArea = lazyWithRetry(() =>
   import('./components/LibraryArea.tsx').then((m) => ({ default: m.LibraryArea }))
@@ -183,6 +187,12 @@ function AppContent() {
 
   // Modals & Drawers - default closed so chat has full focus and hamburger menu is clean
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [hasMountedSidebar, setHasMountedSidebar] = useState<boolean>(false);
+  useEffect(() => {
+    if (isSidebarOpen && !hasMountedSidebar) {
+      setHasMountedSidebar(true);
+    }
+  }, [isSidebarOpen, hasMountedSidebar]);
   const [isScienceScoutOpen, setIsScienceScoutOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [is2FAOpen, setIs2FAOpen] = useState(false);
@@ -2532,34 +2542,38 @@ function AppContent() {
     <LanguageProvider language={settings.language || 'Indonesia'}>
     <div className="flex h-[100dvh] w-screen overflow-hidden font-sans bg-white text-slate-900 dark:bg-[#0e0f12] dark:text-white">
       {/* Navigation Sidebar */}
-      <Sidebar
-        conversations={conversations}
-        isLoadingConversations={isConversationsLoading}
-        activeConvId={activeConvId}
-        onSelectConversation={(id) => {
-          activeConvIdRef.current = id;
-          setActiveConvId(id);
-          setActiveView('chat');
-        }}
-        onNewConversation={handleNewConversation}
-        onDeleteConversation={handleDeleteConversation}
-        onRenameConversation={handleRenameConversation}
-        onTogglePinConversation={handleTogglePinConversation}
-        onArchiveConversation={handleArchiveConversation}
-        isOpen={isSidebarOpen}
-        onClose={() => setIsSidebarOpen(false)}
-        activeView={activeView}
-        onNavigateView={(view) => setActiveView(view)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenNotebook={(notebookId) => {
-          if (notebookId) setSelectedNotebookId(notebookId);
-          setActiveView('notebooks');
-        }}
-        onCreateNotebook={handleCreateNotebookFromSidebar}
-        activeProjectName={activeProject?.name || null}
-        isPlus={Boolean(settings.isPlus)}
-        onOpenPlusModal={() => setIsPlusModalOpen(true)}
-      />
+      {hasMountedSidebar && (
+        <Suspense fallback={null}>
+          <Sidebar
+            conversations={conversations}
+            isLoadingConversations={isConversationsLoading}
+            activeConvId={activeConvId}
+            onSelectConversation={(id) => {
+              activeConvIdRef.current = id;
+              setActiveConvId(id);
+              setActiveView('chat');
+            }}
+            onNewConversation={handleNewConversation}
+            onDeleteConversation={handleDeleteConversation}
+            onRenameConversation={handleRenameConversation}
+            onTogglePinConversation={handleTogglePinConversation}
+            onArchiveConversation={handleArchiveConversation}
+            isOpen={isSidebarOpen}
+            onClose={() => setIsSidebarOpen(false)}
+            activeView={activeView}
+            onNavigateView={(view) => setActiveView(view)}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenNotebook={(notebookId) => {
+              if (notebookId) setSelectedNotebookId(notebookId);
+              setActiveView('notebooks');
+            }}
+            onCreateNotebook={handleCreateNotebookFromSidebar}
+            activeProjectName={activeProject?.name || null}
+            isPlus={Boolean(settings.isPlus)}
+            onOpenPlusModal={() => setIsPlusModalOpen(true)}
+          />
+        </Suspense>
+      )}
 
       {/* Main Workspace */}
       <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-white dark:bg-[#0e0f12]">
