@@ -873,16 +873,15 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
 
       {/* Quiet Human Connection Status Strip (only shown when non-normal state or queued offline items exist) */}
       {(connectionStatus !== 'connected' || outboxCount > 0) && !isLiveActive && (
-        <div
-          className={`shrink-0 px-4 py-1 flex items-center justify-center gap-2 text-[11px] font-medium text-slate-600 dark:text-slate-300 ${
-            connectionStatus === 'slow' ? 'maria-slow-blink' : ''
-          }`}
-        >
+        <div className="shrink-0 px-4 py-1 flex items-center justify-center gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-200">
           <span
+            aria-hidden="true"
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
               connectionStatus === 'offline'
                 ? 'bg-rose-500'
-                : connectionStatus === 'slow' || connectionStatus === 'reconnecting'
+                : connectionStatus === 'slow'
+                ? 'bg-amber-500 maria-slow-blink'
+                : connectionStatus === 'reconnecting'
                 ? 'bg-amber-500'
                 : 'bg-blue-500'
             }`}
