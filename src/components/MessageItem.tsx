@@ -982,6 +982,7 @@ const InfoVisualCard: React.FC<{
   }, [cacheKey, query, visualType, caption, sourceHint, resolved?.imageUrl, sourceUrlsKey]);
 
   const finalSourceName = resolved?.sourceName || sourceHint;
+  const safeSourceUrl = sanitizeSafeHref(resolved?.sourceUrl);
 
   return (
     <figure className="my-4 max-w-xl">
@@ -1045,9 +1046,9 @@ const InfoVisualCard: React.FC<{
               <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
                 {caption || query}
               </div>
-              {resolved?.sourceUrl && (
+              {safeSourceUrl && (
                 <a
-                  href={resolved.sourceUrl}
+                  href={safeSourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-blue-600 dark:text-blue-400 underline decoration-dotted mt-0.5 inline-block"
@@ -1068,9 +1069,9 @@ const InfoVisualCard: React.FC<{
             <>
               {' '}
               {isEn ? 'Source:' : 'Sumber:'}{' '}
-              {resolved?.sourceUrl ? (
+              {safeSourceUrl ? (
                 <a
-                  href={resolved.sourceUrl}
+                  href={safeSourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="underline decoration-dotted underline-offset-2 hover:text-blue-500 transition-colors"
@@ -1223,6 +1224,9 @@ const ServiceIcon: React.FC<{ icon: LaunchAction['icon']; className?: string }> 
 
 // Sleek Gemini Action Card (Windows Open Engine)
 const GeminiActionCard: React.FC<{ action: LaunchAction }> = ({ action }) => {
+  const safeActionUrl = sanitizeSafeHref(action.url);
+  if (!safeActionUrl) return null;
+
   return (
     <div className="mt-3 p-3 sm:p-3.5 rounded-2xl bg-slate-50 dark:bg-[#1e2330] border border-slate-200 dark:border-slate-700/60 shadow-sm dark:shadow-md flex items-center justify-between gap-3 text-slate-900 dark:text-white animate-in fade-in">
       <div className="flex items-center gap-3 min-w-0">
@@ -1240,7 +1244,7 @@ const GeminiActionCard: React.FC<{ action: LaunchAction }> = ({ action }) => {
       </div>
 
       <a
-        href={action.url}
+        href={safeActionUrl}
         target="_blank"
         rel="noopener noreferrer"
         className="px-4 py-1.5 rounded-full bg-white hover:bg-slate-100 active:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/20 dark:active:bg-white/30 text-slate-800 dark:text-white font-semibold text-xs tracking-tight border border-slate-200 dark:border-white/20 transition-all cursor-pointer shrink-0 inline-flex items-center gap-1.5 no-underline"
@@ -2938,23 +2942,25 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           <div className="pt-2 animate-in fade-in duration-100">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {effectiveSources.map((link, idx) => {
+                const safeUri = sanitizeSafeHref(link.uri);
+                if (!safeUri) return null;
                 let host = '';
                 try {
-                  host = new URL(link.uri).hostname.replace(/^www\./i, '');
+                  host = new URL(safeUri).hostname.replace(/^www\./i, '');
                 } catch {}
                 return (
                   <a
                     key={idx}
-                    href={link.uri}
+                    href={safeUri}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center justify-between gap-2 p-2.5 rounded-xl text-xs bg-slate-50 dark:bg-[#171920] hover:bg-blue-50/70 dark:hover:bg-[#1f222c] border border-slate-200 dark:border-[#2a2d3a] transition-colors group/link"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <SourceFavicon uri={link.uri} title={link.title} />
+                      <SourceFavicon uri={safeUri} title={link.title} />
                       <div className="min-w-0">
                         <div className="truncate text-slate-800 dark:text-slate-200 group-hover/link:text-blue-600 dark:group-hover/link:text-blue-400 font-medium">
-                          {link.title || link.uri}
+                          {link.title || safeUri}
                         </div>
                         {host && (
                           <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">

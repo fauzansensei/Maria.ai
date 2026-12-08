@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { X, Search, Dna, ExternalLink, BookOpen, Layers, Sparkles, Loader2 } from 'lucide-react';
-import { authFetch } from '../lib/security.ts';
+import { authFetch, sanitizeSafeHref } from '../lib/security.ts';
 
 interface ScienceScoutModalProps {
   isOpen: boolean;
@@ -180,9 +180,9 @@ export const ScienceScoutModal: React.FC<ScienceScoutModalProps> = ({
                     {activeTab === 'pdb' && `PDB ${item.pdbId}: ${item.title || 'Struktur Makromolekul'}`}
                     {activeTab === 'pubmed' && item.title}
                   </h4>
-                  {activeTab === 'uniprot' && item.alphaFoldUrl && (
+                  {activeTab === 'uniprot' && sanitizeSafeHref(item.alphaFoldUrl) && (
                     <a
-                      href={item.alphaFoldUrl}
+                      href={sanitizeSafeHref(item.alphaFoldUrl)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-xs text-blue-500 hover:underline flex items-center gap-1 shrink-0"
@@ -190,9 +190,9 @@ export const ScienceScoutModal: React.FC<ScienceScoutModalProps> = ({
                       AlphaFold <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
-                  {activeTab === 'pdb' && (
+                  {activeTab === 'pdb' && sanitizeSafeHref(item.link) && (
                     <a
-                      href={item.link}
+                      href={sanitizeSafeHref(item.link)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-xs text-blue-500 hover:underline flex items-center gap-1 shrink-0"
@@ -200,9 +200,9 @@ export const ScienceScoutModal: React.FC<ScienceScoutModalProps> = ({
                       RCSB <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
-                  {activeTab === 'pubmed' && (
+                  {activeTab === 'pubmed' && sanitizeSafeHref(item.link) && (
                     <a
-                      href={item.link}
+                      href={sanitizeSafeHref(item.link)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-xs text-blue-500 hover:underline flex items-center gap-1 shrink-0"

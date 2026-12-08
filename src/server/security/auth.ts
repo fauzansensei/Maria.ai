@@ -174,14 +174,29 @@ export async function verifyUser(authHeader: string | undefined): Promise<Verifi
 }
 
 export function extractClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
+  // Prefer Express-resolved req.ip (respects `trust proxy: 1` and ignores client-prepended X-Forwarded-For hops)
+  if (typeof req.ip === 'string' && req.ip.trim()) {
+    return req.ip.trim();
+  }
+  const edgeRealIp = req.headers?.['x-vercel-forwarded-for'] || req.headers?.['x-real-ip'];
+  if (typeof edgeRealIp === 'string' && edgeRealIp.trim()) {
+    const parts = edgeRealIp.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  if (typeof req.socket?.remoteAddress === 'string' && req.socket.remoteAddress.trim()) {
+    return req.socket.remoteAddress.trim();
+  }
+  const fwd = req.headers?.['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
+    const parts = fwd.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
   }
-  if (Array.isArray(fwd) && fwd[0]) {
-    return String(fwd[0]).split(',')[0].trim();
+  if (Array.isArray(fwd) && fwd.length > 0) {
+    const lastEntry = String(fwd[fwd.length - 1] || '');
+    const parts = lastEntry.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
   }
-  return req.socket?.remoteAddress || req.ip || 'unknown';
+  return 'unknown';
 }
 
 export async function resolveCallerContext(req: Request): Promise<VerifiedCallerContext> {

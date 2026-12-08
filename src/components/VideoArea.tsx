@@ -23,6 +23,7 @@ import {
   uploadMediaToGemini,
 } from '../lib/mediaUtils.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
+import { isAllowedMarkdownImageUrl } from '../lib/security.ts';
 import { authFetch } from '../lib/security.ts';
 
 interface StoryboardScene {
@@ -482,7 +483,7 @@ Balas HANYA dalam format JSON array valid tanpa teks tambahan:
                               <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400">
                                 Scene {scene.sceneNumber}
                               </span>
-                              {scene.previewUrl && (
+                              {scene.previewUrl && isAllowedMarkdownImageUrl(scene.previewUrl) && (
                                 <a
                                   href={scene.previewUrl}
                                   download={`Scene_${scene.sceneNumber}.png`}

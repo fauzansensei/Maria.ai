@@ -51,17 +51,39 @@ export function validateSafeRemoteUrl(rawUrl: string): URL {
   return validateSafeRemoteUrlSync(rawUrl);
 }
 
+const FORBIDDEN_CUSTOM_HEADERS = new Set([
+  'host',
+  'cookie',
+  'set-cookie',
+  'connection',
+  'keep-alive',
+  'transfer-encoding',
+  'content-length',
+  'te',
+  'trailer',
+  'upgrade',
+  'proxy-authorization',
+  'proxy-authenticate',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-real-ip',
+]);
+
 function buildAuthHeaders(connector: {
   authType?: string;
   authHeaderName?: string;
   authToken?: string;
 }): Record<string, string> {
   const headers: Record<string, string> = {};
-  const token = connector.authToken?.trim();
+  const token = connector.authToken?.replace(/[\r\n]+/g, '').trim();
   if (!token) return headers;
 
-  if (connector.authType === 'header' && connector.authHeaderName?.trim()) {
-    headers[connector.authHeaderName.trim()] = token;
+  const customName = connector.authHeaderName?.trim();
+  if (connector.authType === 'header' && customName) {
+    if (!/^[a-zA-Z0-9-]{2,64}$/.test(customName) || FORBIDDEN_CUSTOM_HEADERS.has(customName.toLowerCase())) {
+      throw new Error('Nama header autentikasi kustom tidak valid atau tidak diizinkan.');
+    }
+    headers[customName] = token;
   } else {
     headers['Authorization'] = token.toLowerCase().startsWith('bearer ')
       ? token

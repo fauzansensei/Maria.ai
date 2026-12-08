@@ -36,6 +36,7 @@ import {
 } from '../lib/libraryStore.ts';
 import { getOriginalMediaBlob } from '../lib/mediaUtils.ts';
 import { autoFormatMarkdown, stripInlineMarkersForPlainText } from '../lib/formatUtils.ts';
+import { sanitizeSafeHref } from '../lib/security.ts';
 import { MariaLogo } from './MariaLogo.tsx';
 import { MediaLightboxModal, LightboxMedia } from './MediaLightboxModal.tsx';
 
@@ -739,18 +740,22 @@ export const LibraryArea: React.FC<LibraryAreaProps> = React.memo(
 
                         {Array.isArray(msg.groundingLinks) && msg.groundingLinks.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 pt-1">
-                            {msg.groundingLinks.map((link, lIdx) => (
-                              <a
-                                key={lIdx}
-                                href={link.uri}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] bg-slate-100 dark:bg-[#15203b] text-blue-600 dark:text-blue-300 hover:underline"
-                              >
-                                <ExternalLink className="w-3 h-3" />
-                                <span className="truncate max-w-[200px]">{link.title || link.uri}</span>
-                              </a>
-                            ))}
+                            {msg.groundingLinks.map((link, lIdx) => {
+                              const safeUri = sanitizeSafeHref(link.uri);
+                              if (!safeUri) return null;
+                              return (
+                                <a
+                                  key={lIdx}
+                                  href={safeUri}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] bg-slate-100 dark:bg-[#15203b] text-blue-600 dark:text-blue-300 hover:underline"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  <span className="truncate max-w-[200px]">{link.title || safeUri}</span>
+                                </a>
+                              );
+                            })}
                           </div>
                         )}
                       </div>

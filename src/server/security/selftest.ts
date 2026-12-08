@@ -5,7 +5,8 @@ import { scanInput, wrapUntrusted, leakedCanary, buildSystemPrompt } from './inj
 import { sanitizeAiOutput, scrubModelOutput, parseAction } from './output.ts';
 import { checkRateLimit, LIMITS } from './ratelimit.ts';
 import { hashId, securityLog, setSecuritySink, type SecurityLogEntry } from './logger.ts';
-import { validateSafeRemoteUrlSync } from './index.ts';
+import { validateSafeRemoteUrlSync, extractClientIp } from './index.ts';
+import { sanitizeSvgMarkup } from '../visualSearch.ts';
 
 // 1. Secret & deep object redaction
 assert.ok(!redact('key=AIza' + 'A'.repeat(35)).includes('AIza'));
@@ -51,7 +52,32 @@ assert.throws(() => validateSafeRemoteUrlSync('http://169.254.169.254/latest/met
 assert.throws(() => validateSafeRemoteUrlSync('http://2130706433/'));
 assert.equal(validateSafeRemoteUrlSync('https://example.com/api').hostname, 'example.com');
 
-// 6. Logger sink + salted hash + rate limit enforcement
+// 6. Client IP spoofing resistance
+const spoofedReq = {
+  ip: '203.0.113.10',
+  headers: { 'x-forwarded-for': '1.2.3.4, 203.0.113.10' },
+  socket: { remoteAddress: '10.0.0.1' },
+} as any;
+assert.equal(extractClientIp(spoofedReq), '203.0.113.10');
+
+const rawSocketReq = {
+  headers: { 'x-forwarded-for': '9.9.9.9' },
+  socket: { remoteAddress: '198.51.100.22' },
+} as any;
+assert.equal(extractClientIp(rawSocketReq), '198.51.100.22');
+
+// 7. SVG sanitization (unquoted events, foreignObject, SMIL animate, unsafe href)
+const dirtySvg =
+  '<svg viewBox="0 0 100 100" onload=alert(1)><script>alert(2)</script><foreignObject><div>hi</div></foreignObject><animate attributeName="href" to="javascript:alert(3)"/><a xlink:href="javascript:alert(4)"><rect width="50" height="50"/></a></svg>';
+const cleanSvg = sanitizeSvgMarkup(dirtySvg, 20);
+assert.ok(cleanSvg !== null);
+assert.ok(!/onload/i.test(cleanSvg!));
+assert.ok(!/<script/i.test(cleanSvg!));
+assert.ok(!/foreignObject/i.test(cleanSvg!));
+assert.ok(!/<animate/i.test(cleanSvg!));
+assert.ok(!/javascript:/i.test(cleanSvg!));
+
+// 8. Logger sink + salted hash + rate limit enforcement
 const captured: SecurityLogEntry[] = [];
 setSecuritySink((entry) => captured.push(entry));
 securityLog('injection_flagged', { uid: 'user-123', ip: '203.0.113.5', detail: 'AIza' + 'C'.repeat(35) });

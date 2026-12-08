@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldAlert, X, KeyRound, Check, AlertCircle } from 'lucide-react';
+import { ShieldAlert, X, Check, AlertCircle } from 'lucide-react';
 
 interface TwoFactorModalProps {
   isOpen: boolean;
@@ -8,6 +8,15 @@ interface TwoFactorModalProps {
   description: string;
   expectedPin?: string;
   onConfirm: () => void;
+}
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 export const TwoFactorModal: React.FC<TwoFactorModalProps> = ({
@@ -19,21 +28,22 @@ export const TwoFactorModal: React.FC<TwoFactorModalProps> = ({
   onConfirm,
 }) => {
   const [pin, setPin] = useState(['', '', '', '', '', '']);
+  const [confirmPhrase, setConfirmPhrase] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
+  const hasConfiguredPin = typeof expectedPin === 'string' && /^\d{6}$/.test(expectedPin);
+
   const handleChange = (index: number, val: string) => {
-    if (val.length > 1) {
-      val = val[val.length - 1];
-    }
+    const clean = val.replace(/\D/g, '');
+    const digit = clean.length > 0 ? clean[clean.length - 1] : '';
     const newPin = [...pin];
-    newPin[index] = val;
+    newPin[index] = digit;
     setPin(newPin);
     setErrorMsg(null);
 
-    // Auto advance focus
-    if (val && index < 5) {
+    if (digit && index < 5) {
       const nextInput = document.getElementById(`pin-${index + 1}`);
       nextInput?.focus();
     }
@@ -47,16 +57,25 @@ export const TwoFactorModal: React.FC<TwoFactorModalProps> = ({
   };
 
   const handleVerify = () => {
-    const fullPin = pin.join('');
-    if (fullPin.length !== 6) {
-      setErrorMsg('Masukkan 6 digit kode keamanan');
-      return;
-    }
-    if (expectedPin && expectedPin.length === 6 && fullPin !== expectedPin) {
-      setErrorMsg('PIN keamanan tidak sesuai dengan yang tersimpan di Pengaturan');
-      return;
+    if (hasConfiguredPin) {
+      const fullPin = pin.join('');
+      if (!/^\d{6}$/.test(fullPin)) {
+        setErrorMsg('Masukkan 6 digit angka PIN keamanan');
+        return;
+      }
+      if (!timingSafeStringEqual(fullPin, expectedPin!)) {
+        setErrorMsg('PIN keamanan tidak sesuai dengan yang tersimpan di Pengaturan');
+        return;
+      }
+    } else {
+      if (confirmPhrase.trim().toUpperCase() !== 'HAPUS') {
+        setErrorMsg('Ketik kata HAPUS dengan benar untuk melanjutkan');
+        return;
+      }
     }
     setPin(['', '', '', '', '', '']);
+    setConfirmPhrase('');
+    setErrorMsg(null);
     onConfirm();
     onClose();
   };
@@ -83,35 +102,51 @@ export const TwoFactorModal: React.FC<TwoFactorModalProps> = ({
 
         <p className="text-xs text-slate-600 dark:text-neutral-300 leading-relaxed">{description}</p>
 
-        {/* 6 Digit PIN */}
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-1.5">
-            {pin.map((digit, idx) => (
-              <input
-                key={idx}
-                id={`pin-${idx}`}
-                type="password"
-                inputMode="numeric"
-                maxLength={1}
-                value={digit}
-                onChange={(e) => handleChange(idx, e.target.value)}
-                onKeyDown={(e) => handleKeyDown(idx, e)}
-                className="w-10 h-12 text-center text-lg font-bold bg-slate-50 dark:bg-[#0e172e] border border-slate-300 dark:border-[#1e2d4d] focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 rounded-xl text-slate-900 dark:text-white outline-none transition-all"
-              />
-            ))}
-          </div>
-          {errorMsg && (
-            <div className="flex items-center gap-1.5 text-[11px] text-rose-600 dark:text-rose-400">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>{errorMsg}</span>
+        {hasConfiguredPin ? (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-1.5">
+              {pin.map((digit, idx) => (
+                <input
+                  key={idx}
+                  id={`pin-${idx}`}
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={1}
+                  value={digit}
+                  onChange={(e) => handleChange(idx, e.target.value)}
+                  onKeyDown={(e) => handleKeyDown(idx, e)}
+                  className="w-10 h-12 text-center text-lg font-bold bg-slate-50 dark:bg-[#0e172e] border border-slate-300 dark:border-[#1e2d4d] focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 rounded-xl text-slate-900 dark:text-white outline-none transition-all"
+                />
+              ))}
             </div>
-          )}
-          <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center">
-            {expectedPin && expectedPin.length === 6
-              ? 'Masukkan PIN 6-digit yang telah Anda atur di menu Pengaturan Privasi.'
-              : 'Masukkan 6 digit kode konfirmasi untuk melanjutkan.'}
-          </p>
-        </div>
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center">
+              Masukkan PIN 6-digit yang telah Anda atur di menu Pengaturan Privasi.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <input
+              type="text"
+              value={confirmPhrase}
+              onChange={(e) => {
+                setConfirmPhrase(e.target.value);
+                setErrorMsg(null);
+              }}
+              placeholder="Ketik HAPUS"
+              className="w-full px-3.5 py-2.5 text-center text-sm font-bold tracking-wider uppercase bg-slate-50 dark:bg-[#0e172e] border border-slate-300 dark:border-[#1e2d4d] focus:border-blue-500 focus:ring-1 focus:ring-blue-500/30 rounded-xl text-slate-900 dark:text-white outline-none transition-all"
+            />
+            <p className="text-[10px] text-slate-500 dark:text-slate-400 text-center leading-relaxed">
+              PIN keamanan belum diatur di Pengaturan Privasi. Ketik <strong>HAPUS</strong> untuk mengonfirmasi aksi permanen ini.
+            </p>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="flex items-center gap-1.5 text-[11px] text-rose-600 dark:text-rose-400">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
         <div className="flex items-center gap-2 pt-2">
           <button

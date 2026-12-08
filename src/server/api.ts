@@ -19,6 +19,7 @@ import {
   createSecurityMiddleware,
   evaluatePromptInjectionGuard,
   getServerGeminiApiKey,
+  hashId,
   redactError,
   safeLog,
 } from './security/index.ts';
@@ -38,6 +39,7 @@ import {
 export const apiApp = express();
 export const apiRouter = express.Router();
 
+apiApp.set('trust proxy', 1);
 apiApp.disable('x-powered-by');
 apiApp.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -70,6 +72,16 @@ function formatValidationError(zodError: any, fallback: string): string {
 }
 
 const UPLOAD_ROOT = path.resolve(os.tmpdir(), 'maria_uploads');
+
+function resolveCallerUploadDir(req: AuthenticatedRequest, uploadId: string): string | null {
+  const ownerKey = hashId(req.caller?.actorKey || 'anon');
+  const ownerRoot = path.resolve(UPLOAD_ROOT, ownerKey);
+  const uploadDir = path.resolve(ownerRoot, uploadId);
+  if (!ownerRoot.startsWith(UPLOAD_ROOT + path.sep) || !uploadDir.startsWith(ownerRoot + path.sep)) {
+    return null;
+  }
+  return uploadDir;
+}
 
 // Health Check
 apiRouter.get('/health', (_req: Request, res: Response) => {
@@ -137,8 +149,8 @@ apiRouter.post(
         return;
       }
 
-      const uploadDir = path.resolve(UPLOAD_ROOT, uploadId);
-      if (!uploadDir.startsWith(UPLOAD_ROOT + path.sep)) {
+      const uploadDir = resolveCallerUploadDir(req, uploadId);
+      if (!uploadDir) {
         sendJson(res, 400, { error: 'Direktori upload tidak valid.' });
         return;
       }
@@ -165,15 +177,17 @@ apiRouter.post('/upload-media/finalize', createSecurityMiddleware('media'), asyn
   const safeBaseName = path.basename(parsed.data.fileName).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 140) || 'video.mp4';
   const rawMime = parsed.data.mimeType.split(';')[0].trim().toLowerCase();
 
-  // Block unsafe executable extensions
-  const isBlockedExt = /\.(exe|bat|cmd|sh|php|jsp|asp|msi|dll|vbs|ps1)$/i.test(safeBaseName);
+  // Block unsafe executable or active web-script extensions
+  const isBlockedExt = /\.(exe|bat|cmd|sh|php|phtml|phar|jsp|jspx|asp|aspx|msi|dll|vbs|vbe|ps1|html|htm|xhtml|svg|cgi)$/i.test(
+    safeBaseName
+  );
   if (isBlockedExt) {
     sendJson(res, 403, { error: 'Jenis berkas ini tidak didukung untuk diunggah.' });
     return;
   }
 
-  const uploadDir = path.resolve(UPLOAD_ROOT, uploadId);
-  if (!uploadDir.startsWith(UPLOAD_ROOT + path.sep)) {
+  const uploadDir = resolveCallerUploadDir(req, uploadId);
+  if (!uploadDir) {
     sendJson(res, 400, { error: 'Direktori upload tidak valid.' });
     return;
   }
@@ -498,7 +512,8 @@ apiRouter.get('/image-proxy', createSecurityMiddleware('read'), async (req: Requ
     const { buffer, contentType } = await fetchProxiedImage(targetUrl);
     res.setHeader('Content-Type', contentType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'");
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.send(buffer);
   } catch {
@@ -765,7 +780,22 @@ apiRouter.post('/skills/import-github', createSecurityMiddleware('tools'), async
     };
 
     const host = parsedUrl.hostname.toLowerCase();
-    const segments = parsedUrl.pathname.split('/').filter(Boolean);
+    const rawSegments = parsedUrl.pathname.split('/').filter(Boolean);
+    const segments: string[] = [];
+    for (const seg of rawSegments) {
+      let decoded = seg;
+      try {
+        decoded = decodeURIComponent(seg);
+      } catch {
+        sendJson(res, 400, { ok: false, error: 'URL GitHub mengandung karakter path tidak valid.' });
+        return;
+      }
+      if (!decoded || decoded === '.' || decoded === '..' || /[\\/\0]/.test(decoded)) {
+        sendJson(res, 400, { ok: false, error: 'Path traversal pada URL GitHub tidak diizinkan.' });
+        return;
+      }
+      segments.push(seg);
+    }
 
     // Case 1: Direct raw URL
     if (host === 'raw.githubusercontent.com' || host === 'gist.githubusercontent.com') {
@@ -782,7 +812,7 @@ apiRouter.post('/skills/import-github', createSecurityMiddleware('tools'), async
     // Case 2: GitHub Gist URL
     if (host === 'gist.github.com') {
       const gistId = segments[segments.length - 1];
-      if (!gistId) {
+      if (!gistId || !/^[a-zA-Z0-9_-]{4,64}$/.test(gistId)) {
         sendJson(res, 400, { ok: false, error: 'ID Gist tidak valid.' });
         return;
       }
@@ -824,6 +854,10 @@ apiRouter.post('/skills/import-github', createSecurityMiddleware('tools'), async
 
     const owner = segments[0];
     const repo = segments[1].replace(/\.git$/i, '');
+    if (!/^[a-zA-Z0-9-]{1,39}$/.test(owner) || !/^[a-zA-Z0-9._-]{1,100}$/.test(repo)) {
+      sendJson(res, 400, { ok: false, error: 'Nama pemilik atau repositori GitHub tidak valid.' });
+      return;
+    }
 
     // github.com/owner/repo/blob/branch/path...
     if (segments[2] === 'blob' && segments.length >= 5) {

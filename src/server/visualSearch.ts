@@ -334,16 +334,35 @@ async function searchOpenverseImage(
   return null;
 }
 
-function sanitizeSvgMarkup(rawSvg: string): string | null {
+export function sanitizeSvgMarkup(rawSvg: string, minLength = 120): string | null {
+  if (typeof rawSvg !== 'string') return null;
   const match = rawSvg.match(/<svg[\s\S]*<\/svg>/i);
   if (!match) return null;
   const cleaned = match[0]
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*["'][^"']*["']/gi, '')
-    .replace(/\shref\s*=\s*["']\s*(?:javascript:|https?:)[^"']*["']/gi, '')
-    .replace(/\sxlink:href\s*=\s*["']\s*(?:javascript:|https?:)[^"']*["']/gi, '');
-  if (!cleaned.includes('<svg') || cleaned.length < 120) return null;
+    .replace(/<script[\s\S]*?(?:<\/script>|$)/gi, '')
+    .replace(/<script\b[^>]*\/>/gi, '')
+    .replace(/<foreignObject[\s\S]*?(?:<\/foreignObject>|$)/gi, '')
+    .replace(/<foreignObject\b[^>]*\/>/gi, '')
+    .replace(/<(?:iframe|object|embed|handler|meta|link)\b[\s\S]*?(?:<\/(?:iframe|object|embed|handler|meta|link)>|\/>|>)/gi, '')
+    .replace(/<(?:animate|animateTransform|animateMotion|set)\b[\s\S]*?(?:<\/(?:animate|animateTransform|animateMotion|set)>|\/>)/gi, '')
+    .replace(/@import\s+[^;]+;?/gi, '')
+    .replace(/expression\s*\(/gi, 'blocked(')
+    .replace(/\son[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(
+      /\s(?:xlink:)?href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+      (full, dQuoted, sQuoted, unquoted) => {
+        const val = String(dQuoted ?? sQuoted ?? unquoted ?? '').trim();
+        // Allow only internal fragment references (#id) or safe raster base64 data URIs
+        if (
+          /^#[a-zA-Z0-9_.:-]+$/.test(val) ||
+          /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(val)
+        ) {
+          return full;
+        }
+        return '';
+      }
+    );
+  if (!/<svg\b/i.test(cleaned) || cleaned.length < minLength) return null;
   return cleaned;
 }
 
@@ -488,13 +507,34 @@ export async function fetchProxiedImage(rawUrl: string): Promise<{
       .trim()
       .toLowerCase();
 
-    if (!contentType.startsWith('image/')) {
-      throw new Error('Upstream resource is not an image.');
+    const ALLOWED_PROXY_IMAGE_MIMES = new Set([
+      'image/png',
+      'image/jpeg',
+      'image/jpg',
+      'image/webp',
+      'image/gif',
+      'image/avif',
+      'image/svg+xml',
+    ]);
+
+    if (!ALLOWED_PROXY_IMAGE_MIMES.has(contentType)) {
+      throw new Error('Unsupported upstream image type.');
     }
 
     const arr = await res.arrayBuffer();
     if (arr.byteLength > 10 * 1024 * 1024) {
       throw new Error('Image exceeds 10MB limit.');
+    }
+
+    if (contentType === 'image/svg+xml') {
+      const sanitizedSvg = sanitizeSvgMarkup(Buffer.from(arr).toString('utf8'), 20);
+      if (!sanitizedSvg) {
+        throw new Error('Unsafe or invalid SVG image.');
+      }
+      return {
+        buffer: Buffer.from(sanitizedSvg, 'utf8'),
+        contentType: 'image/svg+xml; charset=utf-8',
+      };
     }
 
     return {
