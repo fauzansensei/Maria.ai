@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { fileURLToPath } from 'url';
 import { apiApp } from './src/server/api.ts';
 import { attachLiveWebSocketServer } from './src/server/liveBridge.ts';
+import { attachSyncWebSocketServer } from './src/server/syncBridge.ts';
 
 dotenv.config();
 
@@ -122,6 +123,7 @@ async function startServer() {
   });
 
   attachLiveWebSocketServer(httpServer);
+  attachSyncWebSocketServer(httpServer);
 }
 
 startServer().catch((err) => {

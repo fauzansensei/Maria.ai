@@ -33,10 +33,20 @@ import {
   liveTurnRequestSchema,
   liveVisualImageSchema,
   memorySummarySchema,
+  syncBridgeSchema,
+  syncPushSchema,
   ttsRequestSchema,
   uploadFinalizeSchema,
   visualSearchRequestSchema,
 } from './security/schemas.ts';
+import {
+  broadcastSyncEvent,
+  DEFAULT_ANDROID_DATABASE_ID,
+  pullDatabaseSnapshot,
+  pushSnapshotToDatabase,
+  resolveSharedDatabaseIds,
+  runTwoWayDatabaseSync,
+} from './syncBridge.ts';
 
 export const apiApp = express();
 export const apiRouter = express.Router();
@@ -183,8 +193,16 @@ function readPublicFirebaseBridgeConfig() {
     firestoreCollections: {
       users: 'users/{userId}',
       library: 'users/{userId}/library/{itemId}',
+      settings: 'users/{userId}/sync/settings',
       conversations: 'conversations/{conversationId}',
       messages: 'conversations/{conversationId}/messages/{messageId}',
+    },
+    androidFirestoreDatabaseId: DEFAULT_ANDROID_DATABASE_ID,
+    syncEndpoints: {
+      pull: '/api/sync/pull',
+      push: '/api/sync/push',
+      bridge: '/api/sync/bridge',
+      realtimeWs: '/api/sync-ws',
     },
   };
 }
@@ -252,6 +270,149 @@ apiRouter.get('/sdk/bridge-config', async (req: Request, res: Response) => {
     ...readPublicFirebaseBridgeConfig(),
     ...(verified ? { caller: { verified: true, uid: verified.uid } } : {}),
   });
+});
+
+// Shared Backend HTTPS API: Pull user data snapshot (Web DB or specified DB -> Client/Android)
+apiRouter.get('/sync/pull', createSecurityMiddleware('chat', { requireAuth: true }), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = req.caller?.uid;
+    const rawAuth = req.headers.authorization || '';
+    const idToken = rawAuth.startsWith('Bearer ') ? rawAuth.slice(7).trim() : '';
+    if (!uid || !idToken) {
+      sendJson(res, 401, { ok: false, error: 'Token autentikasi Firebase diperlukan.' });
+      return;
+    }
+
+    const dbConfig = resolveSharedDatabaseIds();
+    const rawDb = typeof req.query.databaseId === 'string' ? req.query.databaseId.trim() : '';
+    const databaseId =
+      rawDb && /^[a-zA-Z0-9_()\-]{1,128}$/.test(rawDb) ? rawDb : dbConfig.webDatabaseId;
+    const limit = Math.min(40, Math.max(1, Number(req.query.limit) || 20));
+    const includeMessages = req.query.includeMessages !== 'false';
+
+    const snapshot = await pullDatabaseSnapshot(dbConfig.projectId, databaseId, idToken, uid, {
+      limit,
+      includeMessages,
+    });
+    sendJson(res, 200, { ok: true, uid, ...snapshot });
+  } catch (err: any) {
+    sendJson(res, 500, {
+      ok: false,
+      error: redactError(err, 'Gagal mengambil snapshot sinkronisasi.'),
+    });
+  }
+});
+
+// Shared Backend HTTPS API: Push data from Android SDK or Website SDK into Shared Database
+apiRouter.post('/sync/push', createSecurityMiddleware('chat', { requireAuth: true }), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = req.caller?.uid;
+    const rawAuth = req.headers.authorization || '';
+    const idToken = rawAuth.startsWith('Bearer ') ? rawAuth.slice(7).trim() : '';
+    if (!uid || !idToken) {
+      sendJson(res, 401, { ok: false, error: 'Token autentikasi Firebase diperlukan.' });
+      return;
+    }
+
+    const parsed = syncPushSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, {
+        ok: false,
+        error: formatValidationError(parsed.error, 'Payload sinkronisasi tidak valid.'),
+      });
+      return;
+    }
+
+    const dbConfig = resolveSharedDatabaseIds();
+    const targetDatabaseId = parsed.data.targetDatabaseId || dbConfig.webDatabaseId;
+
+    const summary = await pushSnapshotToDatabase(
+      dbConfig.projectId,
+      targetDatabaseId,
+      idToken,
+      uid,
+      req.caller?.email,
+      {
+        source: parsed.data.source,
+        profile: parsed.data.profile,
+        settings: parsed.data.settings,
+        conversations: parsed.data.conversations,
+        messages: parsed.data.messages,
+        library: parsed.data.library,
+      }
+    );
+
+    const scopes: string[] = [];
+    if (summary.profileUpdated) scopes.push('profile');
+    if (summary.settingsUpdated) scopes.push('settings');
+    if (summary.conversationsWritten > 0) scopes.push('conversations');
+    if (summary.messagesWritten > 0) scopes.push('messages');
+    if (summary.libraryWritten > 0) scopes.push('library');
+
+    if (scopes.length > 0) {
+      broadcastSyncEvent(uid, {
+        source: parsed.data.source,
+        direction: 'push',
+        scopes,
+        summary: {
+          conversations: summary.conversationsWritten,
+          messages: summary.messagesWritten,
+          library: summary.libraryWritten,
+        },
+      });
+    }
+
+    sendJson(res, 200, {
+      ok: true,
+      uid,
+      targetDatabaseId,
+      ...summary,
+    });
+  } catch (err: any) {
+    sendJson(res, 500, {
+      ok: false,
+      error: redactError(err, 'Gagal mengirim data sinkronisasi.'),
+    });
+  }
+});
+
+// Shared Backend Two-Way Database Bridge: Website DB <-> Android DB
+apiRouter.post('/sync/bridge', createSecurityMiddleware('chat', { requireAuth: true }), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = req.caller?.uid;
+    const rawAuth = req.headers.authorization || '';
+    const idToken = rawAuth.startsWith('Bearer ') ? rawAuth.slice(7).trim() : '';
+    if (!uid || !idToken) {
+      sendJson(res, 401, { ok: false, error: 'Token autentikasi Firebase diperlukan.' });
+      return;
+    }
+
+    const parsed = syncBridgeSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, {
+        ok: false,
+        error: formatValidationError(parsed.error, 'Parameter bridge sinkronisasi tidak valid.'),
+      });
+      return;
+    }
+
+    const result = await runTwoWayDatabaseSync({
+      idToken,
+      uid,
+      email: req.caller?.email,
+      direction: parsed.data.direction,
+      webDatabaseId: parsed.data.webDatabaseId,
+      androidDatabaseId: parsed.data.androidDatabaseId,
+      limit: parsed.data.limit,
+    });
+
+    sendJson(res, 200, result);
+  } catch (err: any) {
+    sendJson(res, 500, {
+      ok: false,
+      error: redactError(err, 'Gagal menyinkronkan database lintas platform.'),
+    });
+  }
 });
 
 // Test & Discover Remote MCP / REST Connector Endpoint

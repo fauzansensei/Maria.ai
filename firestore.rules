@@ -46,6 +46,43 @@ service cloud.firestore {
              (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
+    // Cross-Platform User Sync Settings Validation
+    function isValidUserSyncSettings(data) {
+      return data.keys().hasAll(['id', 'userId', 'source', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'source', 'username', 'language', 'tone', 'languageStyle',
+               'customPrompt', 'theme', 'accentColor', 'darkMode', 'fontSize',
+               'enterToSend', 'webSearchDefault', 'homepageSuggestions',
+               'voiceEnabled', 'voicePersona', 'geminiVoice', 'voiceLanguage',
+               'speechSpeed', 'saveChatHistory', 'memoryEnabled',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.userId == request.auth.uid &&
+             isValidId(data.id) &&
+             data.source in ['web', 'android', 'backend'] &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             (!('username' in data) || data.username == null || (data.username is string && data.username.size() <= 100)) &&
+             (!('language' in data) || data.language == null || (data.language in ['Indonesia', 'English'])) &&
+             (!('tone' in data) || data.tone == null || (data.tone is string && data.tone.size() <= 40)) &&
+             (!('languageStyle' in data) || data.languageStyle == null || (data.languageStyle is string && data.languageStyle.size() <= 40)) &&
+             (!('customPrompt' in data) || data.customPrompt == null || (data.customPrompt is string && data.customPrompt.size() <= 4000)) &&
+             (!('theme' in data) || data.theme == null || (data.theme is string && data.theme.size() <= 40)) &&
+             (!('accentColor' in data) || data.accentColor == null || (data.accentColor is string && data.accentColor.size() <= 40)) &&
+             (!('darkMode' in data) || data.darkMode == null || data.darkMode is bool) &&
+             (!('fontSize' in data) || data.fontSize == null || (data.fontSize in ['kecil', 'normal', 'besar'])) &&
+             (!('enterToSend' in data) || data.enterToSend == null || data.enterToSend is bool) &&
+             (!('webSearchDefault' in data) || data.webSearchDefault == null || data.webSearchDefault is bool) &&
+             (!('homepageSuggestions' in data) || data.homepageSuggestions == null || data.homepageSuggestions is bool) &&
+             (!('voiceEnabled' in data) || data.voiceEnabled == null || data.voiceEnabled is bool) &&
+             (!('voicePersona' in data) || data.voicePersona == null || (data.voicePersona is string && data.voicePersona.size() <= 40)) &&
+             (!('geminiVoice' in data) || data.geminiVoice == null || (data.geminiVoice is string && data.geminiVoice.size() <= 40)) &&
+             (!('voiceLanguage' in data) || data.voiceLanguage == null || (data.voiceLanguage in ['auto', 'id-ID', 'en-US'])) &&
+             (!('speechSpeed' in data) || data.speechSpeed == null || (data.speechSpeed in ['0.75x', '1x', '1.25x', '1.5x'])) &&
+             (!('saveChatHistory' in data) || data.saveChatHistory == null || data.saveChatHistory is bool) &&
+             (!('memoryEnabled' in data) || data.memoryEnabled == null || data.memoryEnabled is bool);
+    }
+
     // Conversation Validation
     function isValidConversation(data) {
       return data.keys().hasAll(['id', 'userId', 'title', 'createdAt', 'updatedAt']) &&
@@ -152,6 +189,42 @@ service cloud.firestore {
                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'type', 'date', 'previewUrl', 'imageMediaKey', 'snippet', 'archivedMessages', 'updatedAtIso', 'updatedAt']);
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(itemId) &&
+                      (resource == null || resource.data.userId == request.auth.uid);
+      }
+
+      // 1c. Cross-Platform User Sync Settings (Web <-> Android)
+      match /sync/{syncDocId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
+                   syncDocId == 'settings' &&
+                   (resource == null || resource.data.userId == request.auth.uid);
+        allow list: if isOwner(userId) && isValidId(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
+                      syncDocId == 'settings' &&
+                      isValidUserSyncSettings(incoming()) &&
+                      incoming().id == syncDocId &&
+                      incoming().userId == userId &&
+                      incoming().createdAt == request.time &&
+                      incoming().updatedAt == request.time;
+
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
+                      syncDocId == 'settings' &&
+                      resource != null && resource.data.userId == request.auth.uid &&
+                      isValidUserSyncSettings(incoming()) &&
+                      incoming().userId == existing().userId &&
+                      incoming().id == existing().id &&
+                      incoming().createdAt == existing().createdAt &&
+                      incoming().updatedAt == request.time &&
+                      incoming().diff(existing()).affectedKeys().hasOnly([
+                        'source', 'username', 'language', 'tone', 'languageStyle',
+                        'customPrompt', 'theme', 'accentColor', 'darkMode', 'fontSize',
+                        'enterToSend', 'webSearchDefault', 'homepageSuggestions',
+                        'voiceEnabled', 'voicePersona', 'geminiVoice', 'voiceLanguage',
+                        'speechSpeed', 'saveChatHistory', 'memoryEnabled', 'updatedAt'
+                      ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
+                      syncDocId == 'settings' &&
                       (resource == null || resource.data.userId == request.auth.uid);
       }
     }

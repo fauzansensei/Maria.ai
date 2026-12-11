@@ -13,7 +13,7 @@ import {
   getDocs,
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from './firebase.ts';
-import { Conversation, Message, AiMode, UserProfile } from '../types/index.ts';
+import { Conversation, Message, AiMode, UserProfile, UserSettings } from '../types/index.ts';
 import { LibraryItem, ArchivedMessageSnapshot } from './libraryStore.ts';
 
 // Truncate string cleanly so UTF-8 byte length never exceeds Firestore security rule .size() limits
@@ -677,6 +677,246 @@ export async function restoreArchivedConversation(
   }
   return newConvId;
 }
+
+export interface UserSyncSettingsPayload {
+  id: string;
+  userId: string;
+  source: 'web' | 'android' | 'backend';
+  username?: string;
+  language?: 'Indonesia' | 'English';
+  tone?: string;
+  languageStyle?: string;
+  customPrompt?: string;
+  theme?: string;
+  accentColor?: string;
+  darkMode?: boolean;
+  fontSize?: 'kecil' | 'normal' | 'besar';
+  enterToSend?: boolean;
+  webSearchDefault?: boolean;
+  homepageSuggestions?: boolean;
+  voiceEnabled?: boolean;
+  voicePersona?: string;
+  geminiVoice?: string;
+  voiceLanguage?: 'auto' | 'id-ID' | 'en-US';
+  speechSpeed?: '0.75x' | '1x' | '1.25x' | '1.5x';
+  saveChatHistory?: boolean;
+  memoryEnabled?: boolean;
+  createdAt?: any;
+  updatedAt?: any;
+}
+
+function buildSyncSettingsPatch(settings: Partial<UserSettings>): Partial<UserSyncSettingsPayload> {
+  const patch: Partial<UserSyncSettingsPayload> = {};
+  if (typeof settings.username === 'string') {
+    patch.username = truncateUtf8Bytes(settings.username.trim(), 96);
+  }
+  if (settings.language === 'Indonesia' || settings.language === 'English') {
+    patch.language = settings.language;
+  }
+  if (typeof settings.tone === 'string' && settings.tone.trim()) {
+    patch.tone = truncateUtf8Bytes(settings.tone.trim(), 38);
+  }
+  if (typeof settings.languageStyle === 'string' && settings.languageStyle.trim()) {
+    patch.languageStyle = truncateUtf8Bytes(settings.languageStyle.trim(), 38);
+  }
+  if (typeof settings.customPrompt === 'string') {
+    patch.customPrompt = truncateUtf8Bytes(settings.customPrompt, 3900);
+  }
+  if (typeof settings.theme === 'string' && settings.theme.trim()) {
+    patch.theme = truncateUtf8Bytes(settings.theme.trim(), 38);
+  }
+  if (typeof settings.accentColor === 'string' && settings.accentColor.trim()) {
+    patch.accentColor = truncateUtf8Bytes(settings.accentColor.trim(), 38);
+  }
+  if (typeof settings.darkMode === 'boolean') {
+    patch.darkMode = settings.darkMode;
+  }
+  if (settings.fontSize === 'kecil' || settings.fontSize === 'normal' || settings.fontSize === 'besar') {
+    patch.fontSize = settings.fontSize;
+  }
+  if (typeof settings.enterToSend === 'boolean') {
+    patch.enterToSend = settings.enterToSend;
+  }
+  if (typeof settings.webSearchDefault === 'boolean') {
+    patch.webSearchDefault = settings.webSearchDefault;
+  }
+  if (typeof settings.homepageSuggestions === 'boolean') {
+    patch.homepageSuggestions = settings.homepageSuggestions;
+  }
+  if (typeof settings.voiceEnabled === 'boolean') {
+    patch.voiceEnabled = settings.voiceEnabled;
+  } else if (typeof settings.voiceResponses === 'boolean') {
+    patch.voiceEnabled = settings.voiceResponses;
+  }
+  if (typeof settings.voicePersona === 'string' && settings.voicePersona.trim()) {
+    patch.voicePersona = truncateUtf8Bytes(settings.voicePersona.trim(), 38);
+  }
+  if (typeof settings.geminiVoice === 'string' && settings.geminiVoice.trim()) {
+    patch.geminiVoice = truncateUtf8Bytes(settings.geminiVoice.trim(), 38);
+  }
+  if (settings.voiceLanguage === 'auto' || settings.voiceLanguage === 'id-ID' || settings.voiceLanguage === 'en-US') {
+    patch.voiceLanguage = settings.voiceLanguage;
+  }
+  if (
+    settings.speechSpeed === '0.75x' ||
+    settings.speechSpeed === '1x' ||
+    settings.speechSpeed === '1.25x' ||
+    settings.speechSpeed === '1.5x'
+  ) {
+    patch.speechSpeed = settings.speechSpeed;
+  }
+  if (typeof settings.saveChatHistory === 'boolean') {
+    patch.saveChatHistory = settings.saveChatHistory;
+  }
+  if (typeof settings.memoryEnabled === 'boolean') {
+    patch.memoryEnabled = settings.memoryEnabled;
+  }
+  return patch;
+}
+
+// Subscribe to live cross-platform synced user settings (Web <-> Android)
+export function subscribeUserSettingsSync(
+  userId: string,
+  onUpdate: (patch: Partial<UserSettings>, source: string) => void,
+  onError?: (error: any) => void
+) {
+  if (!userId || !auth.currentUser?.uid || auth.currentUser.uid !== userId) {
+    return () => {};
+  }
+  const docPath = `users/${userId}/sync/settings`;
+  const docRef = doc(db, 'users', userId, 'sync', 'settings');
+
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data() as Record<string, any>;
+      const patch: Partial<UserSettings> = {};
+      if (typeof d.username === 'string') patch.username = d.username;
+      if (d.language === 'Indonesia' || d.language === 'English') patch.language = d.language;
+      if (typeof d.tone === 'string') patch.tone = d.tone as UserSettings['tone'];
+      if (typeof d.languageStyle === 'string') {
+        patch.languageStyle = d.languageStyle as UserSettings['languageStyle'];
+      }
+      if (typeof d.customPrompt === 'string') patch.customPrompt = d.customPrompt;
+      if (typeof d.theme === 'string') patch.theme = d.theme;
+      if (typeof d.accentColor === 'string') patch.accentColor = d.accentColor as UserSettings['accentColor'];
+      if (typeof d.darkMode === 'boolean') patch.darkMode = d.darkMode;
+      if (d.fontSize === 'kecil' || d.fontSize === 'normal' || d.fontSize === 'besar') {
+        patch.fontSize = d.fontSize;
+      }
+      if (typeof d.enterToSend === 'boolean') patch.enterToSend = d.enterToSend;
+      if (typeof d.webSearchDefault === 'boolean') patch.webSearchDefault = d.webSearchDefault;
+      if (typeof d.homepageSuggestions === 'boolean') patch.homepageSuggestions = d.homepageSuggestions;
+      if (typeof d.voiceEnabled === 'boolean') {
+        patch.voiceEnabled = d.voiceEnabled;
+        patch.voiceResponses = d.voiceEnabled;
+      }
+      if (typeof d.voicePersona === 'string') {
+        patch.voicePersona = d.voicePersona as UserSettings['voicePersona'];
+      }
+      if (typeof d.geminiVoice === 'string') {
+        patch.geminiVoice = d.geminiVoice as UserSettings['geminiVoice'];
+      }
+      if (d.voiceLanguage === 'auto' || d.voiceLanguage === 'id-ID' || d.voiceLanguage === 'en-US') {
+        patch.voiceLanguage = d.voiceLanguage;
+      }
+      if (
+        d.speechSpeed === '0.75x' ||
+        d.speechSpeed === '1x' ||
+        d.speechSpeed === '1.25x' ||
+        d.speechSpeed === '1.5x'
+      ) {
+        patch.speechSpeed = d.speechSpeed;
+      }
+      if (typeof d.saveChatHistory === 'boolean') patch.saveChatHistory = d.saveChatHistory;
+      if (typeof d.memoryEnabled === 'boolean') patch.memoryEnabled = d.memoryEnabled;
+
+      if (Object.keys(patch).length > 0) {
+        onUpdate(patch, typeof d.source === 'string' ? d.source : 'backend');
+      }
+    },
+    (error) => {
+      onError?.(error);
+      try {
+        handleFirestoreError(error, OperationType.GET, docPath);
+      } catch (handledErr) {
+        console.warn('User settings sync subscription fallback:', handledErr);
+      }
+    }
+  );
+}
+
+// Persist user settings to shared Firestore sync doc (enforces firestore.rules invariants)
+export async function saveUserSettingsToCloud(
+  userId: string,
+  settings: Partial<UserSettings>,
+  source: 'web' | 'android' | 'backend' = 'web'
+): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || effectiveUid !== userId) return;
+
+  const docPath = `users/${userId}/sync/settings`;
+  const docRef = doc(db, 'users', userId, 'sync', 'settings');
+  const patch = buildSyncSettingsPatch(settings);
+
+  try {
+    const existing = await getDoc(docRef);
+    if (existing.exists()) {
+      await updateDoc(docRef, {
+        ...patch,
+        source,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(docRef, {
+        id: 'settings',
+        userId: effectiveUid,
+        source,
+        ...patch,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    const errMessage = error instanceof Error ? error.message : String(error);
+    if (errMessage.includes('offline') || errMessage.includes('unavailable')) {
+      return;
+    }
+    try {
+      handleFirestoreError(error, OperationType.UPDATE, docPath);
+    } catch (handledErr) {
+      console.warn('saveUserSettingsToCloud warning:', handledErr);
+    }
+  }
+}
+
+// Trigger Shared Backend two-way bridge between Website DB and Android DB
+export async function syncWithAndroidBridge(
+  direction: 'bidirectional' | 'web_to_android' | 'android_to_web' = 'bidirectional'
+): Promise<Record<string, any> | null> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return null;
+
+  try {
+    const idToken = await currentUser.getIdToken();
+    if (!idToken) return null;
+
+    const response = await fetch('/api/sync/bridge', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ direction, limit: 20 }),
+    });
+    if (!response.ok) return null;
+    return (await response.json()) as Record<string, any>;
+  } catch {
+    return null;
+  }
+}
+
 
 
 

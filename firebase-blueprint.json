@@ -250,6 +250,108 @@
         }
       },
       "required": ["id", "userId", "title", "category", "kind", "type", "date"]
+    },
+    "UserSyncSettings": {
+      "title": "UserSyncSettings",
+      "description": "Cross-platform synchronized user preferences shared between Website SDK and Android SDK",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "source": {
+          "type": "string",
+          "enum": ["web", "android", "backend"],
+          "maxLength": 20
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "language": {
+          "type": "string",
+          "enum": ["Indonesia", "English"],
+          "maxLength": 20
+        },
+        "tone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "languageStyle": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "customPrompt": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "theme": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "accentColor": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "darkMode": {
+          "type": "boolean"
+        },
+        "fontSize": {
+          "type": "string",
+          "enum": ["kecil", "normal", "besar"],
+          "maxLength": 20
+        },
+        "enterToSend": {
+          "type": "boolean"
+        },
+        "webSearchDefault": {
+          "type": "boolean"
+        },
+        "homepageSuggestions": {
+          "type": "boolean"
+        },
+        "voiceEnabled": {
+          "type": "boolean"
+        },
+        "voicePersona": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "geminiVoice": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "voiceLanguage": {
+          "type": "string",
+          "enum": ["auto", "id-ID", "en-US"],
+          "maxLength": 20
+        },
+        "speechSpeed": {
+          "type": "string",
+          "enum": ["0.75x", "1x", "1.25x", "1.5x"],
+          "maxLength": 20
+        },
+        "saveChatHistory": {
+          "type": "boolean"
+        },
+        "memoryEnabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "source", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -260,6 +362,10 @@
     "/users/{userId}/library/{itemId}": {
       "schema": "LibraryItem",
       "description": "Persistent user library assets (saved images and full archived chat snapshots)"
+    },
+    "/users/{userId}/sync/{syncDocId}": {
+      "schema": "UserSyncSettings",
+      "description": "Cross-platform synchronized user preferences and settings shared between Web and Android"
     },
     "/conversations/{conversationId}": {
       "schema": "Conversation",

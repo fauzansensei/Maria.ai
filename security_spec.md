@@ -9,6 +9,7 @@
 - Updates to conversations only allow modifying `title`, `mode`, `model`, and `updatedAt` (`== request.time`). `userId`, `id`, and `createdAt` are immutable.
 - Updates to messages only allow the owner to update `content` and `editedAt` (`== request.time`) while preserving `userId`, `conversationId`, `id`, and `createdAt`.
 - Library items and archived chat snapshots at `/users/{userId}/library/{itemId}` are strictly isolated to `request.auth.uid == userId`, validated by `isValidLibraryItem`, and decoupled from `/conversations/{conversationId}`.
+- Cross-platform synced settings at `/users/{userId}/sync/{syncDocId}` (specifically `settings`) are strictly restricted to `request.auth.uid == userId`, enforce `isValidUserSyncSettings` key allowlists, immutable `id`/`userId`/`createdAt`, and server `request.time` timestamps.
 - Denial of Wallet & Injection guards: String and array lengths are strictly constrained (`content` <= 50,000 chars, `previewUrl` <= 220,000 chars, `title` <= 200 chars, IDs <= 128 chars matching `^[a-zA-Z0-9_-]+$`, `attachments` <= 10, `groundingLinks` <= 20).
 
 ## 2. Dirty Dozen Security Payloads

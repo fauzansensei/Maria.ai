@@ -238,17 +238,35 @@ function AppContent() {
     }
   });
 
+  const settingsRef = useRef<UserSettings>(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+  const settingsCloudSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const applyingRemoteSettingsRef = useRef(false);
+
   const handleUpdateSettings = (patch: Partial<UserSettings>) => {
-    setSettings((prev) => {
-      const updated = { ...prev, ...patch };
-      if ('voiceEnabled' in patch) {
-        updated.voiceResponses = Boolean(patch.voiceEnabled);
+    const updated: UserSettings = { ...settingsRef.current, ...patch };
+    if ('voiceEnabled' in patch) {
+      updated.voiceResponses = Boolean(patch.voiceEnabled);
+    }
+    settingsRef.current = updated;
+    setSettings(updated);
+    try {
+      localStorage.setItem('maria_settings', JSON.stringify(updated));
+    } catch {}
+
+    if (user?.uid && !applyingRemoteSettingsRef.current) {
+      const targetUid = user.uid;
+      if (settingsCloudSyncTimerRef.current) {
+        clearTimeout(settingsCloudSyncTimerRef.current);
       }
-      try {
-        localStorage.setItem('maria_settings', JSON.stringify(updated));
-      } catch {}
-      return updated;
-    });
+      settingsCloudSyncTimerRef.current = setTimeout(() => {
+        getFirestoreService()
+          .then((fs) => fs.saveUserSettingsToCloud(targetUid, updated, 'web'))
+          .catch(() => {});
+      }, 1200);
+    }
   };
 
   const handleTogglePlus = (active: boolean) => {
@@ -622,6 +640,74 @@ function AppContent() {
       active = false;
       unsubLocal();
       unsubCloud();
+    };
+  }, [user?.uid]);
+
+  // 2c. Live Cross-Platform User Settings Sync & Two-Way Android Database Bridge
+  useEffect(() => {
+    if (!user?.uid) {
+      if (settingsCloudSyncTimerRef.current) {
+        clearTimeout(settingsCloudSyncTimerRef.current);
+        settingsCloudSyncTimerRef.current = null;
+      }
+      return;
+    }
+
+    let active = true;
+    let unsubSettings = () => {};
+    const currentUid = user.uid;
+
+    getFirestoreService()
+      .then((fs) => {
+        if (!active) return;
+
+        unsubSettings = fs.subscribeUserSettingsSync(
+          currentUid,
+          (remotePatch) => {
+            if (!active) return;
+            const current = settingsRef.current;
+            const hasDiff = Object.entries(remotePatch).some(
+              ([k, v]) => v !== undefined && (current as any)[k] !== v
+            );
+            if (!hasDiff) return;
+
+            applyingRemoteSettingsRef.current = true;
+            const merged: UserSettings = { ...current, ...remotePatch };
+            settingsRef.current = merged;
+            setSettings(merged);
+            try {
+              localStorage.setItem('maria_settings', JSON.stringify(merged));
+            } catch {}
+            queueMicrotask(() => {
+              applyingRemoteSettingsRef.current = false;
+            });
+          },
+          (err) => {
+            console.warn('Settings cloud sync warning:', err);
+          }
+        );
+
+        try {
+          const bridgeSessionKey = `maria_sdk_bridge_synced_${currentUid}`;
+          if (!sessionStorage.getItem(bridgeSessionKey)) {
+            sessionStorage.setItem(bridgeSessionKey, '1');
+            fs.syncWithAndroidBridge('bidirectional').catch(() => {});
+          }
+        } catch {
+          // Ignore sessionStorage restrictions in private contexts
+        }
+      })
+      .catch((err) => {
+        console.warn('Cross-platform settings sync init warning:', err);
+      });
+
+    return () => {
+      active = false;
+      unsubSettings();
+      if (settingsCloudSyncTimerRef.current) {
+        clearTimeout(settingsCloudSyncTimerRef.current);
+        settingsCloudSyncTimerRef.current = null;
+      }
     };
   }, [user?.uid]);
 

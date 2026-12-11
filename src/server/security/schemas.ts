@@ -191,3 +191,105 @@ export const uploadFinalizeSchema = z.object({
   fileName: z.string().max(200).optional().default('video.mp4'),
   mimeType: z.string().max(120).optional().default('video/mp4'),
 });
+
+const safeFirestoreIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9_-]{1,128}$/, 'ID dokumen Firestore tidak valid.');
+
+const safeDatabaseIdSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9_()\-]{1,128}$/, 'ID database Firestore tidak valid.');
+
+export const syncPushSchema = z.object({
+  source: z.enum(['web', 'android', 'backend']).default('android'),
+  targetDatabaseId: safeDatabaseIdSchema.optional(),
+  profile: z
+    .object({
+      displayName: z.string().max(100).optional(),
+      photoURL: z.string().max(500).optional(),
+      theme: z.enum(['light', 'dark', 'system']).optional(),
+    })
+    .optional(),
+  settings: z
+    .object({
+      username: z.string().max(100).optional(),
+      language: z.enum(['Indonesia', 'English']).optional(),
+      tone: z.string().max(40).optional(),
+      languageStyle: z.string().max(40).optional(),
+      customPrompt: z.string().max(4000).optional(),
+      theme: z.string().max(40).optional(),
+      accentColor: z.string().max(40).optional(),
+      darkMode: z.boolean().optional(),
+      fontSize: z.enum(['kecil', 'normal', 'besar']).optional(),
+      enterToSend: z.boolean().optional(),
+      webSearchDefault: z.boolean().optional(),
+      homepageSuggestions: z.boolean().optional(),
+      voiceEnabled: z.boolean().optional(),
+      voicePersona: z.string().max(40).optional(),
+      geminiVoice: z.string().max(40).optional(),
+      voiceLanguage: z.enum(['auto', 'id-ID', 'en-US']).optional(),
+      speechSpeed: z.enum(['0.75x', '1x', '1.25x', '1.5x']).optional(),
+      saveChatHistory: z.boolean().optional(),
+      memoryEnabled: z.boolean().optional(),
+    })
+    .optional(),
+  conversations: z
+    .array(
+      z.object({
+        id: safeFirestoreIdSchema,
+        title: z.string().min(1).max(200),
+        model: z.string().max(100).optional(),
+        mode: z.string().max(50).optional(),
+      })
+    )
+    .max(50)
+    .optional(),
+  messages: z
+    .array(
+      z.object({
+        id: safeFirestoreIdSchema,
+        conversationId: safeFirestoreIdSchema,
+        role: z.enum(['user', 'model', 'system']),
+        content: z.string().max(50000),
+        model: z.string().max(100).optional(),
+        mode: z.string().max(50).optional(),
+        imageUri: z.string().max(5000).optional(),
+        thinkingProcess: z.string().max(50000).optional(),
+        audioUri: z.string().max(50000).optional(),
+      })
+    )
+    .max(200)
+    .optional(),
+  library: z
+    .array(
+      z.object({
+        id: safeFirestoreIdSchema,
+        title: z.string().min(1).max(200),
+        category: z.enum(['images', 'documents', 'audio', 'bookmarked', 'chat-history', 'archive', 'formulas']),
+        kind: z.enum(['image', 'chat', 'note']),
+        type: z.string().max(100),
+        date: z.string().max(60),
+        size: z.string().max(40).optional(),
+        previewUrl: z.string().max(220000).optional(),
+        imageMediaKey: z.string().max(128).optional(),
+        snippet: z.string().max(1000).optional(),
+        badge: z.string().max(50).optional(),
+        sourceConvId: z.string().max(128).optional(),
+        sourceMessageId: z.string().max(128).optional(),
+        model: z.string().max(100).optional(),
+        mode: z.string().max(50).optional(),
+      })
+    )
+    .max(50)
+    .optional(),
+});
+
+export const syncBridgeSchema = z.object({
+  direction: z.enum(['bidirectional', 'web-to-android', 'android-to-web']).default('bidirectional'),
+  webDatabaseId: safeDatabaseIdSchema.optional(),
+  androidDatabaseId: safeDatabaseIdSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(40).optional().default(20),
+});
+
