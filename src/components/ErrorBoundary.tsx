@@ -26,6 +26,21 @@ export class ErrorBoundary extends React.Component<
 
   componentDidCatch(error: unknown, errorInfo: React.ErrorInfo) {
     console.error('Maria AI UI ErrorBoundary caught:', error, errorInfo);
+    const msg = error instanceof Error ? error.message : String(error || '');
+    const isStaleHookBundle =
+      /Invalid hook call|Cannot read properties of null \(reading '(?:useState|useEffect|useMemo|useRef|useContext|useCallback)'\)/i.test(
+        msg
+      );
+    if (isStaleHookBundle && typeof window !== 'undefined') {
+      try {
+        const key = 'maria_hook_reload_at';
+        const lastReload = Number(sessionStorage.getItem(key) || '0');
+        if (Date.now() - lastReload > 12000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {}
+    }
   }
 
   private handleReload = () => {

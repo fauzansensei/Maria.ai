@@ -26,9 +26,28 @@ export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss(), nonBlockingCssPlugin()],
     resolve: {
+      dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
       alias: {
         '@': fileURLToPath(new URL('.', import.meta.url)),
       },
+    },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'react/jsx-runtime',
+        'react/jsx-dev-runtime',
+        'react-markdown',
+        'remark-gfm',
+        'lucide-react',
+        'dompurify',
+        'omggif',
+        'firebase/app',
+        'firebase/auth',
+        'firebase/firestore',
+        'three',
+      ],
     },
     build: {
       chunkSizeWarningLimit: 900,

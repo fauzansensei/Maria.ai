@@ -21,6 +21,7 @@ import {
   ChevronLeft,
   ChevronUp,
   Volume2,
+  ArrowUp,
 } from 'lucide-react';
 import { AiMode, MediaAttachment } from '../types/index.ts';
 import { speechService } from '../lib/speechService.ts';
@@ -98,13 +99,14 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
   onOpenCanvasCode,
   isPlus = false,
   onOpenPlusModal,
-  enterToSend = true,
+  enterToSend = false,
   voiceLanguage = 'auto',
   webSearchDefault = true,
   onStartLive,
 }) => {
   const { isEn } = useLanguage();
   const [text, setText] = useState('');
+  const [isWrappedMultiline, setIsWrappedMultiline] = useState(false);
   const [isAttachmentOpen, setIsAttachmentOpen] = useState(false);
   const [imageSize] = useState<'1K' | '2K' | '4K'>('1K');
   const [aspectRatio] = useState<'1:1' | '16:9' | '9:16' | '4:3'>('1:1');
@@ -132,6 +134,8 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
   }, [webSearchDefault]);
 
   const editorRef = useRef<HTMLDivElement>(null);
+  const singleRowWidthRef = useRef<number>(0);
+  const measureCanvasRef = useRef<CanvasRenderingContext2D | null>(null);
   const recognitionRef = useRef<any>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -156,18 +160,60 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
   const vnPausedTotalMsRef = useRef<number>(0);
   const vnPauseStartedAtRef = useRef<number | null>(null);
 
+  const updateWrappedMultilineState = useCallback((value: string) => {
+    const el = editorRef.current;
+    if (!el || !value || value.includes('\n')) {
+      setIsWrappedMultiline(false);
+      return;
+    }
+
+    const isCurrentlyExpanded = isWrappedMultiline || attachments.length > 0;
+    if (!isCurrentlyExpanded) {
+      singleRowWidthRef.current = Math.max(120, el.clientWidth - 12);
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const rect = range.getBoundingClientRect();
+        setIsWrappedMultiline(rect.height > 30);
+        return;
+      } catch {
+        setIsWrappedMultiline(el.scrollHeight > 44);
+        return;
+      }
+    }
+
+    const targetWidth = singleRowWidthRef.current || Math.max(120, el.clientWidth - 110);
+    try {
+      if (!measureCanvasRef.current) {
+        measureCanvasRef.current = document.createElement('canvas').getContext('2d');
+      }
+      const ctx = measureCanvasRef.current;
+      if (ctx) {
+        const style = window.getComputedStyle(el);
+        ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const textWidth = ctx.measureText(value).width;
+        setIsWrappedMultiline(textWidth > Math.max(80, targetWidth - 14));
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+    setIsWrappedMultiline(false);
+  }, [attachments.length, isWrappedMultiline]);
+
   // Sync loadedText into contentEditable
   useEffect(() => {
     if (loadedText && editorRef.current) {
       editorRef.current.innerText = loadedText;
       setText(loadedText);
+      requestAnimationFrame(() => updateWrappedMultilineState(loadedText));
       editorRef.current.focus();
       const timer = setTimeout(() => {
         onClearLoadedText?.();
       }, 0);
       return () => clearTimeout(timer);
     }
-  }, [loadedText, onClearLoadedText]);
+  }, [loadedText, onClearLoadedText, updateWrappedMultilineState]);
 
   // Check selection to display floating format menu
   const handleSelect = () => {
@@ -287,8 +333,16 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
 
   const handleEditorInput = () => {
     if (!editorRef.current) return;
-    const current = editorRef.current.innerText || '';
+    const rawText = editorRef.current.innerText || '';
+    const hasOnlyEmptyBreak =
+      (editorRef.current.textContent || '') === '' &&
+      editorRef.current.querySelectorAll('br').length <= 1;
+    const current = hasOnlyEmptyBreak ? '' : rawText;
+    if (hasOnlyEmptyBreak && editorRef.current.innerHTML !== '') {
+      editorRef.current.innerHTML = '';
+    }
     setText(current);
+    updateWrappedMultilineState(current);
     const match = current.match(/(?:^|\s)@([a-zA-Z0-9_-]*)$/);
     setMentionQuery(match ? match[1] : null);
     checkAndApplyInlineFormatting();
@@ -303,6 +357,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
     });
     editorRef.current.innerText = updated;
     setText(updated);
+    updateWrappedMultilineState(updated);
     setMentionQuery(null);
     editorRef.current.focus();
     const sel = window.getSelection();
@@ -608,6 +663,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
       editorRef.current.innerHTML = '';
     }
     setText('');
+    setIsWrappedMultiline(false);
     setMentionQuery(null);
     setAttachments([]);
     setIsAttachmentOpen(false);
@@ -621,11 +677,21 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
       setMentionQuery(null);
       return;
     }
-    if (enterToSend && e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      const isAnyUploading = attachments.some((a) => a.isLoading);
-      if (!isAnyUploading && !isLoading) {
-        handleSubmit();
+    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      if (enterToSend) {
+        if (!e.shiftKey) {
+          e.preventDefault();
+          const isAnyUploading = attachments.some((a) => a.isLoading);
+          if (!isAnyUploading && !isLoading) {
+            handleSubmit();
+          }
+        }
+      } else if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const isAnyUploading = attachments.some((a) => a.isLoading);
+        if (!isAnyUploading && !isLoading) {
+          handleSubmit();
+        }
       }
     }
   };
@@ -669,8 +735,10 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
         }
         if (currentTranscript && editorRef.current) {
           const prev = editorRef.current.innerText;
-          editorRef.current.innerText = prev ? `${prev} ${currentTranscript}` : currentTranscript;
-          setText(editorRef.current.innerText);
+          const next = prev ? `${prev} ${currentTranscript}` : currentTranscript;
+          editorRef.current.innerText = next;
+          setText(next);
+          updateWrappedMultilineState(next);
         }
       };
 
@@ -814,6 +882,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
       editorRef.current.innerHTML = '';
     }
     setText('');
+    setIsWrappedMultiline(false);
     setMentionQuery(null);
     setAttachments([]);
     setIsAttachmentOpen(false);
@@ -1127,6 +1196,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
 
   const isAnyUploading = attachments.some((a) => a.isLoading);
   const hasInput = text.trim().length > 0 || attachments.length > 0;
+  const isComposerExpanded = text.includes('\n') || isWrappedMultiline || attachments.length > 0;
   const isFormattingActive = hasFormattingSyntax(text);
 
   return (
@@ -1579,7 +1649,11 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             toolname: 'ask_maria',
             tooldescription: 'Send a prompt or question to Maria AI assistant.',
           } as Record<string, string>)}
-          className="relative flex items-center gap-2 px-3 sm:px-4 py-2 rounded-full border-2 shadow-sm bg-white border-slate-300 hover:border-slate-400 focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-200 dark:bg-[#171920] dark:border-[#2a2d3a] dark:hover:border-[#383c4c] dark:focus-within:border-blue-500/70 dark:focus-within:ring-blue-500/20"
+          className={`relative flex transition-[border-radius,padding,box-shadow,border-color] duration-200 ease-out rounded-[26px] border-2 shadow-sm bg-white border-slate-300 hover:border-slate-400 focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-200 dark:bg-[#171920] dark:border-[#2a2d3a] dark:hover:border-[#383c4c] dark:focus-within:border-blue-500/70 dark:focus-within:ring-blue-500/20 ${
+            isComposerExpanded
+              ? 'flex-wrap items-center gap-x-2 gap-y-2.5 px-3.5 sm:px-4 pt-3 pb-2.5'
+              : 'flex-nowrap items-center gap-2 px-3 sm:px-4 py-2'
+          }`}
         >
           {/* Schema-valid declarative WebMCP field synced with the rich editor */}
           <label htmlFor="maria-prompt-input" className="sr-only">
@@ -1595,6 +1669,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
               if (editorRef.current) {
                 editorRef.current.innerText = val;
               }
+              requestAnimationFrame(() => updateWrappedMultilineState(val));
             }}
             required={attachments.length === 0}
             rows={1}
@@ -1612,7 +1687,9 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             title={isEn ? 'Attachments & Media' : 'Lampiran & Media'}
             aria-label={isEn ? 'Attachments & Media' : 'Lampiran & Media'}
             aria-expanded={isAttachmentOpen}
-            className="w-8 h-8 rounded-full bg-transparent border flex items-center justify-center shrink-0 shadow-xs border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:border-[#343846] dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white cursor-pointer"
+            className={`w-8 h-8 rounded-full bg-transparent border flex items-center justify-center shrink-0 shadow-xs border-slate-300 text-slate-700 hover:bg-slate-100 hover:text-slate-950 dark:border-[#343846] dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white cursor-pointer ${
+              isComposerExpanded ? 'order-2' : 'order-1'
+            }`}
           >
             <Plus
               className={`w-4 h-4 transition-transform duration-150 ${
@@ -1673,6 +1750,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
           <div
             ref={editorRef}
             contentEditable
+            enterKeyHint={enterToSend ? 'send' : 'enter'}
             role="textbox"
             aria-multiline="true"
             aria-label={isEn ? 'Message Maria AI' : 'Pesan untuk Maria AI'}
@@ -1683,14 +1761,24 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             onMouseUp={handleSelect}
             onKeyDown={handleKeyDown}
             onPaste={handlePaste}
-            className="flex-1 bg-transparent border-0 py-1.5 px-1.5 text-sm focus:outline-none min-h-[28px] max-h-32 overflow-y-auto leading-relaxed select-text empty:before:content-[attr(data-placeholder)] empty:before:pointer-events-none empty:before:select-none break-words text-[#0f172a] empty:before:text-slate-500 dark:text-slate-100 dark:empty:before:text-slate-400"
+            className={`bg-transparent border-0 text-sm focus:outline-none overflow-y-auto leading-relaxed select-text empty:before:content-[attr(data-placeholder)] empty:before:pointer-events-none empty:before:select-none break-words text-[#0f172a] empty:before:text-slate-500 dark:text-slate-100 dark:empty:before:text-slate-400 transition-[min-height,padding] duration-150 ${
+              isComposerExpanded
+                ? 'order-1 w-full basis-full px-1 py-0.5 min-h-[54px] max-h-44'
+                : 'order-2 flex-1 min-w-0 px-1.5 py-1.5 min-h-[28px] max-h-32'
+            }`}
             style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
           />
 
           {/* Right Section: Divider | Voice Note Mic | Dictation/Send Button */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className={`flex items-center gap-1.5 shrink-0 ${
+              isComposerExpanded ? 'order-3 ml-auto' : 'order-3'
+            }`}
+          >
             {/* Subtle Vertical Divider */}
-            <div className="h-5 w-px my-auto bg-slate-300 dark:bg-slate-700" />
+            {!isComposerExpanded && (
+              <div className="h-5 w-px my-auto bg-slate-300 dark:bg-slate-700" />
+            )}
 
             {/* WhatsApp-Style Hold-or-Tap Voice Note Mic Button */}
             <button
@@ -1709,7 +1797,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             </button>
 
             {/* Send Button OR Live Dictation Wave Button */}
-            {hasInput ? (
+            {hasInput || isComposerExpanded ? (
               isAnyUploading ? (
                 <button
                   type="button"
@@ -1723,12 +1811,16 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
               ) : (
                 <button
                   type="submit"
-                  disabled={isLoading}
+                  disabled={isLoading || !hasInput}
                   title={isEn ? 'Send message (*bold* auto-formatted)' : 'Kirim pesan (*bold* otomatis diformat)'}
                   aria-label={isEn ? 'Send message' : 'Kirim pesan'}
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-full active:scale-95 flex items-center justify-center shadow-md shrink-0 font-bold border cursor-pointer bg-slate-900 hover:bg-slate-800 text-white border-slate-900 dark:bg-white dark:hover:bg-slate-200 dark:text-slate-900 dark:border-white"
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 font-bold border transition-all ${
+                    hasInput && !isLoading
+                      ? 'active:scale-95 shadow-md cursor-pointer bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] hover:brightness-110 text-white border-transparent'
+                      : 'cursor-not-allowed bg-slate-200 text-slate-400 border-slate-200 dark:bg-white/10 dark:text-slate-500 dark:border-white/10'
+                  }`}
                 >
-                  <Send className="w-4 h-4 ml-0.5" />
+                  <ArrowUp className="w-4 h-4 stroke-[2.5]" />
                 </button>
               )
             ) : (
@@ -1763,7 +1855,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                 )}
               </button>
             )}
-            {!hasInput && (
+            {!hasInput && !isComposerExpanded && (
               <button
                 type="submit"
                 tabIndex={-1}

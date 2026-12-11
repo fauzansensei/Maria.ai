@@ -125,7 +125,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   onOpenCanvasCode,
   isPlus = false,
   onOpenPlusModal,
-  enterToSend = true,
+  enterToSend = false,
   voiceLanguage = 'auto',
   webSearchDefault = true,
   homepageSuggestions = true,

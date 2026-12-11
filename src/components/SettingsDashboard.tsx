@@ -2528,10 +2528,18 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                   <div className="py-3.5 flex items-center justify-between gap-4">
                     <div className="min-w-0">
                       <div className={titleCls}>{isEn ? 'Enter to Send' : 'Tekan Enter untuk Mengirim'}</div>
-                      <div className={descCls}>{isEn ? 'Use Shift + Enter to add a new line.' : 'Gunakan Shift + Enter untuk baris baru.'}</div>
+                      <div className={descCls}>
+                        {Boolean(settings.enterToSend)
+                          ? isEn
+                            ? 'Use Shift + Enter to add a new line.'
+                            : 'Gunakan Shift + Enter untuk baris baru.'
+                          : isEn
+                          ? 'Off by default: Enter creates a new line or paragraph (tap Send or Ctrl+Enter to send).'
+                          : 'Nonaktif default: tombol Enter membuat baris/paragraf baru (tekan Kirim atau Ctrl+Enter untuk mengirim).'}
+                      </div>
                     </div>
                     {renderToggle(
-                      settings.enterToSend !== false,
+                      Boolean(settings.enterToSend),
                       (v) => handleUpdate('enterToSend', v),
                       'Enter to Send'
                     )}

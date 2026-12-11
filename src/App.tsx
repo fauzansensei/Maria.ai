@@ -226,7 +226,13 @@ function AppContent() {
   const [settings, setSettings] = useState<UserSettings>(() => {
     try {
       const saved = localStorage.getItem('maria_settings');
-      return saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
+      const parsed = saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
+      if (saved && !localStorage.getItem('maria_enter_newline_default_v1')) {
+        localStorage.setItem('maria_enter_newline_default_v1', '1');
+        parsed.enterToSend = false;
+        localStorage.setItem('maria_settings', JSON.stringify(parsed));
+      }
+      return parsed;
     } catch {
       return DEFAULT_SETTINGS;
     }
@@ -2613,7 +2619,7 @@ function AppContent() {
             onOpenCanvasCode={() => setIsCanvasCodeOpen(true)}
             isPlus={Boolean(settings.isPlus)}
             onOpenPlusModal={() => setIsPlusModalOpen(true)}
-            enterToSend={settings.enterToSend !== false}
+            enterToSend={Boolean(settings.enterToSend)}
             voiceLanguage={settings.voiceLanguage || 'auto'}
             webSearchDefault={settings.webSearchDefault !== false}
             homepageSuggestions={settings.homepageSuggestions !== false}
