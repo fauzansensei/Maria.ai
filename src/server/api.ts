@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import {
   generateChatResponse,
   generateChatResponseStream,
@@ -22,6 +23,7 @@ import {
   hashId,
   redactError,
   safeLog,
+  verifyUser,
 } from './security/index.ts';
 import {
   chatRequestSchema,
@@ -41,13 +43,151 @@ export const apiRouter = express.Router();
 
 apiApp.set('trust proxy', 1);
 apiApp.disable('x-powered-by');
-apiApp.use((_req, res, next) => {
+apiApp.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  const isAllowedMobileOrAppOrigin =
+    origin === 'capacitor://localhost' ||
+    origin === 'ionic://localhost' ||
+    origin === 'https://localhost' ||
+    origin === 'http://localhost' ||
+    /^https:\/\/localhost:\d+$/.test(origin) ||
+    /^http:\/\/localhost:\d+$/.test(origin) ||
+    origin === 'https://maria-ai-tau.vercel.app' ||
+    /^https:\/\/[a-z0-9-]+\.asia-southeast1\.run\.app$/.test(origin) ||
+    /^https:\/\/[a-z0-9-]+\.aistudio\.google\.com$/.test(origin);
+
+  if (isAllowedMobileOrAppOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Upload-Id, X-Chunk-Index, X-Total-Chunks, X-File-Name, X-Mime-Type');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+  }
+
   next();
 });
 apiApp.use(express.json({ limit: '35mb' }));
 apiApp.use(express.urlencoded({ extended: true, limit: '35mb' }));
+
+function readPublicFirebaseBridgeConfig() {
+  const webCandidatePaths = [
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+  ];
+  const androidCandidatePaths = [
+    path.resolve(process.cwd(), 'public/assets/aistudio/google-services_8237dfb3.json'),
+    path.resolve(process.cwd(), 'google-services.json'),
+  ];
+  try {
+    const baseDir = path.dirname(fileURLToPath(import.meta.url));
+    webCandidatePaths.unshift(path.resolve(baseDir, '../../firebase-applet-config.json'));
+    androidCandidatePaths.unshift(
+      path.resolve(baseDir, '../../public/assets/aistudio/google-services_8237dfb3.json'),
+      path.resolve(baseDir, '../../google-services.json')
+    );
+  } catch {}
+
+  let webCfg: Record<string, any> = {};
+  for (const cfgPath of webCandidatePaths) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        webCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        break;
+      }
+    } catch {}
+  }
+
+  let androidCfg: Record<string, any> = {};
+  for (const cfgPath of androidCandidatePaths) {
+    try {
+      if (fs.existsSync(cfgPath)) {
+        androidCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+        break;
+      }
+    } catch {}
+  }
+
+  const androidClient = Array.isArray(androidCfg?.client) ? androidCfg.client[0] : null;
+  const androidOAuthRaw = Array.isArray(androidClient?.oauth_client) ? androidClient.oauth_client : [];
+  const androidOAuthClients = androidOAuthRaw
+    .filter((c: any) => c?.client_type === 1 && typeof c?.client_id === 'string')
+    .map((c: any) => ({
+      clientId: String(c.client_id),
+      packageName: String(c?.android_info?.package_name || 'com.aistudio.mariaai.xkzmqr'),
+      sha1: String(c?.android_info?.certificate_hash || ''),
+    }));
+  const fallbackAndroidOAuthClients = [
+    {
+      clientId: '353643242072-4qbshlf6j3dgt5t5psv336lpgpeaur7f.apps.googleusercontent.com',
+      packageName: 'com.aistudio.mariaai.xkzmqr',
+      sha1: 'dde6c34e872eef2adfda14c2ed4449a7167d888b',
+    },
+    {
+      clientId: '353643242072-mhjck6i4mqr8d91ds543p3i1i8no524n.apps.googleusercontent.com',
+      packageName: 'com.aistudio.mariaai.xkzmqr',
+      sha1: 'b391c4a8970852718358bdad6823c695fe4d37c0',
+    },
+  ];
+  const webOAuthFromGoogleServices = androidOAuthRaw.find(
+    (c: any) => c?.client_type === 3 && typeof c?.client_id === 'string'
+  )?.client_id;
+
+  return {
+    connected: true,
+    projectId: String(webCfg.projectId || androidCfg?.project_info?.project_id || 'gen-lang-client-0860887544'),
+    projectNumber: String(webCfg.messagingSenderId || androidCfg?.project_info?.project_number || '353643242072'),
+    webAppId: String(webCfg.appId || '1:353643242072:web:5c3e94d840741645b8e02d'),
+    androidPackageName: String(
+      androidClient?.client_info?.android_client_info?.package_name || 'com.aistudio.mariaai.xkzmqr'
+    ),
+    androidAppId: String(
+      androidClient?.client_info?.mobilesdk_app_id || '1:353643242072:android:6cb1ad1ca6c3a162b8e02d'
+    ),
+    firestoreDatabaseId: String(
+      webCfg.firestoreDatabaseId || 'ai-studio-a423a3c8-ecfe-4009-8c4d-fb5b0fa54d32'
+    ),
+    databaseURL: String(
+      webCfg.databaseURL ||
+        androidCfg?.project_info?.firebase_url ||
+        'https://gen-lang-client-0860887544-default-rtdb.asia-southeast1.firebasedatabase.app'
+    ),
+    authDomain: String(webCfg.authDomain || 'gen-lang-client-0860887544.firebaseapp.com'),
+    storageBucket: String(
+      webCfg.storageBucket ||
+        androidCfg?.project_info?.storage_bucket ||
+        'gen-lang-client-0860887544.firebasestorage.app'
+    ),
+    messagingSenderId: String(
+      webCfg.messagingSenderId || androidCfg?.project_info?.project_number || '353643242072'
+    ),
+    oauthWebClientId: String(
+      webCfg.oAuthClientId ||
+        webOAuthFromGoogleServices ||
+        '353643242072-j8bpn7qtkmokn3isotl3k83hivv58eq2.apps.googleusercontent.com'
+    ),
+    androidOAuthClients: androidOAuthClients.length > 0 ? androidOAuthClients : fallbackAndroidOAuthClients,
+    sha256CertFingerprints: [
+      '23:52:CA:D2:92:CF:96:A7:E1:CB:38:29:7B:86:2F:C3:9A:F2:DB:CD:64:18:31:80:C6:56:83:E2:CE:47:B6:C5',
+      'A8:19:53:7C:30:40:29:22:30:8A:D6:35:69:88:66:F6:BD:90:6D:AD:71:EB:5F:20:96:A9:CC:A0:85:29:F4:6E',
+    ],
+    assetLinksPath: '/.well-known/assetlinks.json',
+    auth: {
+      provider: 'firebase-google',
+      header: 'Authorization: Bearer <firebaseIdToken>',
+    },
+    firestoreCollections: {
+      users: 'users/{userId}',
+      library: 'users/{userId}/library/{itemId}',
+      conversations: 'conversations/{conversationId}',
+      messages: 'conversations/{conversationId}/messages/{messageId}',
+    },
+  };
+}
 
 // Helper to safely send JSON responses in any middleware context
 function sendJson(res: any, statusCode: number, data: any) {
@@ -102,6 +242,16 @@ apiRouter.head('/ping', (_req: Request, res: Response) => {
 apiRouter.get('/ping', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
   sendJson(res, 200, { ok: true, t: Date.now() });
+});
+
+// Unified Android & Web SDK Bridge Configuration
+apiRouter.get('/sdk/bridge-config', async (req: Request, res: Response) => {
+  const verified = await verifyUser(req.headers.authorization);
+  res.setHeader('Cache-Control', verified ? 'no-store' : 'public, max-age=300');
+  sendJson(res, 200, {
+    ...readPublicFirebaseBridgeConfig(),
+    ...(verified ? { caller: { verified: true, uid: verified.uid } } : {}),
+  });
 });
 
 // Test & Discover Remote MCP / REST Connector Endpoint

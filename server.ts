@@ -43,6 +43,17 @@ async function startServer() {
     res.sendFile(path.join(publicPath, 'help.html'));
   });
 
+  app.use(
+    '/.well-known',
+    express.static(path.join(publicPath, '.well-known'), {
+      dotfiles: 'allow',
+      setHeaders: (res) => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+      },
+    })
+  );
+
   app.get(['/privacy', '/kebijakan-privasi'], (_req, res) => {
     res.sendFile(path.join(publicPath, 'privacy.html'));
   });
@@ -99,8 +110,8 @@ async function startServer() {
       }
     });
   } else {
-    app.use(express.static(distPath));
-    app.use(express.static(publicPath));
+    app.use(express.static(distPath, { dotfiles: 'allow' }));
+    app.use(express.static(publicPath, { dotfiles: 'allow' }));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });

@@ -1,0 +1,16 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.aistudio.mariaai.xkzmqr",
+      "sha256_cert_fingerprints": [
+        "23:52:CA:D2:92:CF:96:A7:E1:CB:38:29:7B:86:2F:C3:9A:F2:DB:CD:64:18:31:80:C6:56:83:E2:CE:47:B6:C5",
+        "A8:19:53:7C:30:40:29:22:30:8A:D6:35:69:88:66:F6:BD:90:6D:AD:71:EB:5F:20:96:A9:CC:A0:85:29:F4:6E"
+      ]
+    }
+  }
+]

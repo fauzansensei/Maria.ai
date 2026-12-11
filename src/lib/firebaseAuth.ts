@@ -11,7 +11,16 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+const SHARED_FIREBASE_DATABASE_URL =
+  'https://gen-lang-client-0860887544-default-rtdb.asia-southeast1.firebasedatabase.app';
+
+export const app =
+  getApps().length > 0
+    ? getApp()
+    : initializeApp({
+        ...firebaseConfig,
+        databaseURL: (firebaseConfig as { databaseURL?: string }).databaseURL || SHARED_FIREBASE_DATABASE_URL,
+      });
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
