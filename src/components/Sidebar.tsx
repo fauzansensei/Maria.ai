@@ -29,6 +29,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { MariaLogo } from './MariaLogo.tsx';
 import { ChatPopover } from './ChatPopover.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
+import { getExternalLegalDocUrl, handleExternalLegalDocClick } from '../lib/externalDocs.ts';
 import {
   NotebookItem,
   loadNotebooks,
@@ -812,19 +813,43 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                       <span>{isEn ? 'Sign Out' : 'Keluar Akun'}</span>
                     </button>
                     <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pt-1 pb-0.5 text-[10px] text-slate-400 border-t border-slate-100 dark:border-[#202436]">
-                      <a href="/help.html" target="_blank" rel="noopener noreferrer" className="hover:underline">
+                      <a
+                        href={getExternalLegalDocUrl('/help.html')}
+                        onClick={(e) => handleExternalLegalDocClick(e, '/help.html')}
+                        target="_blank"
+                        rel="external noopener noreferrer"
+                        className="hover:underline"
+                      >
                         {isEn ? 'Help' : 'Bantuan'}
                       </a>
                       <span>·</span>
-                      <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="hover:underline">
+                      <a
+                        href={getExternalLegalDocUrl('/privacy.html')}
+                        onClick={(e) => handleExternalLegalDocClick(e, '/privacy.html')}
+                        target="_blank"
+                        rel="external noopener noreferrer"
+                        className="hover:underline"
+                      >
                         {isEn ? 'Privacy' : 'Privasi'}
                       </a>
                       <span>·</span>
-                      <a href="/terms.html" target="_blank" rel="noopener noreferrer" className="hover:underline">
+                      <a
+                        href={getExternalLegalDocUrl('/terms.html')}
+                        onClick={(e) => handleExternalLegalDocClick(e, '/terms.html')}
+                        target="_blank"
+                        rel="external noopener noreferrer"
+                        className="hover:underline"
+                      >
                         {isEn ? 'Terms' : 'Ketentuan'}
                       </a>
                       <span>·</span>
-                      <a href="/cookies.html" target="_blank" rel="noopener noreferrer" className="hover:underline">
+                      <a
+                        href={getExternalLegalDocUrl('/cookies.html')}
+                        onClick={(e) => handleExternalLegalDocClick(e, '/cookies.html')}
+                        target="_blank"
+                        rel="external noopener noreferrer"
+                        className="hover:underline"
+                      >
                         {isEn ? 'Cookies Policy' : 'Cookies Policy'}
                       </a>
                     </div>

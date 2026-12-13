@@ -11,6 +11,7 @@ import {
   deleteDoc,
   serverTimestamp,
   getDocs,
+  limit,
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from './firebase.ts';
 import { Conversation, Message, AiMode, UserProfile, UserSettings } from '../types/index.ts';
@@ -84,24 +85,30 @@ export function subscribeConversations(
   const q = query(
     collection(db, collPath),
     where('userId', '==', userId),
-    orderBy('updatedAt', 'desc')
+    limit(100)
   );
 
   return onSnapshot(
     q,
     (snapshot) => {
-      const convs: Conversation[] = snapshot.docs.map((docSnap) => {
-        const data = docSnap.data();
-        return {
-          id: docSnap.id,
-          userId: data.userId,
-          title: data.title || 'Percakapan Tanpa Judul',
-          model: data.model || 'gemini-3.5-flash',
-          mode: (data.mode as AiMode) || 'general',
-          createdAt: data.createdAt,
-          updatedAt: data.updatedAt,
-        };
-      });
+      const convs: Conversation[] = snapshot.docs
+        .map((docSnap) => {
+          const data = docSnap.data();
+          return {
+            id: docSnap.id,
+            userId: data.userId,
+            title: data.title || 'Percakapan Tanpa Judul',
+            model: data.model || 'gemini-3.5-flash',
+            mode: (data.mode as AiMode) || 'general',
+            createdAt: data.createdAt ?? data.timestamp ?? null,
+            updatedAt: data.updatedAt ?? data.createdAt ?? data.timestamp ?? null,
+          };
+        })
+        .sort(
+          (a, b) =>
+            getSortableTimestampMs(b.updatedAt ?? b.createdAt) -
+            getSortableTimestampMs(a.updatedAt ?? a.createdAt)
+        );
       onUpdate(convs);
     },
     (error) => {
@@ -188,6 +195,170 @@ export async function deleteConversation(convId: string, userId?: string): Promi
   }
 }
 
+function getSortableTimestampMs(raw: any): number {
+  if (!raw) return 0;
+  if (raw instanceof Date) {
+    const ms = raw.getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  if (typeof raw?.toDate === 'function') {
+    try {
+      const ms = raw.toDate().getTime();
+      return Number.isNaN(ms) ? 0 : ms;
+    } catch {
+      return 0;
+    }
+  }
+  if (typeof raw?.seconds === 'number') {
+    return raw.seconds * 1000 + Math.floor((Number(raw.nanoseconds) || 0) / 1e6);
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const ms = Date.parse(raw);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  return 0;
+}
+
+function isGeminiApiFileUrl(url?: string): boolean {
+  return typeof url === 'string' && url.includes('generativelanguage.googleapis.com');
+}
+
+function inferNormalizedAttachmentType(rawType: unknown, mimeType: string, name: string, isGif: boolean): 'image' | 'video' | 'audio' | 'file' {
+  const t = typeof rawType === 'string' ? rawType.toLowerCase() : '';
+  if (t === 'image' || t === 'video' || t === 'audio' || t === 'file') return t;
+  const mime = mimeType.toLowerCase();
+  if (mime.startsWith('image/') || isGif) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  if (/\.(png|jpe?g|webp|gif|bmp|svg|heic)$/i.test(name)) return 'image';
+  if (/\.(mp4|mov|webm|mkv|avi|gifv)$/i.test(name)) return 'video';
+  if (/\.(mp3|wav|ogg|m4a|aac|opus)$/i.test(name)) return 'audio';
+  return 'file';
+}
+
+function normalizeMessageAttachmentFromFirestore(raw: any, fallbackId: string): any | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const mimeType = typeof raw.mimeType === 'string' && raw.mimeType ? raw.mimeType : typeof raw.mime === 'string' ? raw.mime : 'application/octet-stream';
+  const name = typeof raw.name === 'string' && raw.name ? raw.name : typeof raw.fileName === 'string' ? raw.fileName : 'Berkas';
+  const isGif = Boolean(raw.isGif || mimeType.toLowerCase() === 'image/gif' || /\.gifv?(\?|$)/i.test(name));
+  const type = inferNormalizedAttachmentType(raw.type, mimeType, name, isGif);
+  const rawBase64 = typeof raw.base64Data === 'string' ? raw.base64Data : '';
+  const directHttpUrl =
+    (typeof raw.originalUrl === 'string' && raw.originalUrl) ||
+    (typeof raw.url === 'string' && /^https?:\/\//i.test(raw.url) ? raw.url : '') ||
+    (typeof raw.fileUri === 'string' && /^https?:\/\//i.test(raw.fileUri) && !isGeminiApiFileUrl(raw.fileUri) ? raw.fileUri : '') ||
+    undefined;
+  const rawPreview =
+    (typeof raw.previewUrl === 'string' && raw.previewUrl) ||
+    (typeof raw.dataUrl === 'string' && raw.dataUrl) ||
+    (typeof raw.url === 'string' && raw.url) ||
+    (rawBase64 ? `data:${mimeType};base64,${rawBase64}` : '') ||
+    directHttpUrl ||
+    '';
+
+  return {
+    id: String(raw.id || fallbackId),
+    name,
+    size: typeof raw.size === 'number' && Number.isFinite(raw.size) ? raw.size : 0,
+    mimeType,
+    type,
+    previewUrl: rawPreview,
+    ...(directHttpUrl ? { originalUrl: directHttpUrl } : {}),
+    base64Data: rawBase64,
+    ...(typeof raw.fileUri === 'string' && raw.fileUri ? { fileUri: raw.fileUri } : {}),
+    ...(isGif ? { isGif: true } : {}),
+    ...(raw.gifMeta && typeof raw.gifMeta === 'object' ? { gifMeta: raw.gifMeta } : {}),
+    ...(typeof raw.duration === 'number' && Number.isFinite(raw.duration) ? { duration: raw.duration } : {}),
+    ...(Array.isArray(raw.waveform) ? { waveform: raw.waveform } : {}),
+  };
+}
+
+function normalizeFirestoreMessage(docId: string, convId: string, data: any): Message {
+  const rawRole = typeof data.role === 'string' ? data.role.toLowerCase() : 'user';
+  const normalizedRole: 'user' | 'model' | 'system' =
+    rawRole === 'model' || rawRole === 'assistant' || rawRole === 'ai'
+      ? 'model'
+      : rawRole === 'system'
+      ? 'system'
+      : 'user';
+
+  const rawAttachments: any[] = [];
+  if (Array.isArray(data.attachments)) rawAttachments.push(...data.attachments);
+  if (Array.isArray(data.files)) rawAttachments.push(...data.files);
+  if (Array.isArray(data.images)) {
+    rawAttachments.push(
+      ...data.images.map((item: any) =>
+        typeof item === 'string' ? { type: 'image', mimeType: 'image/jpeg', previewUrl: item, name: 'Gambar.jpg' } : { type: 'image', ...item }
+      )
+    );
+  }
+  if (Array.isArray(data.videos)) {
+    rawAttachments.push(
+      ...data.videos.map((item: any) =>
+        typeof item === 'string' ? { type: 'video', mimeType: 'video/mp4', previewUrl: item, originalUrl: /^https?:\/\//i.test(item) ? item : undefined, name: 'Video.mp4' } : { type: 'video', ...item }
+      )
+    );
+  }
+
+  const normalizedAttachments = rawAttachments
+    .map((item, idx) => normalizeMessageAttachmentFromFirestore(item, `${docId}_att_${idx}`))
+    .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+  const seenAttIds = new Set<string>();
+  const dedupedAttachments = normalizedAttachments.filter((att) => {
+    const key = `${att.id}:${att.name}:${att.type}`;
+    if (seenAttIds.has(key)) return false;
+    seenAttIds.add(key);
+    return true;
+  });
+
+  if (
+    typeof data.videoUri === 'string' &&
+    data.videoUri &&
+    !dedupedAttachments.some((att) => att.type === 'video')
+  ) {
+    dedupedAttachments.push({
+      id: `${docId}_video`,
+      name: 'Video.mp4',
+      size: 0,
+      mimeType: 'video/mp4',
+      type: 'video',
+      previewUrl: data.videoUri,
+      ...(/^https?:\/\//i.test(data.videoUri) ? { originalUrl: data.videoUri } : {}),
+      base64Data: '',
+    });
+  }
+
+  const effectiveContent =
+    typeof data.content === 'string'
+      ? data.content
+      : typeof data.text === 'string'
+      ? data.text
+      : '';
+
+  return {
+    id: docId,
+    conversationId: data.conversationId || convId,
+    userId: data.userId || '',
+    role: normalizedRole,
+    content: effectiveContent,
+    model: data.model,
+    mode: data.mode,
+    imageUri: data.imageUri,
+    videoUri: data.videoUri,
+    attachments: dedupedAttachments.length > 0 ? dedupedAttachments : undefined,
+    groundingLinks: Array.isArray(data.groundingLinks) ? data.groundingLinks : undefined,
+    thinkingProcess: data.thinkingProcess,
+    audioUri: data.audioUri,
+    launchAction: data.launchAction,
+    editedAt: data.editedAt,
+    createdAt: data.createdAt ?? data.timestamp ?? data.createdAtIso ?? null,
+  };
+}
+
 // Subscribe to conversation messages
 export function subscribeMessages(
   convId: string,
@@ -198,33 +369,18 @@ export function subscribeMessages(
     return () => {};
   }
   const collPath = `conversations/${convId}/messages`;
+  // Avoid orderBy('createdAt') so messages written with alternate timestamp fields from Android are never silently excluded
   const q = query(
     collection(db, 'conversations', convId, 'messages'),
-    orderBy('createdAt', 'asc')
+    limit(300)
   );
 
   return onSnapshot(
     q,
     (snapshot) => {
-      const messages: Message[] = snapshot.docs.map((docSnap) => {
-        const data = docSnap.data();
-        return {
-          id: docSnap.id,
-          conversationId: data.conversationId,
-          userId: data.userId,
-          role: data.role,
-          content: data.content,
-          model: data.model,
-          mode: data.mode,
-          imageUri: data.imageUri,
-          attachments: data.attachments,
-          groundingLinks: data.groundingLinks,
-          thinkingProcess: data.thinkingProcess,
-          audioUri: data.audioUri,
-          launchAction: data.launchAction,
-          createdAt: data.createdAt,
-        };
-      });
+      const messages: Message[] = snapshot.docs
+        .map((docSnap) => normalizeFirestoreMessage(docSnap.id, convId, docSnap.data()))
+        .sort((a, b) => getSortableTimestampMs(a.createdAt) - getSortableTimestampMs(b.createdAt));
       onUpdate(messages);
     },
     (error) => {
@@ -248,6 +404,7 @@ export async function addMessage(
     model?: string;
     mode?: string;
     imageUri?: string;
+    videoUri?: string;
     attachments?: any[];
     groundingLinks?: any[];
     thinkingProcess?: string;
@@ -284,6 +441,12 @@ export async function addMessage(
       dataToSave.imageUri = safeImg;
     }
   }
+  if (message.videoUri && message.videoUri.length <= 5000) {
+    const safeVid = truncateUtf8Bytes(message.videoUri, 4900);
+    if (safeVid === message.videoUri) {
+      dataToSave.videoUri = safeVid;
+    }
+  }
   if (message.thinkingProcess) {
     dataToSave.thinkingProcess = truncateUtf8Bytes(message.thinkingProcess, 48000);
   }
@@ -295,29 +458,57 @@ export async function addMessage(
   }
 
   if (message.attachments && Array.isArray(message.attachments) && message.attachments.length > 0) {
-    // Sanitize attachments: only store lightweight metadata and thumbnail/compact voice note to never breach 1MB document limit
-    dataToSave.attachments = message.attachments.slice(0, 10).map((a) => ({
-      id: truncateUtf8Bytes(String(a.id || generateId('att')), 64),
-      name: truncateUtf8Bytes(String(a.name || 'Berkas'), 128),
-      size: typeof a.size === 'number' ? a.size : 0,
-      mimeType: truncateUtf8Bytes(String(a.mimeType || 'image/jpeg'), 64),
-      type: truncateUtf8Bytes(String(a.type || 'image'), 20),
-      previewUrl: typeof a.previewUrl === 'string' && a.previewUrl.length <= 200000 ? a.previewUrl : '',
-      ...(a.isGif ? { isGif: true } : {}),
-      ...(a.gifMeta
-        ? {
-            gifMeta: {
-              ...(typeof a.gifMeta.frameCount === 'number' ? { frameCount: a.gifMeta.frameCount } : {}),
-              ...(typeof a.gifMeta.durationMs === 'number' ? { durationMs: a.gifMeta.durationMs } : {}),
-              ...(typeof a.gifMeta.hasAudio === 'boolean' ? { hasAudio: a.gifMeta.hasAudio } : {}),
-            },
+    // Sanitize attachments: preserve lightweight previewUrl & remote HTTPS/fileUri links while staying within Firestore 1MB limit
+    let remainingInlineBudget = 600000;
+    dataToSave.attachments = message.attachments.slice(0, 10).map((a) => {
+      const mimeType = truncateUtf8Bytes(String(a.mimeType || 'image/jpeg'), 64);
+      let safePreview = '';
+      if (typeof a.previewUrl === 'string' && a.previewUrl) {
+        if (a.previewUrl.length <= 200000 && a.previewUrl.length <= remainingInlineBudget) {
+          safePreview = a.previewUrl;
+          if (a.previewUrl.startsWith('data:')) {
+            remainingInlineBudget -= a.previewUrl.length;
           }
-        : {}),
-      ...(typeof a.duration === 'number' && Number.isFinite(a.duration) ? { duration: Math.max(0, Math.round(a.duration * 10) / 10) } : {}),
-      ...(Array.isArray(a.waveform)
-        ? { waveform: a.waveform.slice(0, 64).map((n: unknown) => Math.max(0.05, Math.min(1, Number(n) || 0.2))) }
-        : {}),
-    }));
+        }
+      } else if (typeof a.base64Data === 'string' && a.base64Data && a.base64Data.length <= 140000 && a.base64Data.length <= remainingInlineBudget) {
+        safePreview = `data:${mimeType};base64,${a.base64Data}`;
+        remainingInlineBudget -= safePreview.length;
+      }
+
+      const safeOriginalUrl =
+        typeof a.originalUrl === 'string' && /^https?:\/\//i.test(a.originalUrl) && a.originalUrl.length <= 4000
+          ? a.originalUrl
+          : undefined;
+      const safeFileUri =
+        typeof a.fileUri === 'string' && a.fileUri.length <= 4000
+          ? a.fileUri
+          : undefined;
+
+      return {
+        id: truncateUtf8Bytes(String(a.id || generateId('att')), 64),
+        name: truncateUtf8Bytes(String(a.name || 'Berkas'), 128),
+        size: typeof a.size === 'number' ? a.size : 0,
+        mimeType,
+        type: truncateUtf8Bytes(String(a.type || 'image'), 20),
+        previewUrl: safePreview,
+        ...(safeOriginalUrl ? { originalUrl: safeOriginalUrl } : {}),
+        ...(safeFileUri ? { fileUri: safeFileUri } : {}),
+        ...(a.isGif ? { isGif: true } : {}),
+        ...(a.gifMeta
+          ? {
+              gifMeta: {
+                ...(typeof a.gifMeta.frameCount === 'number' ? { frameCount: a.gifMeta.frameCount } : {}),
+                ...(typeof a.gifMeta.durationMs === 'number' ? { durationMs: a.gifMeta.durationMs } : {}),
+                ...(typeof a.gifMeta.hasAudio === 'boolean' ? { hasAudio: a.gifMeta.hasAudio } : {}),
+              },
+            }
+          : {}),
+        ...(typeof a.duration === 'number' && Number.isFinite(a.duration) ? { duration: Math.max(0, Math.round(a.duration * 10) / 10) } : {}),
+        ...(Array.isArray(a.waveform)
+          ? { waveform: a.waveform.slice(0, 64).map((n: unknown) => Math.max(0.05, Math.min(1, Number(n) || 0.2))) }
+          : {}),
+      };
+    });
   }
 
   if (message.groundingLinks && Array.isArray(message.groundingLinks) && message.groundingLinks.length > 0) {
@@ -419,28 +610,12 @@ export async function getConversationMessages(convId: string): Promise<Message[]
   try {
     const q = query(
       collection(db, 'conversations', convId, 'messages'),
-      orderBy('createdAt', 'asc')
+      limit(300)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((docSnap) => {
-      const data = docSnap.data();
-      return {
-        id: docSnap.id,
-        conversationId: data.conversationId,
-        userId: data.userId,
-        role: data.role,
-        content: data.content || '',
-        model: data.model,
-        mode: data.mode,
-        imageUri: data.imageUri,
-        attachments: data.attachments,
-        groundingLinks: data.groundingLinks,
-        thinkingProcess: data.thinkingProcess,
-        audioUri: data.audioUri,
-        launchAction: data.launchAction,
-        createdAt: data.createdAt,
-      };
-    });
+    return snap.docs
+      .map((docSnap) => normalizeFirestoreMessage(docSnap.id, convId, docSnap.data()))
+      .sort((a, b) => getSortableTimestampMs(a.createdAt) - getSortableTimestampMs(b.createdAt));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, collPath);
     return [];
@@ -891,12 +1066,31 @@ export async function saveUserSettingsToCloud(
   }
 }
 
+export type BridgeSyncDirection =
+  | 'bidirectional'
+  | 'web-to-android'
+  | 'android-to-web'
+  | 'web_to_android'
+  | 'android_to_web';
+
 // Trigger Shared Backend two-way bridge between Website DB and Android DB
 export async function syncWithAndroidBridge(
-  direction: 'bidirectional' | 'web_to_android' | 'android_to_web' = 'bidirectional'
+  options: BridgeSyncDirection | { direction?: BridgeSyncDirection; conversationId?: string; limit?: number } = 'bidirectional'
 ): Promise<Record<string, any> | null> {
   const currentUser = auth.currentUser;
   if (!currentUser) return null;
+
+  const rawDirection = typeof options === 'string' ? options : options?.direction || 'bidirectional';
+  const normalizedDirection =
+    rawDirection === 'web_to_android'
+      ? 'web-to-android'
+      : rawDirection === 'android_to_web'
+      ? 'android-to-web'
+      : rawDirection;
+  const conversationId =
+    typeof options === 'object' && options?.conversationId ? options.conversationId : undefined;
+  const syncLimit =
+    typeof options === 'object' && typeof options?.limit === 'number' ? options.limit : 25;
 
   try {
     const idToken = await currentUser.getIdToken();
@@ -908,7 +1102,11 @@ export async function syncWithAndroidBridge(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
-      body: JSON.stringify({ direction, limit: 20 }),
+      body: JSON.stringify({
+        direction: normalizedDirection,
+        limit: syncLimit,
+        ...(conversationId ? { conversationId } : {}),
+      }),
     });
     if (!response.ok) return null;
     return (await response.json()) as Record<string, any>;

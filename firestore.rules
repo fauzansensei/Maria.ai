@@ -99,7 +99,7 @@ service cloud.firestore {
     // Message Validation
     function isValidMessage(data) {
       return data.keys().hasAll(['id', 'conversationId', 'userId', 'role', 'content', 'createdAt']) &&
-             data.keys().hasOnly(['id', 'conversationId', 'userId', 'role', 'content', 'model', 'mode', 'imageUri', 'thinkingProcess', 'groundingLinks', 'attachments', 'audioUri', 'createdAt', 'editedAt']) &&
+             data.keys().hasOnly(['id', 'conversationId', 'userId', 'role', 'content', 'model', 'mode', 'imageUri', 'videoUri', 'thinkingProcess', 'groundingLinks', 'attachments', 'audioUri', 'createdAt', 'editedAt']) &&
              data.userId == request.auth.uid &&
              isValidId(data.id) &&
              isValidId(data.conversationId) &&
@@ -111,6 +111,7 @@ service cloud.firestore {
              (!('mode' in data) || data.mode == null || (data.mode is string && data.mode.size() <= 50)) &&
              (!('thinkingProcess' in data) || data.thinkingProcess == null || (data.thinkingProcess is string && data.thinkingProcess.size() <= 50000)) &&
              (!('imageUri' in data) || data.imageUri == null || (data.imageUri is string && data.imageUri.size() <= 5000)) &&
+             (!('videoUri' in data) || data.videoUri == null || (data.videoUri is string && data.videoUri.size() <= 5000)) &&
              (!('audioUri' in data) || data.audioUri == null || (data.audioUri is string && data.audioUri.size() <= 50000)) &&
              (!('attachments' in data) || data.attachments == null || (data.attachments is list && data.attachments.size() <= 10 && (data.attachments.size() == 0 || data.attachments[0] is map))) &&
              (!('groundingLinks' in data) || data.groundingLinks == null || (data.groundingLinks is list && data.groundingLinks.size() <= 20 && (data.groundingLinks.size() == 0 || data.groundingLinks[0] is map)));
@@ -286,7 +287,7 @@ service cloud.firestore {
                       incoming().id == existing().id &&
                       (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
                       incoming().editedAt == request.time &&
-                      incoming().diff(existing()).affectedKeys().hasOnly(['content', 'editedAt']);
+                      incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUri', 'videoUri', 'audioUri', 'attachments', 'groundingLinks', 'thinkingProcess', 'editedAt']);
 
         allow delete: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
                       (

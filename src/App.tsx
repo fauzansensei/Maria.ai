@@ -244,6 +244,8 @@ function AppContent() {
   }, [settings]);
   const settingsCloudSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const applyingRemoteSettingsRef = useRef(false);
+  const lastBridgeSyncAtRef = useRef<number>(0);
+  const lastConvBridgeSyncRef = useRef<Record<string, number>>({});
 
   const handleUpdateSettings = (patch: Partial<UserSettings>) => {
     const updated: UserSettings = { ...settingsRef.current, ...patch };
@@ -655,6 +657,7 @@ function AppContent() {
 
     let active = true;
     let unsubSettings = () => {};
+    let removeFocusListeners = () => {};
     const currentUid = user.uid;
 
     getFirestoreService()
@@ -687,14 +690,30 @@ function AppContent() {
           }
         );
 
-        try {
-          const bridgeSessionKey = `maria_sdk_bridge_synced_${currentUid}`;
-          if (!sessionStorage.getItem(bridgeSessionKey)) {
-            sessionStorage.setItem(bridgeSessionKey, '1');
-            fs.syncWithAndroidBridge('bidirectional').catch(() => {});
-          }
-        } catch {
-          // Ignore sessionStorage restrictions in private contexts
+        const triggerBridgePull = (force: boolean = false) => {
+          if (!active) return;
+          const now = Date.now();
+          if (!force && now - lastBridgeSyncAtRef.current < 15000) return;
+          lastBridgeSyncAtRef.current = now;
+          fs.syncWithAndroidBridge({
+            direction: force ? 'bidirectional' : 'android-to-web',
+            limit: 25,
+          }).catch(() => {});
+        };
+
+        triggerBridgePull(true);
+
+        const onFocusOrVisible = () => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          triggerBridgePull(false);
+        };
+        if (typeof window !== 'undefined') {
+          window.addEventListener('focus', onFocusOrVisible);
+          document.addEventListener('visibilitychange', onFocusOrVisible);
+          removeFocusListeners = () => {
+            window.removeEventListener('focus', onFocusOrVisible);
+            document.removeEventListener('visibilitychange', onFocusOrVisible);
+          };
         }
       })
       .catch((err) => {
@@ -704,6 +723,7 @@ function AppContent() {
     return () => {
       active = false;
       unsubSettings();
+      removeFocusListeners();
       if (settingsCloudSyncTimerRef.current) {
         clearTimeout(settingsCloudSyncTimerRef.current);
         settingsCloudSyncTimerRef.current = null;
@@ -759,6 +779,17 @@ function AppContent() {
     getFirestoreService()
       .then((fs) => {
         if (!active) return;
+        if (activeConvId !== 'guest_conv') {
+          const now = Date.now();
+          if (now - (lastConvBridgeSyncRef.current[activeConvId] || 0) > 8000) {
+            lastConvBridgeSyncRef.current[activeConvId] = now;
+            fs.syncWithAndroidBridge({
+              direction: 'android-to-web',
+              conversationId: activeConvId,
+              limit: 25,
+            }).catch(() => {});
+          }
+        }
         unsubscribe = fs.subscribeMessages(
           activeConvId,
           (msgs) => {
@@ -1733,9 +1764,12 @@ function AppContent() {
               mimeType: a.mimeType,
               type: a.type,
               previewUrl: a.previewUrl,
+              ...(a.originalUrl && /^https?:\/\//i.test(a.originalUrl) ? { originalUrl: a.originalUrl } : {}),
               ...(typeof a.duration === 'number' ? { duration: a.duration } : {}),
               ...(Array.isArray(a.waveform) ? { waveform: a.waveform } : {}),
               ...(a.fileUri ? { fileUri: a.fileUri } : {}),
+              ...(a.isGif ? { isGif: true } : {}),
+              ...(a.gifMeta ? { gifMeta: a.gifMeta } : {}),
             })),
           }).catch((persistErr) => {
             console.warn('User message Firestore sync warning:', persistErr);

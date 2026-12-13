@@ -94,6 +94,19 @@ async function copyTextSafely(value: string): Promise<boolean> {
   }
 }
 
+const getPublicRemoteMediaUrl = (att?: { originalUrl?: string; fileUri?: string }): string => {
+  if (!att) return '';
+  if (typeof att.originalUrl === 'string' && att.originalUrl) return att.originalUrl;
+  if (
+    typeof att.fileUri === 'string' &&
+    /^https?:\/\//i.test(att.fileUri) &&
+    !att.fileUri.includes('generativelanguage.googleapis.com')
+  ) {
+    return att.fileUri;
+  }
+  return '';
+};
+
 // Subcomponent to resolve and display the 100% full original resolution image
 const HighResImage: React.FC<{
   img: MediaAttachment;
@@ -102,7 +115,7 @@ const HighResImage: React.FC<{
 }> = ({ img, onOpenLightbox, className = '' }) => {
   const [resolvedUrl, setResolvedUrl] = useState<string>(() => {
     return (
-      img.originalUrl ||
+      getPublicRemoteMediaUrl(img) ||
       getOriginalMedia(img.id) ||
       getOriginalMedia(img.name) ||
       (img.base64Data ? `data:${img.mimeType || 'image/jpeg'};base64,${img.base64Data}` : '') ||
@@ -124,15 +137,21 @@ const HighResImage: React.FC<{
       if (blobUrl && isMounted) {
         setResolvedUrl(blobUrl);
         setLoadError(false);
-      } else if (!resolvedUrl && (img.previewUrl || img.base64Data) && isMounted) {
-        setResolvedUrl(img.previewUrl || (img.base64Data ? `data:${img.mimeType || 'image/jpeg'};base64,${img.base64Data}` : ''));
-        setLoadError(false);
+      } else if (!resolvedUrl && isMounted) {
+        const remoteOrInline =
+          getPublicRemoteMediaUrl(img) ||
+          img.previewUrl ||
+          (img.base64Data ? `data:${img.mimeType || 'image/jpeg'};base64,${img.base64Data}` : '');
+        if (remoteOrInline) {
+          setResolvedUrl(remoteOrInline);
+          setLoadError(false);
+        }
       }
     })();
     return () => {
       isMounted = false;
     };
-  }, [img.id, img.name, img.previewUrl, img.base64Data, resolvedUrl]);
+  }, [img.id, img.name, img.previewUrl, img.originalUrl, img.fileUri, img.base64Data, img.mimeType, resolvedUrl]);
 
   if (loadError || !resolvedUrl) {
     return (
@@ -297,11 +316,16 @@ const HighResVideoGif: React.FC<{
 }> = ({ vid, onOpenLightbox, onShare }) => {
   const [resolvedUrl, setResolvedUrl] = useState<string>(() => {
     const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
+    const previewVideoUrl =
+      vid.previewUrl && (/^https?:\/\//i.test(vid.previewUrl) || vid.previewUrl.startsWith('data:video/'))
+        ? vid.previewUrl
+        : '';
     return (
-      vid.originalUrl ||
+      getPublicRemoteMediaUrl(vid) ||
       getOriginalMedia(vid.id) ||
       getOriginalMedia(vid.name) ||
       (cachedB64 ? `data:${vid.mimeType || 'video/mp4'};base64,${cachedB64}` : '') ||
+      previewVideoUrl ||
       ''
     );
   });
@@ -317,15 +341,19 @@ const HighResVideoGif: React.FC<{
         setResolvedUrl(blobUrl);
       } else if (!resolvedUrl && mounted) {
         const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
-        if (cachedB64) {
-          setResolvedUrl(`data:${vid.mimeType || 'video/mp4'};base64,${cachedB64}`);
+        const fallbackUrl =
+          getPublicRemoteMediaUrl(vid) ||
+          (cachedB64 ? `data:${vid.mimeType || 'video/mp4'};base64,${cachedB64}` : '') ||
+          (vid.previewUrl && (/^https?:\/\//i.test(vid.previewUrl) || vid.previewUrl.startsWith('data:video/')) ? vid.previewUrl : '');
+        if (fallbackUrl) {
+          setResolvedUrl(fallbackUrl);
         }
       }
     })();
     return () => {
       mounted = false;
     };
-  }, [vid.id, vid.name, vid.base64Data, vid.mimeType, resolvedUrl]);
+  }, [vid.id, vid.name, vid.base64Data, vid.mimeType, vid.originalUrl, vid.fileUri, vid.previewUrl, resolvedUrl]);
 
   const detectAudioPresence = () => {
     const el = videoRef.current as any;
@@ -1445,7 +1473,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
     });
   }, [message.id]);
 
-  const isModel = message.role === 'model';
+  const isModel = message.role === 'model' || (message.role as string) === 'assistant';
   const isThisSpeaking =
     speechState.isSpeaking && speechState.activeMessageId === message.id;
   const isThisLoading =
@@ -1488,7 +1516,13 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   const formattedTimestamp = useMemo(() => {
     try {
       const raw = message.createdAt;
-      const date = raw?.toDate ? raw.toDate() : raw ? new Date(raw) : new Date();
+      const date = raw?.toDate
+        ? raw.toDate()
+        : typeof raw?.seconds === 'number'
+        ? new Date(raw.seconds * 1000)
+        : raw
+        ? new Date(raw)
+        : new Date();
       if (isNaN(date.getTime())) return isEn ? 'Just now' : 'Baru saja';
       return date.toLocaleString(isEn ? 'en-US' : 'id-ID', {
         weekday: 'long',
@@ -1501,18 +1535,18 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   }, [message.createdAt, isEn]);
 
   const formattedUserContent = useMemo(
-    () => (message.role === 'user' ? autoFormatMarkdown(message.content) : ''),
-    [message.role, message.content]
+    () => (!isModel ? autoFormatMarkdown(message.content) : ''),
+    [isModel, message.content]
   );
 
   const sanitizedDisplayedModelText = useMemo(
-    () => (message.role === 'model' ? sanitizeModelText(displayedContent) : ''),
-    [message.role, displayedContent]
+    () => (isModel ? sanitizeModelText(displayedContent) : ''),
+    [isModel, displayedContent]
   );
 
   const formattedModelContent = useMemo(
-    () => (message.role === 'model' ? autoFormatMarkdown(sanitizedDisplayedModelText) : ''),
-    [message.role, sanitizedDisplayedModelText]
+    () => (isModel ? autoFormatMarkdown(sanitizedDisplayedModelText) : ''),
+    [isModel, sanitizedDisplayedModelText]
   );
 
   const effectiveSources = useMemo(() => {
@@ -1905,7 +1939,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                   onClick={async (e) => {
                     e.stopPropagation();
                     const bestUrl =
-                      img.originalUrl ||
+                      getPublicRemoteMediaUrl(img) ||
                       getOriginalMedia(img.id) ||
                       getOriginalMedia(img.name) ||
                       (await getOriginalMediaBlob(img.id)) ||
@@ -1948,7 +1982,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                     onClick={async (e) => {
                       e.stopPropagation();
                       const bestUrl =
-                        img.originalUrl ||
+                        getPublicRemoteMediaUrl(img) ||
                         getOriginalMedia(img.id) ||
                         getOriginalMedia(img.name) ||
                         (await getOriginalMediaBlob(img.id)) ||
@@ -1977,7 +2011,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                       onClick={async (e) => {
                         e.stopPropagation();
                         const bestUrl =
-                          img.originalUrl ||
+                          getPublicRemoteMediaUrl(img) ||
                           getOriginalMedia(img.id) ||
                           getOriginalMedia(img.name) ||
                           (await getOriginalMediaBlob(img.id)) ||
@@ -2042,11 +2076,11 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                     key={vid.id}
                     role="button"
                     tabIndex={0}
-                    onClick={async (e) => {
+                      onClick={async (e) => {
                       e.stopPropagation();
                       const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
                       const bestUrl =
-                        vid.originalUrl ||
+                        getPublicRemoteMediaUrl(vid) ||
                         getOriginalMedia(vid.id) ||
                         getOriginalMedia(vid.name) ||
                         (await getOriginalMediaBlob(vid.id)) ||
@@ -2071,6 +2105,14 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                         alt={vid.name}
                         className="w-full h-full object-cover group-hover/vid:scale-105 transition-transform duration-200"
                       />
+                    ) : (getPublicRemoteMediaUrl(vid) || (vid.previewUrl && (vid.previewUrl.startsWith('data:video/') || /^https?:\/\//i.test(vid.previewUrl)))) ? (
+                      <video
+                        src={getPublicRemoteMediaUrl(vid) || vid.previewUrl}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-cover pointer-events-none"
+                      />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center bg-slate-950 text-white">
                         <Film className="w-8 h-8 text-white/50" />
@@ -2082,7 +2124,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                         e.stopPropagation();
                         const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
                         const bestUrl =
-                          vid.originalUrl ||
+                          getPublicRemoteMediaUrl(vid) ||
                           getOriginalMedia(vid.id) ||
                           getOriginalMedia(vid.name) ||
                           (await getOriginalMediaBlob(vid.id)) ||
@@ -2153,7 +2195,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                       type="button"
                       onClick={async () => {
                         const bestUrl =
-                          file.originalUrl ||
+                          getPublicRemoteMediaUrl(file) ||
                           getOriginalMedia(file.id) ||
                           getOriginalMedia(file.name) ||
                           (await getOriginalMediaBlob(file.id)) ||
@@ -2163,7 +2205,12 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                         if (!bestUrl) return;
                         const a = document.createElement('a');
                         a.href = bestUrl;
-                        a.download = file.name || 'berkas';
+                        if (/^https?:\/\//i.test(bestUrl)) {
+                          a.target = '_blank';
+                          a.rel = 'noopener noreferrer';
+                        } else {
+                          a.download = file.name || 'berkas';
+                        }
                         document.body.appendChild(a);
                         a.click();
                         document.body.removeChild(a);
@@ -2726,6 +2773,212 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                     <span className="hidden sm:inline">{isEn ? 'Zoom' : 'Perbesar'}</span>
                   </button>
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Synced or Model Media Attachments (Images, GIFs, Videos, Files, Audio) */}
+        {(images.length > 0 || videos.length > 0 || files.length > 0) && (
+          <div className="my-2.5 flex flex-col gap-2 max-w-lg">
+            {images.length > 0 && (
+              <div className={`grid gap-1.5 ${images.length === 1 ? 'grid-cols-1 max-w-[300px]' : 'grid-cols-2 max-w-[340px]'}`}>
+                {images.map((img) => {
+                  const isGifImg = Boolean(
+                    img.isGif ||
+                      img.mimeType === 'image/gif' ||
+                      /\.gif(\?|$)/i.test(img.name || '')
+                  );
+                  return (
+                    <div
+                      key={img.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const bestUrl =
+                          getPublicRemoteMediaUrl(img) ||
+                          getOriginalMedia(img.id) ||
+                          getOriginalMedia(img.name) ||
+                          (await getOriginalMediaBlob(img.id)) ||
+                          (await getOriginalMediaBlob(img.name)) ||
+                          (img.base64Data ? `data:${img.mimeType || 'image/jpeg'};base64,${img.base64Data}` : '') ||
+                          img.previewUrl ||
+                          '';
+                        if (bestUrl) {
+                          setLightboxMedia({
+                            url: bestUrl,
+                            type: 'image',
+                            name: img.name || (isGifImg ? 'GIF Lampiran' : 'Gambar Lampiran'),
+                            size: img.size,
+                            isGif: isGifImg,
+                          });
+                        }
+                      }}
+                      className="relative rounded-2xl overflow-hidden cursor-pointer group/img border border-slate-200/80 dark:border-slate-700/70 bg-black/5 hover:opacity-95 transition-all shadow-sm"
+                    >
+                      <HighResImage
+                        img={img}
+                        onOpenLightbox={(url) =>
+                          setLightboxMedia({
+                            url,
+                            type: 'image',
+                            name: img.name || (isGifImg ? 'GIF Lampiran' : 'Gambar Lampiran'),
+                            size: img.size,
+                            isGif: isGifImg,
+                          })
+                        }
+                        className="w-full max-h-72 object-cover"
+                      />
+                      {isGifImg && (
+                        <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[10px] font-bold tracking-wider uppercase pointer-events-none">
+                          GIF
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {videos.length > 0 && (
+              <div className={`grid gap-1.5 ${videos.length === 1 ? 'grid-cols-1 max-w-[320px]' : 'grid-cols-2 max-w-[360px]'}`}>
+                {videos.map((vid) =>
+                  vid.isGif || /\.gifv(\?|$)/i.test(vid.name || '') ? (
+                    <HighResVideoGif
+                      key={vid.id}
+                      vid={vid}
+                      onOpenLightbox={(url) =>
+                        setLightboxMedia({
+                          url,
+                          type: 'video',
+                          name: vid.name || 'GIF Lampiran',
+                          size: vid.size,
+                          isGif: true,
+                        })
+                      }
+                      onShare={(url) =>
+                        handleDirectShareMedia({
+                          url,
+                          type: 'video',
+                          name: vid.name || 'GIF Lampiran',
+                          isGif: true,
+                        })
+                      }
+                    />
+                  ) : (
+                    <div
+                      key={vid.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const cachedB64 = vid.base64Data || getMediaBase64(vid.id) || getMediaBase64(vid.name);
+                        const bestUrl =
+                          getPublicRemoteMediaUrl(vid) ||
+                          getOriginalMedia(vid.id) ||
+                          getOriginalMedia(vid.name) ||
+                          (await getOriginalMediaBlob(vid.id)) ||
+                          (await getOriginalMediaBlob(vid.name)) ||
+                          (cachedB64 ? `data:${vid.mimeType || 'video/mp4'};base64,${cachedB64}` : '') ||
+                          vid.previewUrl ||
+                          '';
+                        if (bestUrl) {
+                          setLightboxMedia({
+                            url: bestUrl,
+                            type: 'video',
+                            name: vid.name || 'Video Lampiran',
+                            size: vid.size,
+                          });
+                        }
+                      }}
+                      className="relative rounded-2xl overflow-hidden cursor-pointer group/vid border border-slate-200/80 dark:border-slate-700/70 aspect-video bg-slate-900 transition-all shadow-sm flex items-center justify-center"
+                    >
+                      {vid.previewUrl && vid.previewUrl.startsWith('data:image/') ? (
+                        <img
+                          src={vid.previewUrl}
+                          alt={vid.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (getPublicRemoteMediaUrl(vid) || (vid.previewUrl && (vid.previewUrl.startsWith('data:video/') || /^https?:\/\//i.test(vid.previewUrl)))) ? (
+                        <video
+                          src={getPublicRemoteMediaUrl(vid) || vid.previewUrl}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="w-full h-full object-cover pointer-events-none"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-slate-950 text-white">
+                          <Film className="w-8 h-8 text-white/50" />
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-black/25 flex items-center justify-center">
+                        <div className="w-10 h-10 rounded-full bg-white/95 text-slate-900 flex items-center justify-center shadow-md">
+                          <Play className="w-4 h-4 ml-0.5 fill-current" />
+                        </div>
+                      </div>
+                      <div className="absolute bottom-1.5 left-2 right-2 flex items-center justify-between text-white text-[10px] font-medium bg-black/75 px-2 py-0.5 rounded-md truncate">
+                        <span className="truncate">{vid.name}</span>
+                        {vid.size ? <span className="shrink-0 ml-1.5 opacity-90">{formatBytes(vid.size)}</span> : null}
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+
+            {files.length > 0 && (
+              <div className="flex flex-col gap-1.5 w-full max-w-[300px]">
+                {files.map((file) => (
+                  <div
+                    key={file.id}
+                    className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-slate-100 dark:bg-[#1e2028] border border-slate-200 dark:border-[#2c2f3b] shadow-2xs text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 dark:text-white truncate max-w-[170px]">
+                          {file.name}
+                        </div>
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                          {formatBytes(file.size)} · {file.name.split('.').pop()?.toUpperCase() || 'Berkas'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const bestUrl =
+                          getPublicRemoteMediaUrl(file) ||
+                          getOriginalMedia(file.id) ||
+                          getOriginalMedia(file.name) ||
+                          (await getOriginalMediaBlob(file.id)) ||
+                          (await getOriginalMediaBlob(file.name)) ||
+                          (file.base64Data ? `data:${file.mimeType || 'application/octet-stream'};base64,${file.base64Data}` : '') ||
+                          file.previewUrl;
+                        if (!bestUrl) return;
+                        const a = document.createElement('a');
+                        a.href = bestUrl;
+                        if (/^https?:\/\//i.test(bestUrl)) {
+                          a.target = '_blank';
+                          a.rel = 'noopener noreferrer';
+                        } else {
+                          a.download = file.name || 'berkas';
+                        }
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                      }}
+                      title={isEn ? 'Download file' : 'Unduh berkas'}
+                      className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>

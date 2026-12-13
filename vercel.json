@@ -102,7 +102,19 @@
       "destination": "/cookies.html"
     },
     {
+      "source": "/kebijakan-cookies",
+      "destination": "/cookies.html"
+    },
+    {
       "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/ketentuan-layanan",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/tos",
       "destination": "/terms.html"
     },
     {
@@ -110,7 +122,19 @@
       "destination": "/help.html"
     },
     {
+      "source": "/bantuan",
+      "destination": "/help.html"
+    },
+    {
+      "source": "/faq",
+      "destination": "/help.html"
+    },
+    {
       "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/kebijakan-privasi",
       "destination": "/privacy.html"
     },
     {

@@ -7,10 +7,10 @@
 - A user can only create a conversation if `request.resource.data.userId == request.auth.uid`, valid document IDs (`isValidId`) are used, and server timestamps (`request.time`) match.
 - Messages at `/conversations/{conversationId}/messages/{messageId}` enforce a strict Master Gate: the parent conversation document MUST exist (`exists(...)`) and belong to `request.auth.uid` for `list` and `create`, preventing orphaned or hijacked subcollection access on nonexistent/foreign conversation IDs.
 - Updates to conversations only allow modifying `title`, `mode`, `model`, and `updatedAt` (`== request.time`). `userId`, `id`, and `createdAt` are immutable.
-- Updates to messages only allow the owner to update `content` and `editedAt` (`== request.time`) while preserving `userId`, `conversationId`, `id`, and `createdAt`.
+- Updates to messages only allow the owner to update `content`, `imageUri`, `videoUri`, `audioUri`, `attachments`, `groundingLinks`, `thinkingProcess`, and `editedAt` (`== request.time`) while preserving `userId`, `conversationId`, `id`, and `createdAt`.
 - Library items and archived chat snapshots at `/users/{userId}/library/{itemId}` are strictly isolated to `request.auth.uid == userId`, validated by `isValidLibraryItem`, and decoupled from `/conversations/{conversationId}`.
 - Cross-platform synced settings at `/users/{userId}/sync/{syncDocId}` (specifically `settings`) are strictly restricted to `request.auth.uid == userId`, enforce `isValidUserSyncSettings` key allowlists, immutable `id`/`userId`/`createdAt`, and server `request.time` timestamps.
-- Denial of Wallet & Injection guards: String and array lengths are strictly constrained (`content` <= 50,000 chars, `previewUrl` <= 220,000 chars, `title` <= 200 chars, IDs <= 128 chars matching `^[a-zA-Z0-9_-]+$`, `attachments` <= 10, `groundingLinks` <= 20).
+- Denial of Wallet & Injection guards: String and array lengths are strictly constrained (`content` <= 50,000 chars, `imageUri` <= 5,000 chars, `videoUri` <= 5,000 chars, `previewUrl` <= 220,000 chars, `title` <= 200 chars, IDs <= 128 chars matching `^[a-zA-Z0-9_-]+$`, `attachments` <= 10, `groundingLinks` <= 20).
 
 ## 2. Dirty Dozen Security Payloads
 1. **Unauthenticated Read User Profile**: Attempting `GET /users/victim123` with `request.auth == null` -> PERMISSION_DENIED

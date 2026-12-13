@@ -44,6 +44,7 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
+import { getExternalLegalDocUrl, handleExternalLegalDocClick, LegalDocPath } from '../lib/externalDocs.ts';
 import { UserSettings, UserMemory, Conversation, Message, MemorySummarySection } from '../types/index.ts';
 import {
   DEFAULT_SETTINGS,
@@ -4769,37 +4770,40 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                     <Sliders className={`w-4 h-4 ${isDark ? 'text-neutral-500' : 'text-slate-400'}`} />
                   </div>
 
-                  {[
-                    {
-                      label: isEn ? 'Help Center' : 'Pusat Bantuan',
-                      desc: isEn ? 'Usage guides and common troubleshooting.' : 'Panduan penggunaan & tanya jawab umum.',
-                      href: '/help.html',
-                    },
-                    {
-                      label: isEn ? 'Terms of Service' : 'Ketentuan Layanan',
-                      desc: isEn ? 'User agreement and platform guidelines.' : 'Aturan penggunaan layanan Maria AI.',
-                      href: '/terms.html',
-                    },
-                    {
-                      label: isEn ? 'Privacy Policy' : 'Kebijakan Privasi',
-                      desc: isEn ? 'How your data and chats are handled.' : 'Transparansi pengelolaan data dan percakapan.',
-                      href: '/privacy.html',
-                    },
-                    {
-                      label: isEn ? 'Cookie Policy' : 'Kebijakan Cookie',
-                      desc: isEn ? 'Local session and zero-ad cookie transparency.' : 'Informasi sesi lokal & bebas cookie iklan.',
-                      href: '/cookies.html',
-                    },
-                  ].map((docItem) => (
-                    <div key={docItem.href} className="py-3 flex items-center justify-between gap-4">
+                  {(
+                    [
+                      {
+                        label: isEn ? 'Help Center' : 'Pusat Bantuan',
+                        desc: isEn ? 'Usage guides and common troubleshooting.' : 'Panduan penggunaan & tanya jawab umum.',
+                        path: '/help.html' as LegalDocPath,
+                      },
+                      {
+                        label: isEn ? 'Terms of Service' : 'Ketentuan Layanan',
+                        desc: isEn ? 'User agreement and platform guidelines.' : 'Aturan penggunaan layanan Maria AI.',
+                        path: '/terms.html' as LegalDocPath,
+                      },
+                      {
+                        label: isEn ? 'Privacy Policy' : 'Kebijakan Privasi',
+                        desc: isEn ? 'How your data and chats are handled.' : 'Transparansi pengelolaan data dan percakapan.',
+                        path: '/privacy.html' as LegalDocPath,
+                      },
+                      {
+                        label: isEn ? 'Cookie Policy' : 'Kebijakan Cookie',
+                        desc: isEn ? 'Local session and zero-ad cookie transparency.' : 'Informasi sesi lokal & bebas cookie iklan.',
+                        path: '/cookies.html' as LegalDocPath,
+                      },
+                    ]
+                  ).map((docItem) => (
+                    <div key={docItem.path} className="py-3 flex items-center justify-between gap-4">
                       <div className="min-w-0">
                         <div className={titleCls}>{docItem.label}</div>
                         <div className={descCls}>{docItem.desc}</div>
                       </div>
                       <a
-                        href={docItem.href}
+                        href={getExternalLegalDocUrl(docItem.path)}
+                        onClick={(e) => handleExternalLegalDocClick(e, docItem.path)}
                         target="_blank"
-                        rel="noopener noreferrer"
+                        rel="external noopener noreferrer"
                         className={`${actionBtnCls} inline-flex items-center gap-1`}
                       >
                         <span>{isEn ? 'Open' : 'Buka'}</span>

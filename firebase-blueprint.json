@@ -126,6 +126,11 @@
           "maxLength": 5000,
           "description": "Optional generated image or uploaded image"
         },
+        "videoUri": {
+          "type": "string",
+          "maxLength": 5000,
+          "description": "Optional generated or uploaded video URI"
+        },
         "thinkingProcess": {
           "type": "string",
           "maxLength": 50000,

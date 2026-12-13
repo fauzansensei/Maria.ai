@@ -365,7 +365,7 @@ async function queryUserConversationsRest(
   databaseId: string,
   idToken: string,
   uid: string,
-  limitCount: number = 25
+  limitCount: number = 40
 ): Promise<{ items: Record<string, any>[]; error?: string }> {
   const base = firestoreBaseUrl(projectId, databaseId);
   const url = `${base}:runQuery`;
@@ -381,7 +381,7 @@ async function queryUserConversationsRest(
             value: { stringValue: uid },
           },
         },
-        limit: Math.min(40, Math.max(1, limitCount)),
+        limit: Math.min(100, Math.max(40, limitCount)),
       },
     }),
   });
@@ -390,8 +390,12 @@ async function queryUserConversationsRest(
   const items = rows
     .map((r: any) => (r?.document ? fromFirestoreDoc(r.document) : null))
     .filter(Boolean) as Record<string, any>[];
-  items.sort((a, b) => toIsoMillis(b.updatedAt) - toIsoMillis(a.updatedAt));
-  return { items };
+  items.sort(
+    (a, b) =>
+      Math.max(toIsoMillis(b.updatedAt), toIsoMillis(b.createdAt)) -
+      Math.max(toIsoMillis(a.updatedAt), toIsoMillis(a.createdAt))
+  );
+  return { items: items.slice(0, Math.min(60, Math.max(1, limitCount))) };
 }
 
 async function upsertDocWithServerTimeRest(
@@ -405,6 +409,7 @@ async function upsertDocWithServerTimeRest(
     updateFieldMask?: string[];
     setCreatedAt?: boolean;
     setUpdatedAt?: boolean;
+    setEditedAt?: boolean;
   }
 ): Promise<{ ok: boolean; error?: string }> {
   const fullDocName = `projects/${projectId}/databases/${databaseId}/documents/${segments.join('/')}`;
@@ -421,6 +426,9 @@ async function upsertDocWithServerTimeRest(
   }
   if (options.setUpdatedAt) {
     updateTransforms.push({ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' });
+  }
+  if (options.setEditedAt) {
+    updateTransforms.push({ fieldPath: 'editedAt', setToServerValue: 'REQUEST_TIME' });
   }
 
   const writeOp: Record<string, any> = {
@@ -465,17 +473,62 @@ export async function pullDatabaseSnapshot(
   databaseId: string,
   idToken: string,
   uid: string,
-  options?: { limit?: number; includeMessages?: boolean }
+  options?: { limit?: number; includeMessages?: boolean; conversationId?: string }
 ): Promise<DatabaseSyncSnapshot> {
   const limitCount = Math.min(40, Math.max(1, options?.limit ?? 20));
   const includeMessages = options?.includeMessages !== false;
+  const targetConvId = options?.conversationId ? sanitizeFirestoreDocId(options.conversationId) : '';
   const warnings: string[] = [];
+
+  if (targetConvId) {
+    const convDocRes = await getDocRest(projectId, databaseId, idToken, ['conversations', targetConvId]);
+    if (convDocRes.error) warnings.push(`conversation(${targetConvId}): ${convDocRes.error}`);
+    const conversations = convDocRes.exists && convDocRes.data ? [convDocRes.data] : [];
+    const messagesByConversation: Record<string, Record<string, any>[]> = {};
+
+    if (includeMessages) {
+      const msgRes = await listCollectionRest(
+        projectId,
+        databaseId,
+        idToken,
+        ['conversations', targetConvId],
+        'messages',
+        100
+      );
+      if (msgRes.error) {
+        warnings.push(`messages(${targetConvId}): ${msgRes.error}`);
+      } else {
+        msgRes.items.sort(
+          (a, b) =>
+            Math.max(toIsoMillis(a.createdAt), toIsoMillis(a.timestamp)) -
+            Math.max(toIsoMillis(b.createdAt), toIsoMillis(b.timestamp))
+        );
+        messagesByConversation[targetConvId] = msgRes.items;
+      }
+    }
+
+    const reachable =
+      warnings.length === 0 ||
+      convDocRes.exists ||
+      !warnings.some((w) => w.includes('PERMISSION_DENIED') || w.includes('NOT_FOUND'));
+
+    return {
+      databaseId,
+      reachable,
+      warnings,
+      profile: null,
+      settings: null,
+      conversations,
+      messagesByConversation,
+      library: [],
+    };
+  }
 
   const [profileRes, settingsRes, convRes, libRes] = await Promise.all([
     getDocRest(projectId, databaseId, idToken, ['users', uid]),
     getDocRest(projectId, databaseId, idToken, ['users', uid, 'sync', 'settings']),
     queryUserConversationsRest(projectId, databaseId, idToken, uid, limitCount),
-    listCollectionRest(projectId, databaseId, idToken, ['users', uid], 'library', 40),
+    listCollectionRest(projectId, databaseId, idToken, ['users', uid], 'library', 50),
   ]);
 
   if (profileRes.error) warnings.push(`profile(${databaseId}): ${profileRes.error}`);
@@ -486,20 +539,24 @@ export async function pullDatabaseSnapshot(
   const messagesByConversation: Record<string, Record<string, any>[]> = {};
   if (includeMessages && convRes.items.length > 0) {
     await Promise.all(
-      convRes.items.slice(0, 20).map(async (conv) => {
+      convRes.items.slice(0, 30).map(async (conv) => {
         const msgRes = await listCollectionRest(
           projectId,
           databaseId,
           idToken,
           ['conversations', conv.id],
           'messages',
-          60
+          100
         );
         if (msgRes.error) {
           warnings.push(`messages(${conv.id}): ${msgRes.error}`);
           return;
         }
-        msgRes.items.sort((a, b) => toIsoMillis(a.createdAt) - toIsoMillis(b.createdAt));
+        msgRes.items.sort(
+          (a, b) =>
+            Math.max(toIsoMillis(a.createdAt), toIsoMillis(a.timestamp)) -
+            Math.max(toIsoMillis(b.createdAt), toIsoMillis(b.timestamp))
+        );
         messagesByConversation[conv.id] = msgRes.items;
       })
     );
@@ -541,6 +598,252 @@ export interface SyncWriteSummary {
   messagesWritten: number;
   libraryWritten: number;
   warnings: string[];
+}
+
+function sanitizeFirestoreDocId(raw: unknown): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 128);
+  return /^[a-zA-Z0-9_-]{1,128}$/.test(cleaned) ? cleaned : '';
+}
+
+function normalizeMessageRole(rawRole: unknown): 'user' | 'model' | 'system' {
+  const r = String(rawRole || '').trim().toLowerCase();
+  if (r === 'model' || r === 'assistant' || r === 'ai' || r === 'maria') return 'model';
+  if (r === 'system') return 'system';
+  return 'user';
+}
+
+function inferAttachmentType(
+  rawType: unknown,
+  mimeType: string,
+  name: string,
+  previewOrUrl: string
+): 'image' | 'video' | 'audio' | 'file' {
+  if (rawType === 'image' || rawType === 'video' || rawType === 'audio' || rawType === 'file') {
+    return rawType;
+  }
+  const m = mimeType.toLowerCase();
+  const n = name.toLowerCase();
+  const p = previewOrUrl.toLowerCase();
+  if (m.startsWith('image/') || p.startsWith('data:image/') || /\.(png|jpe?g|gif|webp|bmp|avif)(\?|$)/i.test(n)) {
+    return 'image';
+  }
+  if (m.startsWith('video/') || p.startsWith('data:video/') || /\.(mp4|webm|mov|m4v|mkv|avi)(\?|$)/i.test(n)) {
+    return 'video';
+  }
+  if (m.startsWith('audio/') || p.startsWith('data:audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|opus)(\?|$)/i.test(n)) {
+    return 'audio';
+  }
+  return 'file';
+}
+
+function normalizeMessageMediaForFirestore(
+  msg: Record<string, any>,
+  msgId: string
+): {
+  attachments?: Record<string, any>[];
+  imageUri?: string;
+  videoUri?: string;
+  audioUri?: string;
+  groundingLinks?: Record<string, any>[];
+} {
+  const rawList: any[] = [];
+  if (Array.isArray(msg.attachments)) rawList.push(...msg.attachments);
+  if (Array.isArray(msg.files)) rawList.push(...msg.files);
+  if (Array.isArray(msg.images)) {
+    for (const item of msg.images) {
+      rawList.push(typeof item === 'string' ? { type: 'image', previewUrl: item, originalUrl: item } : { type: 'image', ...item });
+    }
+  }
+  if (Array.isArray(msg.videos)) {
+    for (const item of msg.videos) {
+      rawList.push(typeof item === 'string' ? { type: 'video', previewUrl: item, originalUrl: item } : { type: 'video', ...item });
+    }
+  }
+  if (typeof msg.image === 'string' && msg.image && msg.image !== msg.imageUri) {
+    rawList.push({ type: 'image', previewUrl: msg.image, originalUrl: msg.image, name: 'Gambar.jpg' });
+  }
+  if (typeof msg.video === 'string' && msg.video && msg.video !== msg.videoUri) {
+    rawList.push({ type: 'video', previewUrl: msg.video, originalUrl: msg.video, name: 'Video.mp4' });
+  }
+
+  let safeImageUri: string | undefined;
+  if (typeof msg.imageUri === 'string' && msg.imageUri.trim()) {
+    const trimmedImg = msg.imageUri.trim();
+    if (trimmedImg.length <= 5000) {
+      safeImageUri = trimmedImg;
+    } else {
+      rawList.unshift({
+        id: `img_${msgId}`,
+        name: trimmedImg.startsWith('data:image/gif') ? 'Animasi.gif' : 'Gambar.jpg',
+        mimeType: trimmedImg.startsWith('data:image/gif') ? 'image/gif' : 'image/jpeg',
+        type: 'image',
+        previewUrl: trimmedImg,
+        isGif: trimmedImg.startsWith('data:image/gif'),
+      });
+    }
+  }
+
+  let safeVideoUri: string | undefined;
+  if (typeof msg.videoUri === 'string' && msg.videoUri.trim()) {
+    const trimmedVid = msg.videoUri.trim();
+    if (trimmedVid.length <= 5000) {
+      safeVideoUri = trimmedVid;
+    }
+    const alreadyHasVideo = rawList.some((r) => r?.type === 'video' || String(r?.mimeType || '').startsWith('video/'));
+    if (!alreadyHasVideo) {
+      rawList.push({
+        id: `vid_${msgId}`,
+        name: 'Video.mp4',
+        mimeType: 'video/mp4',
+        type: 'video',
+        ...(trimmedVid.startsWith('http') ? { originalUrl: trimmedVid } : {}),
+        previewUrl: trimmedVid,
+      });
+    }
+  }
+
+  let safeAudioUri: string | undefined;
+  const rawAudio = typeof msg.audioUri === 'string' ? msg.audioUri.trim() : typeof msg.audio === 'string' ? msg.audio.trim() : '';
+  if (rawAudio && rawAudio.length <= 50000) {
+    safeAudioUri = rawAudio;
+  } else if (rawAudio) {
+    rawList.push({
+      id: `aud_${msgId}`,
+      name: 'Audio.webm',
+      mimeType: 'audio/webm',
+      type: 'audio',
+      previewUrl: rawAudio,
+    });
+  }
+
+  // Keep total serialized attachment payload well under Firestore's 1 MiB document limit
+  let remainingPreviewBudget = 680000;
+  const seenKeys = new Set<string>();
+  const normalizedAttachments: Record<string, any>[] = [];
+
+  for (let i = 0; i < rawList.length && normalizedAttachments.length < 10; i++) {
+    const a = rawList[i];
+    if (!a || typeof a !== 'object') continue;
+
+    const candidateUrl =
+      (typeof a.originalUrl === 'string' && a.originalUrl.trim()) ||
+      (typeof a.url === 'string' && a.url.trim()) ||
+      (typeof a.downloadUrl === 'string' && a.downloadUrl.trim()) ||
+      '';
+    const candidateFileUri = typeof a.fileUri === 'string' ? a.fileUri.trim() : '';
+    let candidatePreview =
+      (typeof a.previewUrl === 'string' && a.previewUrl.trim()) ||
+      (typeof a.dataUrl === 'string' && a.dataUrl.trim()) ||
+      '';
+
+    const rawMime = typeof a.mimeType === 'string' && a.mimeType.trim() ? a.mimeType.trim().slice(0, 64) : '';
+    if (!candidatePreview && typeof a.base64Data === 'string' && a.base64Data.trim()) {
+      const b64 = a.base64Data.trim();
+      candidatePreview = b64.startsWith('data:')
+        ? b64
+        : `data:${rawMime || 'application/octet-stream'};base64,${b64}`;
+    }
+    if (!candidatePreview && candidateUrl) {
+      candidatePreview = candidateUrl;
+    }
+
+    const name = String(a.name || 'Lampiran').trim().slice(0, 128) || 'Lampiran';
+    const attType = inferAttachmentType(a.type, rawMime, name, candidatePreview || candidateUrl);
+    const mimeType =
+      rawMime ||
+      (attType === 'image'
+        ? 'image/jpeg'
+        : attType === 'video'
+        ? 'video/mp4'
+        : attType === 'audio'
+        ? 'audio/webm'
+        : 'application/octet-stream');
+
+    const attId = sanitizeFirestoreDocId(a.id) || `att_${msgId}_${i}`;
+    const dedupKey = `${attType}:${attId}:${name}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+
+    let safePreview = '';
+    if (candidatePreview) {
+      if (candidatePreview.startsWith('http://') || candidatePreview.startsWith('https://')) {
+        safePreview = candidatePreview.slice(0, 4000);
+      } else if (candidatePreview.length <= 200000 && candidatePreview.length <= remainingPreviewBudget) {
+        safePreview = candidatePreview;
+        remainingPreviewBudget -= safePreview.length;
+      }
+    }
+
+    const isGif = Boolean(
+      a.isGif ||
+        mimeType === 'image/gif' ||
+        /\.gif(\?|$)/i.test(name) ||
+        safePreview.startsWith('data:image/gif')
+    );
+
+    const entry: Record<string, any> = {
+      id: attId.slice(0, 64),
+      name,
+      size: typeof a.size === 'number' && Number.isFinite(a.size) ? Math.max(0, Math.round(a.size)) : 0,
+      mimeType,
+      type: attType,
+      previewUrl: safePreview,
+    };
+
+    if (candidateUrl && candidateUrl.length <= 4000) {
+      entry.originalUrl = candidateUrl;
+    }
+    if (candidateFileUri && candidateFileUri.length <= 4000) {
+      entry.fileUri = candidateFileUri;
+    }
+    if (isGif) entry.isGif = true;
+    if (a.gifMeta && typeof a.gifMeta === 'object') {
+      const gm: Record<string, any> = {};
+      if (typeof a.gifMeta.frameCount === 'number' && Number.isFinite(a.gifMeta.frameCount)) {
+        gm.frameCount = a.gifMeta.frameCount;
+      }
+      if (typeof a.gifMeta.durationMs === 'number' && Number.isFinite(a.gifMeta.durationMs)) {
+        gm.durationMs = a.gifMeta.durationMs;
+      }
+      if (typeof a.gifMeta.hasAudio === 'boolean') {
+        gm.hasAudio = a.gifMeta.hasAudio;
+      }
+      if (Object.keys(gm).length > 0) entry.gifMeta = gm;
+    }
+    if (typeof a.duration === 'number' && Number.isFinite(a.duration)) {
+      entry.duration = Math.max(0, Math.round(a.duration * 10) / 10);
+    }
+    if (Array.isArray(a.waveform)) {
+      entry.waveform = a.waveform
+        .slice(0, 64)
+        .map((n: unknown) => Math.max(0.05, Math.min(1, Number(n) || 0.2)));
+    }
+
+    normalizedAttachments.push(entry);
+  }
+
+  let normalizedLinks: Record<string, any>[] | undefined;
+  if (Array.isArray(msg.groundingLinks) && msg.groundingLinks.length > 0) {
+    const cleanLinks = msg.groundingLinks
+      .slice(0, 20)
+      .filter((g: any) => g && typeof g.uri === 'string' && g.uri.trim())
+      .map((g: any) => ({
+        title: String(g.title || '').slice(0, 200),
+        uri: String(g.uri).trim().slice(0, 1000),
+      }));
+    if (cleanLinks.length > 0) normalizedLinks = cleanLinks;
+  }
+
+  return {
+    ...(normalizedAttachments.length > 0 ? { attachments: normalizedAttachments } : {}),
+    ...(safeImageUri ? { imageUri: safeImageUri } : {}),
+    ...(safeVideoUri ? { videoUri: safeVideoUri } : {}),
+    ...(safeAudioUri ? { audioUri: safeAudioUri } : {}),
+    ...(normalizedLinks ? { groundingLinks: normalizedLinks } : {}),
+  };
 }
 
 export async function pushSnapshotToDatabase(
@@ -695,8 +998,8 @@ export async function pushSnapshotToDatabase(
   const knownConvIds = new Set<string>();
   if (Array.isArray(payload.conversations)) {
     for (const conv of payload.conversations) {
-      const convId = String(conv?.id || '').trim();
-      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(convId)) continue;
+      const convId = sanitizeFirestoreDocId(conv?.id);
+      if (!convId) continue;
       knownConvIds.add(convId);
 
       const existing = await getDocRest(projectId, databaseId, idToken, ['conversations', convId]);
@@ -705,7 +1008,6 @@ export async function pushSnapshotToDatabase(
       const mode = String(conv.mode || existing.data?.mode || 'general').slice(0, 50);
 
       if (existing.exists) {
-        // Avoid rewriting identical conversations unnecessarily to save quota
         if (
           existing.data?.title === title &&
           existing.data?.model === model &&
@@ -738,18 +1040,17 @@ export async function pushSnapshotToDatabase(
     }
   }
 
-  // 4. Messages
+  // 4. Messages (create missing turns OR backfill attachments/media/content on existing turns)
   if (Array.isArray(payload.messages)) {
     for (const msg of payload.messages) {
-      const msgId = String(msg?.id || '').trim();
-      const convId = String(msg?.conversationId || '').trim();
-      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(msgId) || !/^[a-zA-Z0-9_-]{1,128}$/.test(convId)) {
-        continue;
-      }
+      const msgId = sanitizeFirestoreDocId(msg?.id);
+      const convId = sanitizeFirestoreDocId(msg?.conversationId);
+      if (!msgId || !convId) continue;
 
       if (!knownConvIds.has(convId)) {
         const parentCheck = await getDocRest(projectId, databaseId, idToken, ['conversations', convId]);
         if (!parentCheck.exists) {
+          const fallbackTitle = String(msg.content || msg.text || 'Percakapan').slice(0, 80) || 'Percakapan';
           await upsertDocWithServerTimeRest(
             projectId,
             databaseId,
@@ -758,7 +1059,7 @@ export async function pushSnapshotToDatabase(
             {
               id: convId,
               userId: uid,
-              title: String(msg.content || 'Percakapan').slice(0, 80) || 'Percakapan',
+              title: fallbackTitle,
               model: String(msg.model || 'gemini-3.5-flash').slice(0, 100),
               mode: String(msg.mode || 'general').slice(0, 50),
             },
@@ -768,35 +1069,96 @@ export async function pushSnapshotToDatabase(
         knownConvIds.add(convId);
       }
 
+      const role = normalizeMessageRole(msg.role);
+      const safeContent = String(msg.content ?? msg.text ?? '').slice(0, 48000);
+      const media = normalizeMessageMediaForFirestore(msg, msgId);
+      const safeThinking =
+        typeof msg.thinkingProcess === 'string' && msg.thinkingProcess
+          ? msg.thinkingProcess.slice(0, 48000)
+          : undefined;
+
       const existingMsg = await getDocRest(projectId, databaseId, idToken, [
         'conversations',
         convId,
         'messages',
         msgId,
       ]);
-      if (existingMsg.exists) {
-        continue; // Preserve existing immutable turns; only create missing turns during sync
+
+      if (existingMsg.exists && existingMsg.data) {
+        const ex = existingMsg.data;
+        const patchFields: Record<string, any> = {};
+        const mask: string[] = [];
+
+        if (safeContent && safeContent !== (ex.content || '')) {
+          patchFields.content = safeContent;
+          mask.push('content');
+        }
+        if (media.attachments && (!Array.isArray(ex.attachments) || ex.attachments.length < media.attachments.length)) {
+          patchFields.attachments = media.attachments;
+          mask.push('attachments');
+        }
+        if (media.imageUri && !ex.imageUri) {
+          patchFields.imageUri = media.imageUri;
+          mask.push('imageUri');
+        }
+        if (media.videoUri && !ex.videoUri) {
+          patchFields.videoUri = media.videoUri;
+          mask.push('videoUri');
+        }
+        if (media.audioUri && !ex.audioUri) {
+          patchFields.audioUri = media.audioUri;
+          mask.push('audioUri');
+        }
+        if (media.groundingLinks && (!Array.isArray(ex.groundingLinks) || ex.groundingLinks.length === 0)) {
+          patchFields.groundingLinks = media.groundingLinks;
+          mask.push('groundingLinks');
+        }
+        if (safeThinking && !ex.thinkingProcess) {
+          patchFields.thinkingProcess = safeThinking;
+          mask.push('thinkingProcess');
+        }
+
+        if (mask.length === 0) continue;
+
+        const res = await upsertDocWithServerTimeRest(
+          projectId,
+          databaseId,
+          idToken,
+          ['conversations', convId, 'messages', msgId],
+          {
+            id: msgId,
+            conversationId: convId,
+            userId: uid,
+            role,
+            content: patchFields.content ?? ex.content ?? safeContent,
+            ...patchFields,
+          },
+          {
+            mode: 'update',
+            updateFieldMask: [...mask, 'editedAt'],
+            setEditedAt: true,
+          }
+        );
+        if (res.ok) summary.messagesWritten++;
+        else if (res.error) summary.warnings.push(`msg update(${msgId}): ${res.error}`);
+        continue;
       }
 
-      const role = ['user', 'model', 'system'].includes(msg.role) ? msg.role : 'user';
       const fields: Record<string, any> = {
         id: msgId,
         conversationId: convId,
         userId: uid,
         role,
-        content: String(msg.content || '').slice(0, 48000),
+        content: safeContent,
       };
       if (typeof msg.model === 'string' && msg.model) fields.model = msg.model.slice(0, 96);
       if (typeof msg.mode === 'string' && msg.mode) fields.mode = msg.mode.slice(0, 48);
-      if (typeof msg.imageUri === 'string' && msg.imageUri.length <= 5000) {
-        fields.imageUri = msg.imageUri;
-      }
-      if (typeof msg.thinkingProcess === 'string' && msg.thinkingProcess) {
-        fields.thinkingProcess = msg.thinkingProcess.slice(0, 48000);
-      }
-      if (typeof msg.audioUri === 'string' && msg.audioUri.length <= 48000) {
-        fields.audioUri = msg.audioUri;
-      }
+      if (safeThinking) fields.thinkingProcess = safeThinking;
+      if (media.imageUri) fields.imageUri = media.imageUri;
+      if (media.videoUri) fields.videoUri = media.videoUri;
+      if (media.audioUri) fields.audioUri = media.audioUri;
+      if (media.attachments) fields.attachments = media.attachments;
+      if (media.groundingLinks) fields.groundingLinks = media.groundingLinks;
 
       const res = await upsertDocWithServerTimeRest(
         projectId,
@@ -814,10 +1176,49 @@ export async function pushSnapshotToDatabase(
   // 5. Library items
   if (Array.isArray(payload.library)) {
     for (const item of payload.library) {
-      const itemId = String(item?.id || '').trim();
-      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(itemId)) continue;
+      const itemId = sanitizeFirestoreDocId(item?.id);
+      if (!itemId) continue;
       const existingLib = await getDocRest(projectId, databaseId, idToken, ['users', uid, 'library', itemId]);
-      if (existingLib.exists) continue;
+      if (existingLib.exists) {
+        const needsBackfill =
+          (typeof item.previewUrl === 'string' && item.previewUrl && !existingLib.data?.previewUrl) ||
+          (Array.isArray(item.archivedMessages) &&
+            item.archivedMessages.length > 0 &&
+            (!Array.isArray(existingLib.data?.archivedMessages) || existingLib.data.archivedMessages.length === 0));
+        if (!needsBackfill) continue;
+
+        const patch: Record<string, any> = {
+          id: itemId,
+          userId: uid,
+          title: String(item.title || existingLib.data?.title || 'Item Pustaka').slice(0, 200) || 'Item Pustaka',
+          category: item.category || existingLib.data?.category || 'archive',
+          kind: item.kind || existingLib.data?.kind || 'note',
+          type: String(item.type || existingLib.data?.type || 'Item').slice(0, 100),
+          date: String(item.date || existingLib.data?.date || '').slice(0, 60),
+        };
+        const mask: string[] = [];
+        if (typeof item.previewUrl === 'string' && item.previewUrl.length <= 210000 && !existingLib.data?.previewUrl) {
+          patch.previewUrl = item.previewUrl;
+          mask.push('previewUrl');
+        }
+        if (Array.isArray(item.archivedMessages) && item.archivedMessages.length > 0) {
+          patch.archivedMessages = item.archivedMessages.slice(-200);
+          mask.push('archivedMessages');
+        }
+        if (mask.length === 0) continue;
+
+        const res = await upsertDocWithServerTimeRest(
+          projectId,
+          databaseId,
+          idToken,
+          ['users', uid, 'library', itemId],
+          patch,
+          { mode: 'update', updateFieldMask: [...mask, 'updatedAt'], setUpdatedAt: true }
+        );
+        if (res.ok) summary.libraryWritten++;
+        else if (res.error) summary.warnings.push(`library update(${itemId}): ${res.error}`);
+        continue;
+      }
 
       const fields: Record<string, any> = {
         id: itemId,
@@ -839,6 +1240,9 @@ export async function pushSnapshotToDatabase(
       if (typeof item.sourceMessageId === 'string') fields.sourceMessageId = item.sourceMessageId.slice(0, 128);
       if (typeof item.model === 'string') fields.model = item.model.slice(0, 100);
       if (typeof item.mode === 'string') fields.mode = item.mode.slice(0, 50);
+      if (Array.isArray(item.archivedMessages) && item.archivedMessages.length > 0) {
+        fields.archivedMessages = item.archivedMessages.slice(-200);
+      }
 
       const res = await upsertDocWithServerTimeRest(
         projectId,
@@ -873,6 +1277,7 @@ export async function runTwoWayDatabaseSync(options: {
   direction: 'bidirectional' | 'web-to-android' | 'android-to-web';
   webDatabaseId?: string;
   androidDatabaseId?: string;
+  conversationId?: string;
   limit?: number;
 }) {
   const cfg = resolveSharedDatabaseIds();
@@ -885,12 +1290,14 @@ export async function runTwoWayDatabaseSync(options: {
     pullDatabaseSnapshot(projectId, webDbId, options.idToken, options.uid, {
       limit: limitCount,
       includeMessages: true,
+      conversationId: options.conversationId,
     }),
     webDbId === androidDbId
       ? Promise.resolve(null)
       : pullDatabaseSnapshot(projectId, androidDbId, options.idToken, options.uid, {
           limit: limitCount,
           includeMessages: true,
+          conversationId: options.conversationId,
         }),
   ]);
 

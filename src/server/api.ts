@@ -186,6 +186,22 @@ function readPublicFirebaseBridgeConfig() {
       'A8:19:53:7C:30:40:29:22:30:8A:D6:35:69:88:66:F6:BD:90:6D:AD:71:EB:5F:20:96:A9:CC:A0:85:29:F4:6E',
     ],
     assetLinksPath: '/.well-known/assetlinks.json',
+    externalBrowserPaths: [
+      '/privacy.html',
+      '/privacy',
+      '/kebijakan-privasi',
+      '/terms.html',
+      '/terms',
+      '/ketentuan-layanan',
+      '/tos',
+      '/help.html',
+      '/help',
+      '/bantuan',
+      '/faq',
+      '/cookies.html',
+      '/cookies',
+      '/kebijakan-cookies',
+    ],
     auth: {
       provider: 'firebase-google',
       header: 'Authorization: Bearer <firebaseIdToken>',
@@ -403,6 +419,7 @@ apiRouter.post('/sync/bridge', createSecurityMiddleware('chat', { requireAuth: t
       direction: parsed.data.direction,
       webDatabaseId: parsed.data.webDatabaseId,
       androidDatabaseId: parsed.data.androidDatabaseId,
+      conversationId: parsed.data.conversationId,
       limit: parsed.data.limit,
     });
 

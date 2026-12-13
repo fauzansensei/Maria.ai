@@ -202,6 +202,35 @@ const safeDatabaseIdSchema = z
   .trim()
   .regex(/^[a-zA-Z0-9_()\-]{1,128}$/, 'ID database Firestore tidak valid.');
 
+const syncAttachmentSchema = z.object({
+  id: z.string().max(128).optional(),
+  name: z.string().max(256).optional(),
+  size: z.coerce.number().nonnegative().optional(),
+  mimeType: z.string().max(120).optional(),
+  type: z.enum(['image', 'video', 'audio', 'file']).optional(),
+  previewUrl: z.string().max(240000).optional(),
+  originalUrl: z.string().max(5000).optional(),
+  dataUrl: z.string().max(240000).optional(),
+  url: z.string().max(5000).optional(),
+  base64Data: z.string().max(240000).optional(),
+  fileUri: z.string().max(5000).optional(),
+  duration: z.coerce.number().nonnegative().optional(),
+  waveform: z.array(z.coerce.number()).max(64).optional(),
+  isGif: z.boolean().optional(),
+  gifMeta: z
+    .object({
+      frameCount: z.coerce.number().optional(),
+      durationMs: z.coerce.number().optional(),
+      hasAudio: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+const syncGroundingLinkSchema = z.object({
+  title: z.string().max(200).optional(),
+  uri: z.string().max(1000),
+});
+
 export const syncPushSchema = z.object({
   source: z.enum(['web', 'android', 'backend']).default('android'),
   targetDatabaseId: safeDatabaseIdSchema.optional(),
@@ -251,13 +280,20 @@ export const syncPushSchema = z.object({
       z.object({
         id: safeFirestoreIdSchema,
         conversationId: safeFirestoreIdSchema,
-        role: z.enum(['user', 'model', 'system']),
-        content: z.string().max(50000),
+        role: z.enum(['user', 'model', 'assistant', 'system']),
+        content: z.string().max(50000).optional().default(''),
+        text: z.string().max(50000).optional(),
         model: z.string().max(100).optional(),
         mode: z.string().max(50).optional(),
-        imageUri: z.string().max(5000).optional(),
+        imageUri: z.string().max(240000).optional(),
+        videoUri: z.string().max(240000).optional(),
         thinkingProcess: z.string().max(50000).optional(),
         audioUri: z.string().max(50000).optional(),
+        attachments: z.array(syncAttachmentSchema).max(10).optional(),
+        files: z.array(syncAttachmentSchema).max(10).optional(),
+        images: z.array(z.union([z.string().max(240000), syncAttachmentSchema])).max(10).optional(),
+        videos: z.array(z.union([z.string().max(240000), syncAttachmentSchema])).max(10).optional(),
+        groundingLinks: z.array(syncGroundingLinkSchema).max(20).optional(),
       })
     )
     .max(200)
@@ -280,6 +316,7 @@ export const syncPushSchema = z.object({
         sourceMessageId: z.string().max(128).optional(),
         model: z.string().max(100).optional(),
         mode: z.string().max(50).optional(),
+        archivedMessages: z.array(z.record(z.string(), z.any())).max(200).optional(),
       })
     )
     .max(50)
@@ -290,6 +327,8 @@ export const syncBridgeSchema = z.object({
   direction: z.enum(['bidirectional', 'web-to-android', 'android-to-web']).default('bidirectional'),
   webDatabaseId: safeDatabaseIdSchema.optional(),
   androidDatabaseId: safeDatabaseIdSchema.optional(),
+  conversationId: safeFirestoreIdSchema.optional(),
   limit: z.coerce.number().int().min(1).max(40).optional().default(20),
 });
+
 
