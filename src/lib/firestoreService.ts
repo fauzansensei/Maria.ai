@@ -12,6 +12,7 @@ import {
   serverTimestamp,
   getDocs,
   limit,
+  limitToLast,
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from './firebase.ts';
 import { Conversation, Message, AiMode, UserProfile, UserSettings } from '../types/index.ts';
@@ -82,44 +83,89 @@ export function subscribeConversations(
   onError?: (error: any) => void
 ) {
   const collPath = 'conversations';
-  const q = query(
-    collection(db, collPath),
-    where('userId', '==', userId),
-    limit(100)
-  );
+  let active = true;
+  let innerUnsub: (() => void) | null = null;
 
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const convs: Conversation[] = snapshot.docs
-        .map((docSnap) => {
-          const data = docSnap.data();
-          return {
-            id: docSnap.id,
-            userId: data.userId,
-            title: data.title || 'Percakapan Tanpa Judul',
-            model: data.model || 'gemini-3.5-flash',
-            mode: (data.mode as AiMode) || 'general',
-            createdAt: data.createdAt ?? data.timestamp ?? null,
-            updatedAt: data.updatedAt ?? data.createdAt ?? data.timestamp ?? null,
-          };
-        })
-        .sort(
-          (a, b) =>
-            getSortableTimestampMs(b.updatedAt ?? b.createdAt) -
-            getSortableTimestampMs(a.updatedAt ?? a.createdAt)
-        );
-      onUpdate(convs);
-    },
-    (error) => {
-      onError?.(error);
+  const mapSnapshot = (snapshot: any): Conversation[] => {
+    const convs: Conversation[] = [];
+    for (const docSnap of snapshot.docs) {
       try {
-        handleFirestoreError(error, OperationType.LIST, collPath);
-      } catch (handledErr) {
-        console.warn('Conversation subscription fallback active:', handledErr);
+        const data = docSnap.data();
+        convs.push({
+          id: docSnap.id,
+          userId: data.userId,
+          title: data.title || 'Percakapan Tanpa Judul',
+          model: data.model || 'gemini-3.5-flash',
+          mode: (data.mode as AiMode) || 'general',
+          createdAt: data.createdAt ?? data.timestamp ?? null,
+          updatedAt: data.updatedAt ?? data.createdAt ?? data.timestamp ?? null,
+        });
+      } catch {
+        // Skip malformed doc without dropping other conversations
       }
     }
-  );
+    return convs.sort(
+      (a, b) =>
+        getSortableTimestampMs(b.updatedAt ?? b.createdAt) -
+        getSortableTimestampMs(a.updatedAt ?? a.createdAt)
+    );
+  };
+
+  const attachListener = (ordered: boolean) => {
+    const q = ordered
+      ? query(
+          collection(db, collPath),
+          where('userId', '==', userId),
+          orderBy('updatedAt', 'desc'),
+          limit(1000)
+        )
+      : query(
+          collection(db, collPath),
+          where('userId', '==', userId),
+          limit(1000)
+        );
+
+    innerUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (!active) return;
+        if (!ordered && snapshot.docs.length >= 1000) {
+          try {
+            innerUnsub?.();
+          } catch {}
+          attachListener(true);
+          return;
+        }
+        onUpdate(mapSnapshot(snapshot));
+      },
+      (error) => {
+        if (!active) return;
+        const errCode = String((error as any)?.code || '').toLowerCase();
+        if (ordered && errCode === 'failed-precondition') {
+          try {
+            innerUnsub?.();
+          } catch {}
+          attachListener(false);
+          return;
+        }
+        onError?.(error);
+        try {
+          handleFirestoreError(error, OperationType.LIST, collPath);
+        } catch (handledErr) {
+          console.warn('Conversation subscription fallback active:', handledErr);
+        }
+      }
+    );
+  };
+
+  attachListener(false);
+
+  return () => {
+    active = false;
+    try {
+      innerUnsub?.();
+    } catch {}
+  };
 }
 
 // Create a new conversation
@@ -369,29 +415,76 @@ export function subscribeMessages(
     return () => {};
   }
   const collPath = `conversations/${convId}/messages`;
-  // Avoid orderBy('createdAt') so messages written with alternate timestamp fields from Android are never silently excluded
-  const q = query(
-    collection(db, 'conversations', convId, 'messages'),
-    limit(300)
-  );
+  let active = true;
+  let innerUnsub: (() => void) | null = null;
 
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const messages: Message[] = snapshot.docs
-        .map((docSnap) => normalizeFirestoreMessage(docSnap.id, convId, docSnap.data()))
-        .sort((a, b) => getSortableTimestampMs(a.createdAt) - getSortableTimestampMs(b.createdAt));
-      onUpdate(messages);
-    },
-    (error) => {
-      onError?.(error);
+  const mapSnapshot = (snapshot: any): Message[] => {
+    const messages: Message[] = [];
+    for (const docSnap of snapshot.docs) {
       try {
-        handleFirestoreError(error, OperationType.LIST, collPath);
-      } catch (handledErr) {
-        console.warn('Message subscription fallback active:', handledErr);
+        messages.push(normalizeFirestoreMessage(docSnap.id, convId, docSnap.data()));
+      } catch {
+        // Skip malformed message without breaking the rest of the chat
       }
     }
-  );
+    return messages.sort(
+      (a, b) => getSortableTimestampMs(a.createdAt) - getSortableTimestampMs(b.createdAt)
+    );
+  };
+
+  const attachListener = (ordered: boolean) => {
+    const q = ordered
+      ? query(
+          collection(db, 'conversations', convId, 'messages'),
+          orderBy('createdAt', 'asc'),
+          limitToLast(1000)
+        )
+      : query(
+          collection(db, 'conversations', convId, 'messages'),
+          limit(1000)
+        );
+
+    innerUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (!active) return;
+        if (!ordered && snapshot.docs.length >= 1000) {
+          try {
+            innerUnsub?.();
+          } catch {}
+          attachListener(true);
+          return;
+        }
+        onUpdate(mapSnapshot(snapshot));
+      },
+      (error) => {
+        if (!active) return;
+        const errCode = String((error as any)?.code || '').toLowerCase();
+        if (ordered && errCode === 'failed-precondition') {
+          try {
+            innerUnsub?.();
+          } catch {}
+          attachListener(false);
+          return;
+        }
+        onError?.(error);
+        try {
+          handleFirestoreError(error, OperationType.LIST, collPath);
+        } catch (handledErr) {
+          console.warn('Message subscription fallback active:', handledErr);
+        }
+      }
+    );
+  };
+
+  attachListener(false);
+
+  return () => {
+    active = false;
+    try {
+      innerUnsub?.();
+    } catch {}
+  };
 }
 
 // Add a single message turn
@@ -607,16 +700,39 @@ export async function deleteMessage(
 // Fetch all messages for any conversation one-time (used when archiving chats)
 export async function getConversationMessages(convId: string): Promise<Message[]> {
   const collPath = `conversations/${convId}/messages`;
+  const mapDocs = (docs: any[]): Message[] => {
+    const out: Message[] = [];
+    for (const docSnap of docs) {
+      try {
+        out.push(normalizeFirestoreMessage(docSnap.id, convId, docSnap.data()));
+      } catch {}
+    }
+    return out.sort(
+      (a, b) => getSortableTimestampMs(a.createdAt) - getSortableTimestampMs(b.createdAt)
+    );
+  };
+
   try {
     const q = query(
       collection(db, 'conversations', convId, 'messages'),
-      limit(300)
+      orderBy('createdAt', 'asc'),
+      limitToLast(1000)
     );
     const snap = await getDocs(q);
-    return snap.docs
-      .map((docSnap) => normalizeFirestoreMessage(docSnap.id, convId, docSnap.data()))
-      .sort((a, b) => getSortableTimestampMs(a.createdAt) - getSortableTimestampMs(b.createdAt));
-  } catch (error) {
+    return mapDocs(snap.docs);
+  } catch (error: any) {
+    const errCode = String(error?.code || '').toLowerCase();
+    if (errCode === 'failed-precondition') {
+      try {
+        const fallbackSnap = await getDocs(
+          query(collection(db, 'conversations', convId, 'messages'), limit(1000))
+        );
+        return mapDocs(fallbackSnap.docs);
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, collPath);
+        return [];
+      }
+    }
     handleFirestoreError(error, OperationType.LIST, collPath);
     return [];
   }

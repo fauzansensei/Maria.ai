@@ -1008,8 +1008,15 @@ export async function pushSnapshotToDatabase(
       const mode = String(conv.mode || existing.data?.mode || 'general').slice(0, 50);
 
       if (existing.exists) {
+        const existingTitle = String(existing.data?.title || '').trim();
+        const isGenericExistingTitle =
+          !existingTitle ||
+          existingTitle === 'Percakapan' ||
+          existingTitle === 'Percakapan Baru' ||
+          existingTitle === 'Percakapan Tanpa Judul';
+        const effectiveTitle = isGenericExistingTitle ? title : existingTitle;
         if (
-          existing.data?.title === title &&
+          existingTitle === effectiveTitle &&
           existing.data?.model === model &&
           existing.data?.mode === mode
         ) {
@@ -1020,7 +1027,7 @@ export async function pushSnapshotToDatabase(
           databaseId,
           idToken,
           ['conversations', convId],
-          { id: convId, userId: uid, title, model, mode },
+          { id: convId, userId: uid, title: effectiveTitle, model, mode },
           { mode: 'update', updateFieldMask: ['title', 'model', 'mode', 'updatedAt'], setUpdatedAt: true }
         );
         if (res.ok) summary.conversationsWritten++;
@@ -1089,7 +1096,8 @@ export async function pushSnapshotToDatabase(
         const patchFields: Record<string, any> = {};
         const mask: string[] = [];
 
-        if (safeContent && safeContent !== (ex.content || '')) {
+        const existingContent = typeof ex.content === 'string' ? ex.content : '';
+        if (safeContent && !existingContent.trim()) {
           patchFields.content = safeContent;
           mask.push('content');
         }
