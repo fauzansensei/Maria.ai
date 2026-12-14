@@ -106,6 +106,8 @@ import {
   upsertLibraryItem,
   removeLibraryItemLocal,
   mergeRemoteLibraryItems,
+  markLibraryItemPending,
+  markLibraryItemDeletedLocally,
   markChatImagesMoved,
   buildSavedImageItem,
   buildArchivedChatItem,
@@ -246,6 +248,45 @@ function AppContent() {
   const applyingRemoteSettingsRef = useRef(false);
   const lastBridgeSyncAtRef = useRef<number>(0);
   const lastConvBridgeSyncRef = useRef<Record<string, number>>({});
+  const syncWsNotifyRef = useRef<((scopes: string[]) => void) | null>(null);
+  const webToAndroidPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressedDeletedMsgIdsRef = useRef<Map<string, number>>(new Map());
+  const pendingCreatedMsgIdsRef = useRef<Map<string, number>>(new Map());
+
+  const createClientDocId = (prefix: string = 'msg'): string =>
+    `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+
+  const isGeminiFilesApiUri = (uri?: string): boolean => {
+    if (typeof uri !== 'string') return false;
+    const trimmed = uri.trim();
+    return (
+      /^https:\/\/generativelanguage\.googleapis\.com\//i.test(trimmed) ||
+      trimmed.startsWith('gs://') ||
+      /^https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\//i.test(trimmed)
+    );
+  };
+
+  const triggerWebToAndroidSync = (
+    convId?: string,
+    scopes: string[] = ['conversations', 'messages']
+  ) => {
+    if (!user?.uid) return;
+    syncWsNotifyRef.current?.(scopes);
+    if (webToAndroidPushTimerRef.current) {
+      clearTimeout(webToAndroidPushTimerRef.current);
+    }
+    webToAndroidPushTimerRef.current = setTimeout(() => {
+      getFirestoreService()
+        .then((fs) =>
+          fs.syncWithAndroidBridge({
+            direction: 'web-to-android',
+            ...(convId ? { conversationId: convId } : {}),
+            limit: 40,
+          })
+        )
+        .catch(() => {});
+    }, 650);
+  };
 
   const handleUpdateSettings = (patch: Partial<UserSettings>) => {
     const updated: UserSettings = { ...settingsRef.current, ...patch };
@@ -626,7 +667,7 @@ function AppContent() {
         unsubCloud = fs.subscribeLibraryItems(
           user.uid,
           (remoteItems) => {
-            const merged = mergeRemoteLibraryItems(remoteItems);
+            const merged = mergeRemoteLibraryItems(remoteItems, user.uid);
             setLibraryItems(merged);
           },
           (err) => {
@@ -658,6 +699,9 @@ function AppContent() {
     let active = true;
     let unsubSettings = () => {};
     let removeFocusListeners = () => {};
+    let wsHandle: { notifySync: (scopes: string[]) => void; close: () => void } | null = null;
+    let wsPullTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastWsPullAt = 0;
     const currentUid = user.uid;
 
     getFirestoreService()
@@ -693,13 +737,33 @@ function AppContent() {
         const triggerBridgePull = (force: boolean = false) => {
           if (!active) return;
           const now = Date.now();
-          if (!force && now - lastBridgeSyncAtRef.current < 15000) return;
+          if (!force && now - lastBridgeSyncAtRef.current < 12000) return;
           lastBridgeSyncAtRef.current = now;
+          const activeId = activeConvIdRef.current;
           fs.syncWithAndroidBridge({
             direction: force ? 'bidirectional' : 'android-to-web',
-            limit: 25,
+            ...(activeId && activeId !== 'guest_conv' ? { conversationId: activeId } : {}),
+            limit: 40,
           }).catch(() => {});
         };
+
+        wsHandle = fs.connectRealtimeSyncSocket((event) => {
+          if (!active || event.source === 'web') return;
+          const now = Date.now();
+          if (now - lastWsPullAt < 1500) return;
+          if (wsPullTimer) clearTimeout(wsPullTimer);
+          wsPullTimer = setTimeout(() => {
+            if (!active) return;
+            lastWsPullAt = Date.now();
+            const activeId = activeConvIdRef.current;
+            fs.syncWithAndroidBridge({
+              direction: 'android-to-web',
+              ...(activeId && activeId !== 'guest_conv' ? { conversationId: activeId } : {}),
+              limit: 40,
+            }).catch(() => {});
+          }, 300);
+        });
+        syncWsNotifyRef.current = wsHandle.notifySync;
 
         triggerBridgePull(true);
 
@@ -724,6 +788,16 @@ function AppContent() {
       active = false;
       unsubSettings();
       removeFocusListeners();
+      syncWsNotifyRef.current = null;
+      if (wsPullTimer) {
+        clearTimeout(wsPullTimer);
+        wsPullTimer = null;
+      }
+      if (webToAndroidPushTimerRef.current) {
+        clearTimeout(webToAndroidPushTimerRef.current);
+        webToAndroidPushTimerRef.current = null;
+      }
+      wsHandle?.close();
       if (settingsCloudSyncTimerRef.current) {
         clearTimeout(settingsCloudSyncTimerRef.current);
         settingsCloudSyncTimerRef.current = null;
@@ -795,51 +869,72 @@ function AppContent() {
           (msgs) => {
             setIsMessagesLoading(false);
             setMessages((prev) => {
-          const seenIds = new Set<string>();
-          const merged: Message[] = [];
-          for (const m of msgs) {
-            if (seenIds.has(m.id)) continue;
-            seenIds.add(m.id);
-            merged.push(m);
-          }
+              const now = Date.now();
+              for (const [id, exp] of suppressedDeletedMsgIdsRef.current.entries()) {
+                if (exp <= now) suppressedDeletedMsgIdsRef.current.delete(id);
+              }
+              for (const [id, exp] of pendingCreatedMsgIdsRef.current.entries()) {
+                if (exp <= now) pendingCreatedMsgIdsRef.current.delete(id);
+              }
 
-          for (const localMsg of prev) {
-            if (localMsg.conversationId !== activeConvId) continue;
-            if (seenIds.has(localMsg.id)) continue;
+              const seenIds = new Set<string>();
+              const merged: Message[] = [];
+              for (const m of msgs) {
+                if (suppressedDeletedMsgIdsRef.current.has(m.id)) continue;
+                if (seenIds.has(m.id)) continue;
+                pendingCreatedMsgIdsRef.current.delete(m.id);
+                seenIds.add(m.id);
+                merged.push(m);
+              }
 
-            const isOptimisticOrStreaming =
-              localMsg.isStreaming ||
-              localMsg.isIncomplete ||
-              localMsg.isQueuedOffline ||
-              localMsg.id.startsWith('usr_') ||
-              localMsg.id.startsWith('ai_') ||
-              localMsg.id.startsWith('err_');
-            if (!isOptimisticOrStreaming) continue;
+              for (const localMsg of prev) {
+                if (localMsg.conversationId !== activeConvId) continue;
+                if (suppressedDeletedMsgIdsRef.current.has(localMsg.id)) continue;
+                if (seenIds.has(localMsg.id)) continue;
 
-            const createdMs =
-              localMsg.createdAt instanceof Date ? localMsg.createdAt.getTime() : 0;
-            const isRecent = createdMs > 0 && Date.now() - createdMs < 25000;
-            if (!localMsg.isStreaming && !localMsg.isIncomplete && !localMsg.isQueuedOffline && !isRecent) continue;
+                const isPendingCreated = pendingCreatedMsgIdsRef.current.has(localMsg.id);
+                const isOptimisticOrStreaming =
+                  isPendingCreated ||
+                  localMsg.isStreaming ||
+                  localMsg.isIncomplete ||
+                  localMsg.isQueuedOffline ||
+                  localMsg.id.startsWith('usr_') ||
+                  localMsg.id.startsWith('ai_') ||
+                  localMsg.id.startsWith('err_');
+                if (!isOptimisticOrStreaming) continue;
 
-            const normalizedLocal = (localMsg.content || '').trim();
-            const alreadySyncedInMerged =
-              normalizedLocal.length > 0 &&
-              merged.some((m) => {
-                if (m.role !== localMsg.role) return false;
-                if ((m.content || '').trim() !== normalizedLocal) return false;
-                const remoteMs = getMessageMillis(m.createdAt);
-                return Math.abs(remoteMs - (createdMs || Date.now())) < 30000;
-              });
+                const createdMs =
+                  localMsg.createdAt instanceof Date ? localMsg.createdAt.getTime() : 0;
+                const isRecent = createdMs > 0 && now - createdMs < 25000;
+                if (
+                  !isPendingCreated &&
+                  !localMsg.isStreaming &&
+                  !localMsg.isIncomplete &&
+                  !localMsg.isQueuedOffline &&
+                  !isRecent
+                ) {
+                  continue;
+                }
 
-            if (!alreadySyncedInMerged) {
-              seenIds.add(localMsg.id);
-              merged.push(localMsg);
-            }
-          }
-          cacheMessagesLocally(activeConvId, merged);
-          return merged;
-        });
-      },
+                const normalizedLocal = (localMsg.content || '').trim();
+                const alreadySyncedInMerged =
+                  normalizedLocal.length > 0 &&
+                  merged.some((m) => {
+                    if (m.role !== localMsg.role) return false;
+                    if ((m.content || '').trim() !== normalizedLocal) return false;
+                    const remoteMs = getMessageMillis(m.createdAt);
+                    return Math.abs(remoteMs - (createdMs || now)) < 30000;
+                  });
+
+                if (!alreadySyncedInMerged) {
+                  seenIds.add(localMsg.id);
+                  merged.push(localMsg);
+                }
+              }
+              cacheMessagesLocally(activeConvId, merged);
+              return merged;
+            });
+          },
       (err) => {
         setIsMessagesLoading(false);
         console.warn('Messages Firestore sync fallback:', err);
@@ -937,6 +1032,8 @@ function AppContent() {
       if (user) {
         const fs = await getFirestoreService();
         await fs.deleteConversation(convId, user.uid);
+        await fs.propagateSyncDeletion({ conversations: [convId] }).catch(() => {});
+        syncWsNotifyRef.current?.(['conversations', 'messages']);
       }
     } catch (err) {
       console.error('Failed to delete conversation:', err);
@@ -949,6 +1046,7 @@ function AppContent() {
       if (user) {
         const fs = await getFirestoreService();
         await fs.updateConversation(convId, { title: newTitle });
+        triggerWebToAndroidSync(convId, ['conversations']);
       }
       setConversations((prev) =>
         prev.map((c) => (c.id === convId ? { ...c, title: newTitle } : c))
@@ -999,18 +1097,39 @@ function AppContent() {
         messages: targetMessages,
       });
 
+      markLibraryItemPending(archivedItem.id);
       upsertLibraryItem(archivedItem);
       if (user) {
         const fs = await getFirestoreService();
+        await fs.clearSyncTombstones({ library: [archivedItem.id] }).catch(() => {});
         await fs.saveLibraryItemToCloud(user.uid, archivedItem).catch((err) => {
           console.warn('Cloud archive save warning:', err);
         });
+        await fs.updateConversation(convId, { archived: true }).catch((err) => {
+          console.warn('Conversation archive flag warning:', err);
+        });
+      }
+
+      const remaining = conversations.filter((c) => c.id !== convId);
+      setConversations(remaining);
+      if (user?.uid) {
+        cacheConversationsLocally(user.uid, remaining);
+      }
+      removeCachedConversation(user?.uid || '', convId);
+      if (activeConvIdRef.current === convId) {
+        activeConvIdRef.current = null;
+        setActiveConvId(null);
+        setGuestMessages([]);
+        setMessages([]);
+      }
+      if (user) {
+        triggerWebToAndroidSync(convId, ['conversations', 'library']);
       }
 
       showGlobalToast(
         isEnglish
           ? `Archived "${archivedItem.title}" (${archivedItem.archivedMessages?.length || 0} messages) to Library.`
-          : `"${archivedItem.title}" (${archivedItem.archivedMessages?.length || 0} pesan) disimpan permanen ke Pustaka.`,
+          : `"${archivedItem.title}" (${archivedItem.archivedMessages?.length || 0} pesan) diarsipkan ke Pustaka.`,
         isEnglish ? 'Open Library' : 'Buka Pustaka',
         () => setActiveView('library')
       );
@@ -1036,12 +1155,15 @@ function AppContent() {
       sourceMessageId: img.sourceMessageId || img.id,
     });
     markChatImagesMoved([img.id]);
+    markLibraryItemPending(libItem.id);
     upsertLibraryItem(libItem);
     if (user) {
       const fs = await getFirestoreService();
+      await fs.clearSyncTombstones({ library: [libItem.id] }).catch(() => {});
       await fs.saveLibraryItemToCloud(user.uid, libItem).catch((err) => {
         console.warn('Cloud library image save warning:', err);
       });
+      triggerWebToAndroidSync(undefined, ['library']);
     }
   };
 
@@ -1050,6 +1172,7 @@ function AppContent() {
     if (imgs.length === 0) return;
     markChatImagesMoved(imgs.map((i) => i.id));
     const fs = user ? await getFirestoreService() : null;
+    const savedIds: string[] = [];
     for (const img of imgs) {
       const libItem = await buildSavedImageItem({
         userId: user?.uid || 'guest',
@@ -1060,10 +1183,16 @@ function AppContent() {
         sourceConvId: activeConvIdRef.current || undefined,
         sourceMessageId: img.sourceMessageId || img.id,
       });
+      markLibraryItemPending(libItem.id);
       upsertLibraryItem(libItem);
+      savedIds.push(libItem.id);
       if (user && fs) {
         await fs.saveLibraryItemToCloud(user.uid, libItem).catch(() => {});
       }
+    }
+    if (user && fs && savedIds.length > 0) {
+      await fs.clearSyncTombstones({ library: savedIds }).catch(() => {});
+      triggerWebToAndroidSync(undefined, ['library']);
     }
   };
 
@@ -1085,10 +1214,13 @@ function AppContent() {
       sourceConvId: activeConvIdRef.current || undefined,
       sourceMessageId: data.sourceMessageId || data.id,
     });
+    markLibraryItemPending(libItem.id);
     upsertLibraryItem(libItem);
     if (user) {
       const fs = await getFirestoreService();
+      await fs.clearSyncTombstones({ library: [libItem.id] }).catch(() => {});
       await fs.saveLibraryItemToCloud(user.uid, libItem).catch(() => {});
+      triggerWebToAndroidSync(undefined, ['library']);
     }
     showGlobalToast(
       isEnglish ? 'Image saved to Maria Library' : 'Gambar disimpan ke Pustaka Maria',
@@ -1099,12 +1231,15 @@ function AppContent() {
 
   // Handler: Delete an item from Library
   const handleDeleteLibraryItem = async (itemId: string) => {
+    markLibraryItemDeletedLocally(itemId);
     removeLibraryItemLocal(itemId);
     if (user) {
       const fs = await getFirestoreService();
       await fs.deleteLibraryItemFromCloud(user.uid, itemId).catch((err) => {
         console.warn('Cloud library delete warning:', err);
       });
+      await fs.propagateSyncDeletion({ library: [itemId] }).catch(() => {});
+      syncWsNotifyRef.current?.(['library']);
     }
   };
 
@@ -1118,6 +1253,7 @@ function AppContent() {
         activeConvIdRef.current = restoredId;
         setActiveConvId(restoredId);
         setActiveView('chat');
+        syncWsNotifyRef.current?.(['conversations', 'messages']);
       } else {
         const restoredMsgs: Message[] = (item.archivedMessages || []).map((m, idx) => ({
           id: m.id || `restored_${Date.now()}_${idx}`,
@@ -1177,6 +1313,10 @@ function AppContent() {
         for (const conv of toDelete) {
           await fs.deleteConversation(conv.id, user.uid);
         }
+        await fs
+          .propagateSyncDeletion({ conversations: toDelete.map((c) => c.id) })
+          .catch(() => {});
+        syncWsNotifyRef.current?.(['conversations', 'messages']);
       }
       showGlobalToast(
         settings.language === 'English'
@@ -1206,6 +1346,7 @@ function AppContent() {
       if (user && activeConvId) {
         const fs = await getFirestoreService();
         await fs.updateMessage(activeConvId, messageId, newContent);
+        triggerWebToAndroidSync(activeConvId, ['messages']);
       }
       setGuestMessages((prev) =>
         prev.map((m) => (m.id === messageId ? updatedTarget : m))
@@ -1225,19 +1366,37 @@ function AppContent() {
       ...currentList.slice(0, targetIdx),
       updatedTarget,
     ];
+    const subsequentMessages = currentList.slice(targetIdx + 1);
+    const subsequentIds = subsequentMessages.map((m) => m.id);
+    const suppressExpiry = Date.now() + 30000;
+    for (const delId of subsequentIds) {
+      suppressedDeletedMsgIdsRef.current.set(delId, suppressExpiry);
+      pendingCreatedMsgIdsRef.current.delete(delId);
+    }
 
     // In state, replace message list up to this edited user turn
     setGuestMessages(prunedList);
     setMessages(prunedList);
+    if (activeConvId) {
+      cacheMessagesLocally(activeConvId, prunedList);
+    }
 
-    // If logged in with active conversation, prune subsequent messages in Firestore and update the edited message
+    // If logged in with active conversation, atomically batch-delete subsequent messages and propagate tombstones across DBs
     if (user && activeConvId) {
       const fs = await getFirestoreService();
-      const subsequentMessages = currentList.slice(targetIdx + 1);
-      for (const m of subsequentMessages) {
-        await fs.deleteMessage(activeConvId, m.id).catch(() => {});
+      if (subsequentIds.length > 0) {
+        await fs.deleteMessagesBatch(activeConvId, subsequentIds);
+        await fs
+          .propagateSyncDeletion({
+            messages: subsequentIds.map((id) => ({
+              conversationId: activeConvId,
+              messageId: id,
+            })),
+          })
+          .catch(() => {});
       }
       await fs.updateMessage(activeConvId, messageId, newContent);
+      syncWsNotifyRef.current?.(['messages']);
     }
 
     try {
@@ -1255,7 +1414,10 @@ function AppContent() {
             const analysisMimeType = a.analysisMimeType || cachedAnalysis?.mimeType;
             const gifMeta = a.gifMeta || cachedAnalysis?.gifMeta;
             const cachedUri = a.fileUri || getMediaFileUri(a.id) || getMediaFileUri(a.name);
-            if (cachedUri && isCurrentOrRecent) {
+            const hasUsableUri = Boolean(
+              cachedUri && (isGeminiFilesApiUri(cachedUri) || /^https?:\/\//i.test(cachedUri))
+            );
+            if (hasUsableUri && isCurrentOrRecent) {
               return {
                 type: a.type,
                 mimeType: a.mimeType,
@@ -1319,8 +1481,10 @@ function AppContent() {
             messageContent += `\n\n> ℹ️ ${imgData.notice}`;
           }
 
+          const permImgAiId = user && activeConvId ? createClientDocId('msg') : `ai_${Date.now()}`;
+          const imgAiIso = new Date().toISOString();
           const modelMessageObj: Message = {
-            id: `ai_${Date.now()}`,
+            id: permImgAiId,
             conversationId: activeConvId || 'guest_conv',
             userId: user ? user.uid : 'guest',
             role: 'model',
@@ -1328,12 +1492,16 @@ function AppContent() {
             model: imgData.model || 'gemini-3.1-flash-lite-image',
             mode: 'image',
             imageUri: imgData.imageUrl,
-            createdAt: new Date(),
+            createdAt: new Date(imgAiIso),
+            createdAtIso: imgAiIso,
           };
 
           if (user && activeConvId) {
+            pendingCreatedMsgIdsRef.current.set(permImgAiId, Date.now() + 20000);
             const fs = await getFirestoreService();
             const savedId = await fs.addMessage(activeConvId, user.uid, {
+              id: permImgAiId,
+              createdAtIso: imgAiIso,
               role: 'model',
               content: modelMessageObj.content,
               model: modelMessageObj.model,
@@ -1341,6 +1509,7 @@ function AppContent() {
             }).catch(() => '');
             if (savedId) {
               appendSavedCloudMessage(savedId, modelMessageObj);
+              triggerWebToAndroidSync(activeConvId, ['messages']);
             } else {
               setMessages((prev) => [...prev, modelMessageObj]);
             }
@@ -1418,25 +1587,32 @@ function AppContent() {
         } catch {}
 
         const cleanErrMessage = errMessage.replace(/\.+$/, '');
+        const permErrId = user && activeConvId ? createClientDocId('msg') : `ai_${Date.now()}`;
+        const errIso = new Date().toISOString();
         const errorNotice: Message = {
-          id: `ai_${Date.now()}`,
+          id: permErrId,
           conversationId: activeConvId || 'guest_conv',
           userId: user ? user.uid : 'guest',
           role: 'model',
           content: `Mohon maaf, terjadi kendala saat memproses pesan: ${cleanErrMessage}. Silakan coba kirim ulang.`,
           model: 'system',
-          createdAt: new Date(),
+          createdAt: new Date(errIso),
+          createdAtIso: errIso,
         };
 
         if (user && activeConvId) {
+          pendingCreatedMsgIdsRef.current.set(permErrId, Date.now() + 20000);
           const fs = await getFirestoreService();
           const savedId = await fs.addMessage(activeConvId, user.uid, {
+            id: permErrId,
+            createdAtIso: errIso,
             role: 'model',
             content: errorNotice.content,
             model: errorNotice.model,
           }).catch(() => '');
           if (savedId) {
             appendSavedCloudMessage(savedId, errorNotice);
+            triggerWebToAndroidSync(activeConvId, ['messages']);
           } else {
             setMessages((prev) => [...prev, errorNotice]);
           }
@@ -1460,8 +1636,10 @@ function AppContent() {
         data.groundingLinks,
         data.groundingSupports
       );
+      const permEditAiId = user && activeConvId ? createClientDocId('msg') : `ai_${Date.now()}`;
+      const editAiIso = new Date().toISOString();
       const modelMessageObj: Message = {
-        id: `ai_${Date.now()}`,
+        id: permEditAiId,
         conversationId: activeConvId || 'guest_conv',
         userId: user ? user.uid : 'guest',
         role: 'model',
@@ -1471,12 +1649,16 @@ function AppContent() {
         groundingLinks: data.groundingLinks,
         audioUri: data.audioUrl,
         launchAction: editLaunchAction || undefined,
-        createdAt: new Date(),
+        createdAt: new Date(editAiIso),
+        createdAtIso: editAiIso,
       };
 
       if (user && activeConvId) {
+        pendingCreatedMsgIdsRef.current.set(permEditAiId, Date.now() + 20000);
         const fs = await getFirestoreService();
         const savedId = await fs.addMessage(activeConvId, user.uid, {
+          id: permEditAiId,
+          createdAtIso: editAiIso,
           role: 'model',
           content: modelMessageObj.content,
           model: modelMessageObj.model,
@@ -1486,6 +1668,7 @@ function AppContent() {
         }).catch(() => '');
         if (savedId) {
           appendSavedCloudMessage(savedId, modelMessageObj);
+          triggerWebToAndroidSync(activeConvId, ['messages']);
         } else {
           setMessages((prev) => [...prev, modelMessageObj]);
         }
@@ -1563,8 +1746,10 @@ function AppContent() {
       }
     }
 
+    const studioMsgId = user && currentConvId ? createClientDocId('msg') : `ai_${Date.now()}`;
+    const studioIso = new Date().toISOString();
     const modelMessageObj: Message = {
-      id: `ai_${Date.now()}`,
+      id: studioMsgId,
       conversationId: currentConvId || 'guest_conv',
       userId: user ? user.uid : 'guest',
       role: 'model',
@@ -1572,11 +1757,15 @@ function AppContent() {
       model: modelName,
       mode: 'image',
       imageUri: imageUrl,
-      createdAt: new Date(),
+      createdAt: new Date(studioIso),
+      createdAtIso: studioIso,
     };
 
     if (user && fs && currentConvId) {
+      pendingCreatedMsgIdsRef.current.set(studioMsgId, Date.now() + 20000);
       const savedId = await fs.addMessage(currentConvId, user.uid, {
+        id: studioMsgId,
+        createdAtIso: studioIso,
         role: 'model',
         content: modelMessageObj.content,
         model: modelMessageObj.model,
@@ -1584,6 +1773,7 @@ function AppContent() {
       }).catch(() => '');
       if (savedId) {
         appendSavedCloudMessage(savedId, modelMessageObj);
+        triggerWebToAndroidSync(currentConvId, ['conversations', 'messages']);
       } else {
         setMessages((prev) => [...prev, modelMessageObj]);
       }
@@ -1683,7 +1873,13 @@ function AppContent() {
     setAiRequestPhase('waiting');
     setActiveView('chat');
 
-    const userMsgId = replayOptions?.localMessageIdToUpdate || `usr_${Date.now()}`;
+    const userCreatedAtIso = new Date().toISOString();
+    const userMsgId =
+      replayOptions?.localMessageIdToUpdate ||
+      (user && !isEphemeral ? createClientDocId('msg') : `usr_${Date.now()}`);
+    if (user && !isEphemeral) {
+      pendingCreatedMsgIdsRef.current.set(userMsgId, Date.now() + 25000);
+    }
     const userMessageObj: Message = {
       id: userMsgId,
       conversationId: resolvedConvId || 'guest_conv',
@@ -1693,7 +1889,8 @@ function AppContent() {
       mode,
       attachments,
       isQueuedOffline: false,
-      createdAt: new Date(),
+      createdAt: new Date(userCreatedAtIso),
+      createdAtIso: userCreatedAtIso,
     };
 
     if (replayOptions?.skipUserAppend) {
@@ -1712,7 +1909,7 @@ function AppContent() {
       }
     }
 
-    const streamAiId = `ai_${Date.now()}`;
+    const streamAiId = user && !isEphemeral ? createClientDocId('msg') : `ai_${Date.now()}`;
     try {
       let currentConvId = resolvedConvId;
       const isImageRequest = mode === 'image' || isImageIntent(safeContent);
@@ -1755,6 +1952,8 @@ function AppContent() {
 
         if (convId) {
           const savedUserMsgId = await fs.addMessage(convId, user.uid, {
+            id: userMsgId,
+            createdAtIso: userCreatedAtIso,
             role: 'user',
             content,
             attachments: attachments?.map((a) => ({
@@ -1777,6 +1976,7 @@ function AppContent() {
           });
           if (savedUserMsgId) {
             reconcileLocalMessageId(userMsgId, savedUserMsgId);
+            syncWsNotifyRef.current?.(['conversations', 'messages']);
           }
         }
         return convId;
@@ -1821,8 +2021,10 @@ function AppContent() {
         }
 
         const persistedConvId = await userPersistPromise;
+        const imgAiId = user && persistedConvId && !isEphemeral ? createClientDocId('msg') : `ai_${Date.now()}`;
+        const imgAiIso = new Date().toISOString();
         const modelMessageObj: Message = {
-          id: `ai_${Date.now()}`,
+          id: imgAiId,
           conversationId: persistedConvId || currentConvId || 'guest_conv',
           userId: user ? user.uid : 'guest',
           role: 'model',
@@ -1830,12 +2032,16 @@ function AppContent() {
           model: imgData.model || 'gemini-3.1-flash-lite-image',
           mode: 'image',
           imageUri: imgData.imageUrl,
-          createdAt: new Date(),
+          createdAt: new Date(imgAiIso),
+          createdAtIso: imgAiIso,
         };
 
         if (user && persistedConvId && !isEphemeral) {
+          pendingCreatedMsgIdsRef.current.set(imgAiId, Date.now() + 20000);
           const fs = await getFirestoreService();
           const savedId = await fs.addMessage(persistedConvId, user.uid, {
+            id: imgAiId,
+            createdAtIso: imgAiIso,
             role: 'model',
             content: modelMessageObj.content,
             model: modelMessageObj.model,
@@ -1843,6 +2049,7 @@ function AppContent() {
           }).catch(() => '');
           if (savedId) {
             appendSavedCloudMessage(savedId, modelMessageObj);
+            triggerWebToAndroidSync(persistedConvId, ['conversations', 'messages']);
           } else {
             setMessages((prev) => [...prev, modelMessageObj]);
           }
@@ -1909,7 +2116,8 @@ function AppContent() {
       const resolvedCurrentAttachments = attachments
         ? await Promise.all(
             attachments.map(async (a) => {
-              let uri = a.fileUri || getMediaFileUri(a.id);
+              const rawUri = a.fileUri || getMediaFileUri(a.id);
+              let uri = isGeminiFilesApiUri(rawUri) ? rawUri : undefined;
               let data = uri ? '' : a.base64Data || getMediaBase64(a.id) || '';
 
               const needsFilesApi =
@@ -1922,6 +2130,8 @@ function AppContent() {
                   uri = uploaded.fileUri;
                   storeMediaFileUri(a.id, uri);
                   data = '';
+                } else if (!data && rawUri && /^https?:\/\//i.test(rawUri)) {
+                  uri = rawUri;
                 } else if (data.length > 10 * 1024 * 1024) {
                   throw new Error(
                     `Ukuran berkas "${a.name}" (${(a.size / (1024 * 1024)).toFixed(1)} MB) terlalu besar untuk dikirim tanpa unggahan chunk.`
@@ -1975,7 +2185,10 @@ function AppContent() {
             const analysisMimeType = a.analysisMimeType || cachedAnalysis?.mimeType;
             const gifMeta = a.gifMeta || cachedAnalysis?.gifMeta;
             const cachedUri = a.fileUri || getMediaFileUri(a.id);
-            if (cachedUri && isVeryRecent) {
+            const hasUsableUri = Boolean(
+              cachedUri && (isGeminiFilesApiUri(cachedUri) || /^https?:\/\//i.test(cachedUri))
+            );
+            if (hasUsableUri && isVeryRecent) {
               return {
                 type: a.type,
                 mimeType: a.mimeType,
@@ -2200,8 +2413,12 @@ function AppContent() {
 
             const persistedConvId = await userPersistPromise.catch(() => null);
             if (user && persistedConvId && !isEphemeral) {
+              const streamAiIso = new Date().toISOString();
+              pendingCreatedMsgIdsRef.current.set(streamAiId, Date.now() + 20000);
               const fs = await getFirestoreService();
               const savedAiId = await fs.addMessage(persistedConvId, user.uid, {
+                id: streamAiId,
+                createdAtIso: streamAiIso,
                 role: 'model',
                 content: fullText,
                 model: streamModel,
@@ -2214,6 +2431,7 @@ function AppContent() {
               });
               if (savedAiId) {
                 reconcileLocalMessageId(streamAiId, savedAiId);
+                triggerWebToAndroidSync(persistedConvId, ['conversations', 'messages']);
               }
             } else {
               setGuestMessages((prev) =>
@@ -2287,13 +2505,20 @@ function AppContent() {
           );
           const persistedConvId = await userPersistPromise.catch(() => null);
           if (user && persistedConvId && !isEphemeral) {
+            const recoveryIso = new Date().toISOString();
+            pendingCreatedMsgIdsRef.current.set(streamAiId, Date.now() + 20000);
             const fs = await getFirestoreService();
             await fs.addMessage(persistedConvId, user.uid, {
+              id: streamAiId,
+              createdAtIso: recoveryIso,
               role: 'model',
               content: fullText,
               model: streamModel,
             })
-              .then((savedId) => reconcileLocalMessageId(streamAiId, savedId))
+              .then((savedId) => {
+                reconcileLocalMessageId(streamAiId, savedId);
+                triggerWebToAndroidSync(persistedConvId, ['conversations', 'messages']);
+              })
               .catch(() => {});
           }
           streamedSuccess = true;
@@ -2395,8 +2620,11 @@ function AppContent() {
           data.groundingLinks,
           data.groundingSupports
         );
+        const fallbackAiId =
+          user && persistedConvId && !isEphemeral ? createClientDocId('msg') : `ai_${Date.now()}`;
+        const fallbackAiIso = new Date().toISOString();
         const modelMessageObj: Message = {
-          id: `ai_${Date.now()}`,
+          id: fallbackAiId,
           conversationId: persistedConvId || currentConvId || 'guest_conv',
           userId: user ? user.uid : 'guest',
           role: 'model',
@@ -2406,12 +2634,16 @@ function AppContent() {
           groundingLinks: data.groundingLinks,
           audioUri: data.audioUrl,
           launchAction: finalLaunchAction ? { ...finalLaunchAction } : undefined,
-          createdAt: new Date(),
+          createdAt: new Date(fallbackAiIso),
+          createdAtIso: fallbackAiIso,
         };
 
         if (user && persistedConvId && !isEphemeral) {
+          pendingCreatedMsgIdsRef.current.set(fallbackAiId, Date.now() + 20000);
           const fs = await getFirestoreService();
           const savedId = await fs.addMessage(persistedConvId, user.uid, {
+            id: fallbackAiId,
+            createdAtIso: fallbackAiIso,
             role: 'model',
             content: modelMessageObj.content,
             model: modelMessageObj.model,
@@ -2424,6 +2656,7 @@ function AppContent() {
           });
           if (savedId) {
             appendSavedCloudMessage(savedId, modelMessageObj);
+            triggerWebToAndroidSync(persistedConvId, ['conversations', 'messages']);
           } else {
             setMessages((prev) => [...prev, modelMessageObj]);
           }
@@ -2459,25 +2692,33 @@ function AppContent() {
         ? 'Koneksi ke server terputus sementara atau ukuran lampiran melebihi batas jaringan. Silakan coba kirim ulang.'
         : rawMsg;
       console.warn('Notice during message exchange:', rawMsg);
+      const permErrAiId =
+        user && resolvedConvId && !isEphemeral ? createClientDocId('msg') : `err_${Date.now()}`;
+      const errAiIso = new Date().toISOString();
       const errorMessageObj: Message = {
-        id: `err_${Date.now()}`,
+        id: permErrAiId,
         conversationId: resolvedConvId || 'guest_conv',
         userId: user ? user.uid : 'guest',
         role: 'model',
         content: `Mohon maaf, terjadi kendala saat memproses permintaan Anda: ${friendlyMsg}. Silakan coba lagi.`,
         model: 'system',
-        createdAt: new Date(),
+        createdAt: new Date(errAiIso),
+        createdAtIso: errAiIso,
       };
 
       if (user && resolvedConvId && !isEphemeral) {
+        pendingCreatedMsgIdsRef.current.set(permErrAiId, Date.now() + 20000);
         const fs = await getFirestoreService();
         const savedId = await fs.addMessage(resolvedConvId, user.uid, {
+          id: permErrAiId,
+          createdAtIso: errAiIso,
           role: 'model',
           content: errorMessageObj.content,
           model: 'system',
         }).catch(() => '');
         if (savedId) {
           appendSavedCloudMessage(savedId, errorMessageObj);
+          triggerWebToAndroidSync(resolvedConvId, ['conversations', 'messages']);
         } else {
           setMessages((prev) => [...prev, errorMessageObj]);
         }
@@ -2602,30 +2843,42 @@ function AppContent() {
       userMemoryService.extractFromUserText(cleanText);
     }
 
+    const liveMsgId =
+      user && !isEphemeral && convId
+        ? createClientDocId('msg')
+        : `${role === 'user' ? 'usr' : 'ai'}_live_${Date.now()}_${Math.random()
+            .toString(36)
+            .slice(2, 6)}`;
+    const liveIso = new Date().toISOString();
     const msgObj: Message = {
-      id: `${role === 'user' ? 'usr' : 'ai'}_live_${Date.now()}_${Math.random()
-        .toString(36)
-        .slice(2, 6)}`,
+      id: liveMsgId,
       conversationId: convId || 'guest_conv',
       userId: user ? user.uid : 'guest',
       role,
       content: cleanText,
       ...(role === 'model' ? { model: 'gemini-3.8-live' } : {}),
-      createdAt: new Date(),
+      createdAt: new Date(liveIso),
+      createdAtIso: liveIso,
     };
 
+    if (user && !isEphemeral && convId) {
+      pendingCreatedMsgIdsRef.current.set(liveMsgId, Date.now() + 20000);
+    }
     setMessages((prev) => [...prev, msgObj]);
     if (!user || isEphemeral || !convId) {
       setGuestMessages((prev) => [...prev, msgObj]);
     } else {
       const fs = await getFirestoreService();
       await fs.addMessage(convId, user.uid, {
+        id: liveMsgId,
+        createdAtIso: liveIso,
         role,
         content: cleanText,
         ...(role === 'model' ? { model: 'gemini-3.8-live' } : {}),
       })
         .then((savedId) => {
           reconcileLocalMessageId(msgObj.id, savedId);
+          triggerWebToAndroidSync(convId, ['conversations', 'messages']);
         })
         .catch((err) => {
           console.warn('Failed to persist live transcript message:', err);

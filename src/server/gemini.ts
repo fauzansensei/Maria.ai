@@ -22,6 +22,7 @@ import {
 } from './connectorsEngine.ts';
 import {
   MARIA_SYSTEM_CANARY,
+  assertSafePublicRemoteUrl,
   flagInjection,
   getServerGeminiApiKey,
   redactError,
@@ -334,6 +335,97 @@ function extractGifPngFallback(gifBase64: string): string | null {
   }
 }
 
+function isDirectGeminiFileUri(rawUri: string): boolean {
+  const trimmed = rawUri.trim();
+  return (
+    /^https:\/\/generativelanguage\.googleapis\.com\//i.test(trimmed) ||
+    trimmed.startsWith('gs://') ||
+    /^https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\//i.test(trimmed)
+  );
+}
+
+async function resolveRemoteAttachmentToGemini(
+  rawUrl: string,
+  mimeType: string,
+  fileName: string
+): Promise<{ fileUri?: string; inlineBase64?: string; mimeType: string } | null> {
+  const safeUrl = await assertSafePublicRemoteUrl(rawUrl);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  const MAX_BYTES = 45 * 1024 * 1024;
+  let tmpDir: string | null = null;
+
+  try {
+    const res = await fetch(safeUrl.toString(), {
+      method: 'GET',
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    if (!res.ok || !res.body) {
+      return null;
+    }
+
+    const contentLength = Number(res.headers.get('content-length') || 0);
+    if (contentLength > MAX_BYTES) {
+      return null;
+    }
+
+    const headerMime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    const effectiveMime =
+      headerMime && headerMime !== 'application/octet-stream' ? headerMime : mimeType;
+
+    const reader = res.body.getReader();
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_BYTES) {
+        reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(Buffer.from(value));
+    }
+
+    const buffer = Buffer.concat(chunks);
+    if (buffer.length === 0) return null;
+
+    if (
+      buffer.length <= 6 * 1024 * 1024 &&
+      !effectiveMime.startsWith('video/') &&
+      effectiveMime !== 'image/gif'
+    ) {
+      return {
+        inlineBase64: buffer.toString('base64'),
+        mimeType: effectiveMime,
+      };
+    }
+
+    tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'maria-remote-'));
+    const safeExt = path.extname(fileName || '').replace(/[^a-zA-Z0-9.]/g, '').slice(0, 12) || '.bin';
+    const tmpFilePath = path.join(tmpDir, `media${safeExt}`);
+    await fs.promises.writeFile(tmpFilePath, buffer);
+    const uploaded = await uploadMediaFileToGemini(
+      tmpFilePath,
+      effectiveMime || 'video/mp4',
+      fileName || 'remote_media'
+    );
+    return {
+      fileUri: uploaded.fileUri,
+      mimeType: uploaded.mimeType || effectiveMime,
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+    if (tmpDir) {
+      fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
 // Ensure multi-turn conversation strictly alternates user -> model -> user -> model without empty turns
 async function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
   const rawTurns: Array<{ role: 'user' | 'model'; parts: any[] }> = [];
@@ -382,7 +474,7 @@ async function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
           return cleanMime;
         };
 
-        const resolvedMime = resolveCleanMime();
+        let resolvedMime = resolveCleanMime();
 
         // 1. Prefer pre-extracted chronological storyboard for animated GIF / WebP
         if (att.analysisData) {
@@ -408,22 +500,62 @@ async function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
           }
         }
 
+        let effectiveData = att.data || '';
+        let handledFileUri = false;
+
         if (att.fileUri) {
-          parts.push({
-            fileData: {
-              mimeType: resolvedMime,
-              fileUri: att.fileUri,
-            },
-          });
-          if (isGifAtt) {
+          const rawFileUri = att.fileUri.trim();
+          if (isDirectGeminiFileUri(rawFileUri)) {
             parts.push({
-              text: `[Konteks Lampiran GIF: "${att.name || 'gif_video'}" — Ini adalah GIF berformat video yang mungkin memiliki suara/audio ataupun hening. Amati gerakan visualnya frame demi frame sekaligus dengarkan trek audionya jika ada suara.]`,
+              fileData: {
+                mimeType: resolvedMime,
+                fileUri: rawFileUri,
+              },
             });
+            if (isGifAtt) {
+              parts.push({
+                text: `[Konteks Lampiran GIF: "${att.name || 'gif_video'}" — Ini adalah GIF berformat video yang mungkin memiliki suara/audio ataupun hening. Amati gerakan visualnya frame demi frame sekaligus dengarkan trek audionya jika ada suara.]`,
+              });
+            }
+            handledFileUri = true;
+          } else if (rawFileUri.startsWith('data:')) {
+            if (!effectiveData) {
+              effectiveData = rawFileUri;
+            }
+          } else if (/^https?:\/\//i.test(rawFileUri)) {
+            const uploadedRemote = await resolveRemoteAttachmentToGemini(
+              rawFileUri,
+              resolvedMime,
+              att.name || 'media_attachment'
+            );
+            if (uploadedRemote?.fileUri) {
+              parts.push({
+                fileData: {
+                  mimeType: uploadedRemote.mimeType || resolvedMime,
+                  fileUri: uploadedRemote.fileUri,
+                },
+              });
+              if (isGifAtt) {
+                parts.push({
+                  text: `[Konteks Lampiran GIF: "${att.name || 'gif_video'}" — Ini adalah GIF berformat video yang mungkin memiliki suara/audio ataupun hening. Amati gerakan visualnya frame demi frame sekaligus dengarkan trek audionya jika ada suara.]`,
+                });
+              }
+              handledFileUri = true;
+            } else if (uploadedRemote?.inlineBase64 && !effectiveData) {
+              resolvedMime = uploadedRemote.mimeType || resolvedMime;
+              effectiveData = uploadedRemote.inlineBase64;
+            }
           }
-        } else if (att.data) {
-          const cleanData = att.data.includes(',')
-            ? att.data.split(',')[1].trim()
-            : att.data.trim();
+        }
+
+        if (handledFileUri) {
+          continue;
+        }
+
+        if (effectiveData) {
+          const cleanData = effectiveData.includes(',')
+            ? effectiveData.split(',')[1].trim()
+            : effectiveData.trim();
           if (cleanData) {
             const isAudio = att.type === 'audio' || rawMime.startsWith('audio/');
             const isTextDoc =
@@ -509,10 +641,10 @@ async function sanitizeConversationTurns(messages: ChatMessageTurn[]) {
               }
             }
           }
-        } else if (att.name) {
-          // If media data was pruned or from another session, provide contextual marker
+        } else if (att.name || att.fileUri) {
+          // If media data was pruned or URI scheme is unsupported across devices, provide contextual marker
           parts.push({
-            text: `\n[Lampiran Sebelumnya: ${att.name} (${att.type || 'media'})]\n`,
+            text: `\n[Lampiran Sebelumnya: ${att.name || 'Media'} (${att.type || 'media'})]\n`,
           });
         }
       }

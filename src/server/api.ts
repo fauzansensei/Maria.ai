@@ -34,6 +34,7 @@ import {
   liveVisualImageSchema,
   memorySummarySchema,
   syncBridgeSchema,
+  syncDeleteSchema,
   syncPushSchema,
   ttsRequestSchema,
   uploadFinalizeSchema,
@@ -41,7 +42,9 @@ import {
 } from './security/schemas.ts';
 import {
   broadcastSyncEvent,
+  clearTombstonesAcrossDatabases,
   DEFAULT_ANDROID_DATABASE_ID,
+  deleteEntitiesAcrossDatabases,
   pullDatabaseSnapshot,
   pushSnapshotToDatabase,
   resolveSharedDatabaseIds,
@@ -218,6 +221,8 @@ function readPublicFirebaseBridgeConfig() {
       pull: '/api/sync/pull',
       push: '/api/sync/push',
       bridge: '/api/sync/bridge',
+      delete: '/api/sync/delete',
+      clearTombstones: '/api/sync/tombstones/clear',
       realtimeWs: '/api/sync-ws',
     },
   };
@@ -303,7 +308,7 @@ apiRouter.get('/sync/pull', createSecurityMiddleware('chat', { requireAuth: true
     const rawDb = typeof req.query.databaseId === 'string' ? req.query.databaseId.trim() : '';
     const databaseId =
       rawDb && /^[a-zA-Z0-9_()\-]{1,128}$/.test(rawDb) ? rawDb : dbConfig.webDatabaseId;
-    const limit = Math.min(40, Math.max(1, Number(req.query.limit) || 20));
+    const limit = Math.min(60, Math.max(1, Number(req.query.limit) || 25));
     const includeMessages = req.query.includeMessages !== 'false';
 
     const snapshot = await pullDatabaseSnapshot(dbConfig.projectId, databaseId, idToken, uid, {
@@ -428,6 +433,81 @@ apiRouter.post('/sync/bridge', createSecurityMiddleware('chat', { requireAuth: t
     sendJson(res, 500, {
       ok: false,
       error: redactError(err, 'Gagal menyinkronkan database lintas platform.'),
+    });
+  }
+});
+
+// Shared Backend HTTPS API: Delete conversations/messages/library items across both Web DB & Android DB + record tombstones
+apiRouter.post('/sync/delete', createSecurityMiddleware('chat', { requireAuth: true }), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = req.caller?.uid;
+    const rawAuth = req.headers.authorization || '';
+    const idToken = rawAuth.startsWith('Bearer ') ? rawAuth.slice(7).trim() : '';
+    if (!uid || !idToken) {
+      sendJson(res, 401, { ok: false, error: 'Token autentikasi Firebase diperlukan.' });
+      return;
+    }
+
+    const parsed = syncDeleteSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, {
+        ok: false,
+        error: formatValidationError(parsed.error, 'Payload penghapusan sinkronisasi tidak valid.'),
+      });
+      return;
+    }
+
+    const result = await deleteEntitiesAcrossDatabases({
+      idToken,
+      uid,
+      source: parsed.data.source,
+      conversations: parsed.data.conversations,
+      messages: parsed.data.messages,
+      library: parsed.data.library,
+    });
+
+    sendJson(res, 200, { ok: true, uid, ...result });
+  } catch (err: any) {
+    sendJson(res, 500, {
+      ok: false,
+      error: redactError(err, 'Gagal menyinkronkan penghapusan data.'),
+    });
+  }
+});
+
+// Shared Backend HTTPS API: Clear deletion tombstones when explicitly restoring an archived conversation
+apiRouter.post('/sync/tombstones/clear', createSecurityMiddleware('chat', { requireAuth: true }), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = req.caller?.uid;
+    const rawAuth = req.headers.authorization || '';
+    const idToken = rawAuth.startsWith('Bearer ') ? rawAuth.slice(7).trim() : '';
+    if (!uid || !idToken) {
+      sendJson(res, 401, { ok: false, error: 'Token autentikasi Firebase diperlukan.' });
+      return;
+    }
+
+    const parsed = syncDeleteSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, {
+        ok: false,
+        error: formatValidationError(parsed.error, 'Payload pemulihan tombstone tidak valid.'),
+      });
+      return;
+    }
+
+    await clearTombstonesAcrossDatabases({
+      idToken,
+      uid,
+      conversations: parsed.data.conversations,
+      messages: parsed.data.messages,
+      library: parsed.data.library,
+    });
+
+    sendJson(res, 200, { ok: true, uid });
+  } catch (err: any) {
+    sendJson(res, 500, {
+      ok: false,
+      error: redactError(err, 'Gagal membersihkan tombstone pemulihan.'),
     });
   }
 });

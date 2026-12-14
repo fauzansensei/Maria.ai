@@ -83,29 +83,48 @@ service cloud.firestore {
              (!('memoryEnabled' in data) || data.memoryEnabled == null || data.memoryEnabled is bool);
     }
 
+    // Bounded Cross-Database Deletion Tombstones Validation
+    function isValidUserSyncTombstones(data) {
+      return data.keys().hasAll(['id', 'userId', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'deletedConversations', 'deletedMessages', 'deletedLibrary',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.id == 'tombstones' &&
+             data.userId == request.auth.uid &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             (!('deletedConversations' in data) || data.deletedConversations == null || (data.deletedConversations is map && data.deletedConversations.size() <= 300)) &&
+             (!('deletedMessages' in data) || data.deletedMessages == null || (data.deletedMessages is map && data.deletedMessages.size() <= 600)) &&
+             (!('deletedLibrary' in data) || data.deletedLibrary == null || (data.deletedLibrary is map && data.deletedLibrary.size() <= 300));
+    }
+
     // Conversation Validation
     function isValidConversation(data) {
       return data.keys().hasAll(['id', 'userId', 'title', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['id', 'userId', 'title', 'model', 'mode', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['id', 'userId', 'title', 'model', 'mode', 'archived', 'archivedAt', 'createdAt', 'updatedAt']) &&
              data.userId == request.auth.uid &&
              isValidId(data.id) &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
              (!('model' in data) || data.model == null || (data.model is string && data.model.size() <= 100)) &&
-             (!('mode' in data) || data.mode == null || (data.mode is string && data.mode.size() <= 50));
+             (!('mode' in data) || data.mode == null || (data.mode is string && data.mode.size() <= 50)) &&
+             (!('archived' in data) || data.archived == null || data.archived is bool) &&
+             (!('archivedAt' in data) || data.archivedAt == null || data.archivedAt is timestamp);
     }
 
     // Message Validation
     function isValidMessage(data) {
       return data.keys().hasAll(['id', 'conversationId', 'userId', 'role', 'content', 'createdAt']) &&
-             data.keys().hasOnly(['id', 'conversationId', 'userId', 'role', 'content', 'model', 'mode', 'imageUri', 'videoUri', 'thinkingProcess', 'groundingLinks', 'attachments', 'audioUri', 'createdAt', 'editedAt']) &&
+             data.keys().hasOnly(['id', 'conversationId', 'userId', 'role', 'content', 'model', 'mode', 'imageUri', 'videoUri', 'thinkingProcess', 'groundingLinks', 'attachments', 'audioUri', 'createdAt', 'createdAtIso', 'editedAt']) &&
              data.userId == request.auth.uid &&
              isValidId(data.id) &&
              isValidId(data.conversationId) &&
              data.role in ['user', 'model', 'system'] &&
              data.content is string && data.content.size() <= 50000 &&
              data.createdAt is timestamp &&
+             (!('createdAtIso' in data) || data.createdAtIso == null || (data.createdAtIso is string && data.createdAtIso.size() <= 60)) &&
              (!('editedAt' in data) || data.editedAt == null || data.editedAt is timestamp) &&
              (!('model' in data) || data.model == null || (data.model is string && data.model.size() <= 100)) &&
              (!('mode' in data) || data.mode == null || (data.mode is string && data.mode.size() <= 50)) &&
@@ -193,39 +212,52 @@ service cloud.firestore {
                       (resource == null || resource.data.userId == request.auth.uid);
       }
 
-      // 1c. Cross-Platform User Sync Settings (Web <-> Android)
+      // 1c. Cross-Platform User Sync Settings & Tombstones (Web <-> Android)
       match /sync/{syncDocId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
-                   syncDocId == 'settings' &&
+                   (syncDocId == 'settings' || syncDocId == 'tombstones') &&
                    (resource == null || resource.data.userId == request.auth.uid);
         allow list: if isOwner(userId) && isValidId(userId) && resource.data.userId == request.auth.uid;
 
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
-                      syncDocId == 'settings' &&
-                      isValidUserSyncSettings(incoming()) &&
                       incoming().id == syncDocId &&
                       incoming().userId == userId &&
                       incoming().createdAt == request.time &&
-                      incoming().updatedAt == request.time;
+                      incoming().updatedAt == request.time &&
+                      (
+                        (syncDocId == 'settings' && isValidUserSyncSettings(incoming())) ||
+                        (syncDocId == 'tombstones' && isValidUserSyncTombstones(incoming()))
+                      );
 
         allow update: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
-                      syncDocId == 'settings' &&
                       resource != null && resource.data.userId == request.auth.uid &&
-                      isValidUserSyncSettings(incoming()) &&
                       incoming().userId == existing().userId &&
                       incoming().id == existing().id &&
                       incoming().createdAt == existing().createdAt &&
                       incoming().updatedAt == request.time &&
-                      incoming().diff(existing()).affectedKeys().hasOnly([
-                        'source', 'username', 'language', 'tone', 'languageStyle',
-                        'customPrompt', 'theme', 'accentColor', 'darkMode', 'fontSize',
-                        'enterToSend', 'webSearchDefault', 'homepageSuggestions',
-                        'voiceEnabled', 'voicePersona', 'geminiVoice', 'voiceLanguage',
-                        'speechSpeed', 'saveChatHistory', 'memoryEnabled', 'updatedAt'
-                      ]);
+                      (
+                        (
+                          syncDocId == 'settings' &&
+                          isValidUserSyncSettings(incoming()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'source', 'username', 'language', 'tone', 'languageStyle',
+                            'customPrompt', 'theme', 'accentColor', 'darkMode', 'fontSize',
+                            'enterToSend', 'webSearchDefault', 'homepageSuggestions',
+                            'voiceEnabled', 'voicePersona', 'geminiVoice', 'voiceLanguage',
+                            'speechSpeed', 'saveChatHistory', 'memoryEnabled', 'updatedAt'
+                          ])
+                        ) ||
+                        (
+                          syncDocId == 'tombstones' &&
+                          isValidUserSyncTombstones(incoming()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'deletedConversations', 'deletedMessages', 'deletedLibrary', 'updatedAt'
+                          ])
+                        )
+                      );
 
         allow delete: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
-                      syncDocId == 'settings' &&
+                      (syncDocId == 'settings' || syncDocId == 'tombstones') &&
                       (resource == null || resource.data.userId == request.auth.uid);
       }
     }
@@ -241,7 +273,8 @@ service cloud.firestore {
                     incoming().userId == request.auth.uid &&
                     incoming().id == conversationId &&
                     incoming().createdAt == request.time &&
-                    incoming().updatedAt == request.time;
+                    incoming().updatedAt == request.time &&
+                    (!('archivedAt' in incoming()) || incoming().archivedAt == null || incoming().archivedAt == request.time);
 
       allow update: if isSignedIn() && isValidId(conversationId) &&
                     resource != null && resource.data.userId == request.auth.uid &&
@@ -250,7 +283,8 @@ service cloud.firestore {
                     incoming().id == existing().id &&
                     (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
                     incoming().updatedAt == request.time &&
-                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'model', 'updatedAt']);
+                    (!('archivedAt' in incoming()) || incoming().archivedAt == null || incoming().archivedAt == request.time || (('archivedAt' in existing()) && incoming().archivedAt == existing().archivedAt)) &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'model', 'archived', 'archivedAt', 'updatedAt']);
 
       allow delete: if isSignedIn() && isValidId(conversationId) &&
                     (resource == null || resource.data.userId == request.auth.uid);
@@ -286,6 +320,7 @@ service cloud.firestore {
                       incoming().conversationId == existing().conversationId &&
                       incoming().id == existing().id &&
                       (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
+                      (!('createdAtIso' in existing()) || incoming().createdAtIso == existing().createdAtIso) &&
                       incoming().editedAt == request.time &&
                       incoming().diff(existing()).affectedKeys().hasOnly(['content', 'imageUri', 'videoUri', 'audioUri', 'attachments', 'groundingLinks', 'thinkingProcess', 'editedAt']);
 

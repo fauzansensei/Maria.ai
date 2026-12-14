@@ -13,6 +13,7 @@ import {
   getDocs,
   limit,
   limitToLast,
+  writeBatch,
 } from 'firebase/firestore';
 import { db, auth, handleFirestoreError, OperationType } from './firebase.ts';
 import { Conversation, Message, AiMode, UserProfile, UserSettings } from '../types/index.ts';
@@ -33,6 +34,10 @@ export function truncateUtf8Bytes(input: string, maxBytes: number): string {
     end -= Math.max(1, Math.ceil(excess / 3));
   }
   return input.slice(0, end);
+}
+
+export function isValidDocId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
 }
 
 // Generate a URL-safe unique ID
@@ -91,12 +96,15 @@ export function subscribeConversations(
     for (const docSnap of snapshot.docs) {
       try {
         const data = docSnap.data();
+        if (data.archived === true) continue;
         convs.push({
           id: docSnap.id,
           userId: data.userId,
           title: data.title || 'Percakapan Tanpa Judul',
           model: data.model || 'gemini-3.5-flash',
           mode: (data.mode as AiMode) || 'general',
+          archived: Boolean(data.archived),
+          archivedAt: data.archivedAt ?? null,
           createdAt: data.createdAt ?? data.timestamp ?? null,
           updatedAt: data.updatedAt ?? data.createdAt ?? data.timestamp ?? null,
         });
@@ -168,18 +176,19 @@ export function subscribeConversations(
   };
 }
 
-// Create a new conversation
+// Create a new conversation (optionally preserving a caller-provided permanent ID)
 export async function createConversation(
   userId: string,
   title: string,
   mode: AiMode = 'general',
-  model: string = 'gemini-3.5-flash'
+  model: string = 'gemini-3.5-flash',
+  desiredId?: string
 ): Promise<string> {
   const effectiveUid = auth.currentUser?.uid;
   if (!effectiveUid || (userId && effectiveUid !== userId)) {
     return '';
   }
-  const convId = generateId('conv');
+  const convId = isValidDocId(desiredId) ? desiredId : generateId('conv');
   const path = `conversations/${convId}`;
 
   try {
@@ -190,6 +199,7 @@ export async function createConversation(
       title: truncateUtf8Bytes((title || 'Percakapan Baru').trim(), 190) || 'Percakapan Baru',
       model: truncateUtf8Bytes(model || 'gemini-3.5-flash', 90),
       mode: truncateUtf8Bytes(mode || 'general', 45),
+      archived: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -200,41 +210,57 @@ export async function createConversation(
   }
 }
 
-// Update conversation title or updatedAt
+// Update conversation title, mode, model, or archive state
 export async function updateConversation(
   convId: string,
-  updates: Partial<Pick<Conversation, 'title' | 'mode' | 'model'>>
+  updates: Partial<Pick<Conversation, 'title' | 'mode' | 'model' | 'archived'>>
 ): Promise<void> {
   const path = `conversations/${convId}`;
   try {
     const docRef = doc(db, 'conversations', convId);
-    await updateDoc(docRef, {
-      ...updates,
+    const payload: Record<string, any> = {
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof updates.title === 'string') {
+      payload.title = truncateUtf8Bytes(updates.title.trim(), 190) || 'Percakapan';
+    }
+    if (typeof updates.mode === 'string') {
+      payload.mode = truncateUtf8Bytes(updates.mode, 45);
+    }
+    if (typeof updates.model === 'string') {
+      payload.model = truncateUtf8Bytes(updates.model, 90);
+    }
+    if (typeof updates.archived === 'boolean') {
+      payload.archived = updates.archived;
+      payload.archivedAt = updates.archived ? serverTimestamp() : null;
+    }
+    await updateDoc(docRef, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
-// Delete conversation and messages
+// Delete conversation and child messages in atomic batches
 export async function deleteConversation(convId: string, userId?: string): Promise<void> {
   const path = `conversations/${convId}`;
   try {
-    // Attempt to delete child messages if accessible without failing the main conversation deletion
     try {
       const msgQuery = userId
         ? query(collection(db, 'conversations', convId, 'messages'), where('userId', '==', userId))
         : query(collection(db, 'conversations', convId, 'messages'));
       const msgSnaps = await getDocs(msgQuery);
-      for (const msgDoc of msgSnaps.docs) {
-        await deleteDoc(msgDoc.ref).catch(() => {});
+      for (let i = 0; i < msgSnaps.docs.length; i += 400) {
+        const batch = writeBatch(db);
+        const chunk = msgSnaps.docs.slice(i, i + 400);
+        for (const msgDoc of chunk) {
+          batch.delete(msgDoc.ref);
+        }
+        await batch.commit().catch(() => {});
       }
     } catch (cleanErr) {
       console.warn('Child message cleanup non-fatal warning:', cleanErr);
     }
 
-    // Delete conversation document
     await deleteDoc(doc(db, 'conversations', convId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -402,7 +428,22 @@ function normalizeFirestoreMessage(docId: string, convId: string, data: any): Me
     launchAction: data.launchAction,
     editedAt: data.editedAt,
     createdAt: data.createdAt ?? data.timestamp ?? data.createdAtIso ?? null,
+    ...(typeof data.createdAtIso === 'string' && data.createdAtIso ? { createdAtIso: data.createdAtIso } : {}),
   };
+}
+
+function getMessageSortMillis(m: Pick<Message, 'createdAt' | 'createdAtIso'>): number {
+  if (m.createdAtIso) {
+    const isoMs = getSortableTimestampMs(m.createdAtIso);
+    if (isoMs > 0) return isoMs;
+  }
+  return getSortableTimestampMs(m.createdAt);
+}
+
+function compareMessagesChronologically(a: Message, b: Message): number {
+  const diff = getMessageSortMillis(a) - getMessageSortMillis(b);
+  if (diff !== 0) return diff;
+  return a.id.localeCompare(b.id);
 }
 
 // Subscribe to conversation messages
@@ -427,9 +468,7 @@ export function subscribeMessages(
         // Skip malformed message without breaking the rest of the chat
       }
     }
-    return messages.sort(
-      (a, b) => getSortableTimestampMs(a.createdAt) - getSortableTimestampMs(b.createdAt)
-    );
+    return messages.sort(compareMessagesChronologically);
   };
 
   const attachListener = (ordered: boolean) => {
@@ -487,11 +526,12 @@ export function subscribeMessages(
   };
 }
 
-// Add a single message turn
+// Add a single message turn (supports deterministic permanent ID and preserved createdAtIso)
 export async function addMessage(
   convId: string,
   userId: string,
   message: {
+    id?: string;
     role: 'user' | 'model' | 'system';
     content: string;
     model?: string;
@@ -503,13 +543,14 @@ export async function addMessage(
     thinkingProcess?: string;
     audioUri?: string;
     launchAction?: any;
+    createdAtIso?: string;
   }
 ): Promise<string> {
   const effectiveUid = auth.currentUser?.uid;
   if (!effectiveUid || !convId || convId === 'guest_conv' || (userId && effectiveUid !== userId)) {
     return '';
   }
-  const messageId = generateId('msg');
+  const messageId = isValidDocId(message.id) ? message.id : generateId('msg');
   const path = `conversations/${convId}/messages/${messageId}`;
   const docRef = doc(db, 'conversations', convId, 'messages', messageId);
 
@@ -521,6 +562,10 @@ export async function addMessage(
     content: truncateUtf8Bytes(message.content || '', 48000), // Enforce UTF-8 byte schema limit
     createdAt: serverTimestamp(),
   };
+
+  if (typeof message.createdAtIso === 'string' && message.createdAtIso.trim()) {
+    dataToSave.createdAtIso = truncateUtf8Bytes(message.createdAtIso.trim(), 58);
+  }
 
   if (message.model) {
     dataToSave.model = truncateUtf8Bytes(String(message.model), 96);
@@ -639,6 +684,7 @@ export async function addMessage(
           title: fallbackTitle,
           model: truncateUtf8Bytes(String(message.model || 'gemini-3.5-flash'), 96),
           mode: truncateUtf8Bytes(String(message.mode || 'general'), 48),
+          archived: false,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -697,6 +743,33 @@ export async function deleteMessage(
   }
 }
 
+// Atomically delete multiple messages in batches so onSnapshot never sees partial pruned states
+export async function deleteMessagesBatch(
+  convId: string,
+  messageIds: string[]
+): Promise<void> {
+  if (!convId || !Array.isArray(messageIds) || messageIds.length === 0) return;
+  const validIds = messageIds.filter((id) => isValidDocId(id));
+  if (validIds.length === 0) return;
+
+  for (let i = 0; i < validIds.length; i += 400) {
+    const chunk = validIds.slice(i, i + 400);
+    const batch = writeBatch(db);
+    for (const msgId of chunk) {
+      batch.delete(doc(db, 'conversations', convId, 'messages', msgId));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      // Fallback per-doc delete if any single ID was already missing
+      for (const msgId of chunk) {
+        await deleteDoc(doc(db, 'conversations', convId, 'messages', msgId)).catch(() => {});
+      }
+      console.warn('Batch delete fallback triggered:', error);
+    }
+  }
+}
+
 // Fetch all messages for any conversation one-time (used when archiving chats)
 export async function getConversationMessages(convId: string): Promise<Message[]> {
   const collPath = `conversations/${convId}/messages`;
@@ -707,9 +780,7 @@ export async function getConversationMessages(convId: string): Promise<Message[]
         out.push(normalizeFirestoreMessage(docSnap.id, convId, docSnap.data()));
       } catch {}
     }
-    return out.sort(
-      (a, b) => getSortableTimestampMs(a.createdAt) - getSortableTimestampMs(b.createdAt)
-    );
+    return out.sort(compareMessagesChronologically);
   };
 
   try {
@@ -945,28 +1016,154 @@ export async function deleteLibraryItemFromCloud(
   }
 }
 
-// Restore an archived conversation snapshot back into active Cloud Firestore conversations
+// Restore an archived conversation snapshot back into active Cloud Firestore preserving original Conv ID & Message IDs
 export async function restoreArchivedConversation(
   userId: string,
   archivedItem: LibraryItem
 ): Promise<string> {
-  const mode = (archivedItem.mode as AiMode) || 'general';
-  const model = archivedItem.model || 'gemini-3.5-flash';
-  const newConvId = await createConversation(userId, archivedItem.title || 'Percakapan Dipulihkan', mode, model);
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || (userId && effectiveUid !== userId)) {
+    throw new Error('Autentikasi diperlukan untuk memulihkan arsip chat.');
+  }
 
-  const msgs = archivedItem.archivedMessages || [];
-  for (const m of msgs) {
-    await addMessage(newConvId, userId, {
-      role: m.role,
-      content: m.content || '',
-      model: m.model,
-      mode: m.mode,
-      imageUri: m.imageUri,
-      attachments: m.attachments,
-      groundingLinks: m.groundingLinks,
+  const mode = (archivedItem.mode as AiMode) || 'general';
+  const model = truncateUtf8Bytes(archivedItem.model || 'gemini-3.5-flash', 90);
+  const safeTitle =
+    truncateUtf8Bytes((archivedItem.title || 'Percakapan Dipulihkan').trim(), 190) ||
+    'Percakapan Dipulihkan';
+
+  const rawSourceConvId = typeof archivedItem.sourceConvId === 'string' ? archivedItem.sourceConvId.trim() : '';
+  const targetConvId = isValidDocId(rawSourceConvId) ? rawSourceConvId : generateId('conv');
+  const convRef = doc(db, 'conversations', targetConvId);
+
+  const msgs = Array.isArray(archivedItem.archivedMessages) ? archivedItem.archivedMessages : [];
+  const resolvedMsgIds = msgs.map((m, idx) =>
+    isValidDocId(m?.id) ? m.id.trim() : `msg_restored_${targetConvId.slice(-8)}_${idx}`
+  );
+
+  // Clear any deletion tombstones for this restored conversation & its messages across Web/Android DBs
+  await clearSyncTombstones({
+    conversations: [targetConvId],
+    messages: resolvedMsgIds.map((messageId) => ({ conversationId: targetConvId, messageId })),
+  }).catch(() => {});
+
+  // 1. Reactivate existing conversation or recreate at the exact permanent sourceConvId
+  let convExists = false;
+  try {
+    const existingConv = await getDoc(convRef);
+    convExists = existingConv.exists();
+  } catch {
+    convExists = false;
+  }
+
+  if (convExists) {
+    await updateDoc(convRef, {
+      title: safeTitle,
+      mode: truncateUtf8Bytes(mode, 45),
+      model,
+      archived: false,
+      archivedAt: null,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await setDoc(convRef, {
+      id: targetConvId,
+      userId: effectiveUid,
+      title: safeTitle,
+      model,
+      mode: truncateUtf8Bytes(mode, 45),
+      archived: false,
+      archivedAt: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     });
   }
-  return newConvId;
+
+  // 2. Preserve original permanent message IDs (never mint duplicate msg_... IDs if IDs already exist)
+  const existingMsgIds = new Set<string>();
+  try {
+    const existingSnap = await getDocs(query(collection(db, 'conversations', targetConvId, 'messages'), limit(1000)));
+    for (const d of existingSnap.docs) {
+      existingMsgIds.add(d.id);
+    }
+  } catch {}
+
+  const fallbackBaseMs = Date.now() - Math.max(msgs.length, 1) * 1000;
+  const toCreate: Array<{ msgId: string; payload: Record<string, any> }> = [];
+
+  for (let i = 0; i < msgs.length; i++) {
+    const m = msgs[i];
+    const msgId = resolvedMsgIds[i];
+    if (existingMsgIds.has(msgId)) continue;
+    existingMsgIds.add(msgId);
+
+    const createdAtIso =
+      typeof m.createdAtIso === 'string' && m.createdAtIso.trim()
+        ? truncateUtf8Bytes(m.createdAtIso.trim(), 58)
+        : new Date(fallbackBaseMs + i * 1000).toISOString();
+
+    const data: Record<string, any> = {
+      id: msgId,
+      conversationId: targetConvId,
+      userId: effectiveUid,
+      role: m.role === 'model' || m.role === 'system' ? m.role : 'user',
+      content: truncateUtf8Bytes(m.content || '', 48000),
+      createdAt: serverTimestamp(),
+      createdAtIso,
+    };
+
+    if (m.model) data.model = truncateUtf8Bytes(String(m.model), 96);
+    if (m.mode) data.mode = truncateUtf8Bytes(String(m.mode), 48);
+    if (m.imageUri && m.imageUri.length <= 5000) {
+      const safeImg = truncateUtf8Bytes(m.imageUri, 4900);
+      if (safeImg === m.imageUri) data.imageUri = safeImg;
+    }
+    if (Array.isArray(m.attachments) && m.attachments.length > 0) {
+      let remainingBudget = 550000;
+      data.attachments = m.attachments.slice(0, 10).map((a: any, aIdx: number) => {
+        const mimeType = truncateUtf8Bytes(String(a.mimeType || 'image/jpeg'), 64);
+        let safePreview = '';
+        if (typeof a.previewUrl === 'string' && a.previewUrl && a.previewUrl.length <= 200000 && a.previewUrl.length <= remainingBudget) {
+          safePreview = a.previewUrl;
+          if (a.previewUrl.startsWith('data:')) remainingBudget -= a.previewUrl.length;
+        }
+        return {
+          id: truncateUtf8Bytes(String(a.id || `${msgId}_att_${aIdx}`), 64),
+          name: truncateUtf8Bytes(String(a.name || 'Lampiran'), 128),
+          size: typeof a.size === 'number' ? a.size : 0,
+          mimeType,
+          type: truncateUtf8Bytes(String(a.type || 'image'), 20),
+          previewUrl: safePreview,
+          ...(typeof a.duration === 'number' && Number.isFinite(a.duration) ? { duration: a.duration } : {}),
+          ...(Array.isArray(a.waveform) ? { waveform: a.waveform.slice(0, 64) } : {}),
+        };
+      });
+    }
+    if (Array.isArray(m.groundingLinks) && m.groundingLinks.length > 0) {
+      data.groundingLinks = m.groundingLinks.slice(0, 20).map((g) => ({
+        title: truncateUtf8Bytes(String(g.title || ''), 200),
+        uri: truncateUtf8Bytes(String(g.uri || ''), 1000),
+      }));
+    }
+
+    toCreate.push({ msgId, payload: data });
+  }
+
+  for (let i = 0; i < toCreate.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const item of toCreate.slice(i, i + 400)) {
+      batch.set(doc(db, 'conversations', targetConvId, 'messages', item.msgId), item.payload);
+    }
+    await batch.commit();
+  }
+
+  syncWithAndroidBridge({
+    direction: 'web-to-android',
+    conversationId: targetConvId,
+    limit: 30,
+  }).catch(() => {});
+
+  return targetConvId;
 }
 
 export interface UserSyncSettingsPayload {
@@ -1230,6 +1427,194 @@ export async function syncWithAndroidBridge(
     return null;
   }
 }
+
+export async function propagateSyncDeletion(params: {
+  conversations?: string[];
+  messages?: Array<{ conversationId: string; messageId: string }>;
+  library?: string[];
+}): Promise<boolean> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return false;
+
+  const conversations = (params.conversations || []).filter((id) => isValidDocId(id));
+  const messages = (params.messages || []).filter(
+    (m) => isValidDocId(m?.conversationId) && isValidDocId(m?.messageId)
+  );
+  const library = (params.library || []).filter((id) => isValidDocId(id));
+  if (conversations.length === 0 && messages.length === 0 && library.length === 0) {
+    return true;
+  }
+
+  try {
+    const idToken = await currentUser.getIdToken();
+    if (!idToken) return false;
+    const response = await fetch('/api/sync/delete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        source: 'web',
+        ...(conversations.length > 0 ? { conversations } : {}),
+        ...(messages.length > 0 ? { messages } : {}),
+        ...(library.length > 0 ? { library } : {}),
+      }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearSyncTombstones(params: {
+  conversations?: string[];
+  messages?: Array<{ conversationId: string; messageId: string }>;
+  library?: string[];
+}): Promise<boolean> {
+  const currentUser = auth.currentUser;
+  if (!currentUser) return false;
+
+  const conversations = (params.conversations || []).filter((id) => isValidDocId(id));
+  const messages = (params.messages || []).filter(
+    (m) => isValidDocId(m?.conversationId) && isValidDocId(m?.messageId)
+  );
+  const library = (params.library || []).filter((id) => isValidDocId(id));
+  if (conversations.length === 0 && messages.length === 0 && library.length === 0) {
+    return true;
+  }
+
+  try {
+    const idToken = await currentUser.getIdToken();
+    if (!idToken) return false;
+    const response = await fetch('/api/sync/tombstones/clear', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        source: 'web',
+        ...(conversations.length > 0 ? { conversations } : {}),
+        ...(messages.length > 0 ? { messages } : {}),
+        ...(library.length > 0 ? { library } : {}),
+      }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface RealtimeSyncEvent {
+  type: string;
+  source?: string;
+  direction?: string;
+  scopes?: string[];
+  summary?: Record<string, number>;
+  timestamp?: string;
+}
+
+export function connectRealtimeSyncSocket(
+  onSyncEvent: (event: RealtimeSyncEvent) => void
+): { notifySync: (scopes: string[]) => void; close: () => void } {
+  let closed = false;
+  let ws: WebSocket | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
+  let ready = false;
+
+  const cleanupSocket = () => {
+    ready = false;
+    if (pingTimer) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+    }
+    if (ws) {
+      try {
+        ws.close();
+      } catch {}
+      ws = null;
+    }
+  };
+
+  const connect = async () => {
+    if (closed || typeof window === 'undefined') return;
+    const currentUser = auth.currentUser;
+    if (!currentUser) return;
+
+    let idToken = '';
+    try {
+      idToken = await currentUser.getIdToken();
+    } catch {}
+    if (!idToken || closed) return;
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${window.location.host}/api/sync-ws`;
+
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      return;
+    }
+
+    ws.onopen = () => {
+      if (closed || !ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({ type: 'auth', authToken: idToken, platform: 'web' }));
+      pingTimer = setInterval(() => {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'ping' }));
+        }
+      }, 25000);
+    };
+
+    ws.onmessage = (ev) => {
+      try {
+        const parsed = JSON.parse(String(ev.data || '{}'));
+        if (parsed?.type === 'sync_ready') {
+          ready = true;
+          return;
+        }
+        if (parsed?.type === 'sync_event') {
+          onSyncEvent(parsed as RealtimeSyncEvent);
+        }
+      } catch {}
+    };
+
+    ws.onclose = () => {
+      cleanupSocket();
+      if (!closed && auth.currentUser) {
+        reconnectTimer = setTimeout(() => {
+          connect();
+        }, 5000);
+      }
+    };
+
+    ws.onerror = () => {
+      // onclose handles reconnect cleanly
+    };
+  };
+
+  connect();
+
+  return {
+    notifySync: (scopes: string[]) => {
+      if (closed || !ws || ws.readyState !== WebSocket.OPEN || !ready) return;
+      try {
+        ws.send(JSON.stringify({ type: 'notify_sync', scopes }));
+      } catch {}
+    },
+    close: () => {
+      closed = true;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      cleanupSocket();
+    },
+  };
+}
+
 
 
 

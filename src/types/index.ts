@@ -52,6 +52,7 @@ export interface Message {
   isQueuedOffline?: boolean;
   editedAt?: any;
   createdAt: any;
+  createdAtIso?: string;
 }
 
 export interface Conversation {
@@ -60,6 +61,8 @@ export interface Conversation {
   title: string;
   model: string;
   mode: AiMode;
+  archived?: boolean;
+  archivedAt?: any;
   createdAt: any;
   updatedAt: any;
 }

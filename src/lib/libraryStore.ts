@@ -63,6 +63,35 @@ const KEYS = {
   MOVED_CHAT_IMAGE_IDS: 'maria_moved_chat_image_ids',
 } as const;
 
+// Track brief in-flight local mutations so authoritative Firestore snapshots don't flicker-delete or resurrect them
+const pendingLibraryUpserts = new Map<string, number>();
+const recentlyDeletedLibraryIds = new Map<string, number>();
+
+export function markLibraryItemPending(id: string, ttlMs: number = 15000): void {
+  if (!id) return;
+  recentlyDeletedLibraryIds.delete(id);
+  pendingLibraryUpserts.set(id, Date.now() + ttlMs);
+}
+
+export function clearLibraryItemPending(id: string): void {
+  if (!id) return;
+  pendingLibraryUpserts.delete(id);
+}
+
+export function markLibraryItemDeletedLocally(id: string, ttlMs: number = 20000): void {
+  if (!id) return;
+  pendingLibraryUpserts.delete(id);
+  recentlyDeletedLibraryIds.set(id, Date.now() + ttlMs);
+}
+
+export function makeDeterministicArchiveId(convId: string): string {
+  const clean = String(convId || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 115);
+  return clean ? `arch_${clean}` : makeSafeId('arch');
+}
+
 type Listener = () => void;
 const listeners = new Set<Listener>();
 
@@ -197,14 +226,49 @@ export function removeLibraryItemLocal(id: string): LibraryItem[] {
   return saveLibraryItems(next);
 }
 
-export function mergeRemoteLibraryItems(remoteItems: LibraryItem[]): LibraryItem[] {
+export function mergeRemoteLibraryItems(
+  remoteItems: LibraryItem[],
+  activeUserId?: string
+): LibraryItem[] {
+  const now = Date.now();
   const local = loadLibraryItems();
   const map = new Map<string, LibraryItem>();
+  const remoteIds = new Set(remoteItems.map((r) => r.id));
 
   for (const item of local) {
+    const deleteExp = recentlyDeletedLibraryIds.get(item.id);
+    if (deleteExp && deleteExp > now) {
+      continue;
+    }
+    if (deleteExp && deleteExp <= now) {
+      recentlyDeletedLibraryIds.delete(item.id);
+    }
+
+    const pendingExp = pendingLibraryUpserts.get(item.id);
+    const isPending = Boolean(pendingExp && pendingExp > now);
+    if (pendingExp && pendingExp <= now) {
+      pendingLibraryUpserts.delete(item.id);
+    }
+
+    // When signed in, Firestore is authoritative for this account's items:
+    // drop local copies removed on Android/other devices unless currently in-flight locally.
+    if (activeUserId) {
+      const belongsToOtherAccount = Boolean(item.userId && item.userId !== 'guest' && item.userId !== activeUserId);
+      if (belongsToOtherAccount) continue;
+      if (!remoteIds.has(item.id) && !isPending && item.userId === activeUserId) {
+        continue;
+      }
+    }
+
     map.set(item.id, item);
   }
+
   for (const rItem of remoteItems) {
+    const deleteExp = recentlyDeletedLibraryIds.get(rItem.id);
+    if (deleteExp && deleteExp > now) {
+      continue;
+    }
+
     const existingLocal = map.get(rItem.id);
     if (!existingLocal) {
       map.set(rItem.id, rItem);
@@ -402,10 +466,11 @@ export async function buildArchivedChatItem(params: {
   const existing = loadLibraryItems().find(
     (it) => it.kind === 'chat' && it.sourceConvId === params.conv.id
   );
-  const itemId = existing?.id || makeSafeId('arch');
+  const itemId = existing?.id || makeDeterministicArchiveId(params.conv.id);
   const nowIso = new Date().toISOString();
 
-  const sortedMsgs = [...params.messages].slice(0, 200);
+  // Keep latest 200 messages consistently with Firestore archive sanitization
+  const sortedMsgs = [...params.messages].slice(-200);
   const archivedMessages: ArchivedMessageSnapshot[] = [];
 
   for (const m of sortedMsgs) {

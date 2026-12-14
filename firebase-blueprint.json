@@ -71,6 +71,15 @@
           "maxLength": 50,
           "description": "Conversation mode (general, thinking, fast, search, maps, image, science)"
         },
+        "archived": {
+          "type": "boolean",
+          "description": "Whether the conversation is currently archived in Library"
+        },
+        "archivedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when conversation was archived"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -153,6 +162,11 @@
           "type": "string",
           "format": "date-time",
           "description": "Timestamp message was sent"
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Original ISO timestamp preserved during cross-platform archive restore"
         },
         "editedAt": {
           "type": "string",
@@ -357,6 +371,42 @@
         }
       },
       "required": ["id", "userId", "source", "createdAt", "updatedAt"]
+    },
+    "UserSyncTombstones": {
+      "title": "UserSyncTombstones",
+      "description": "Bounded deletion tombstones preventing deleted conversations, messages, or library items from resurrecting during cross-database sync",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["tombstones"]
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "deletedConversations": {
+          "type": "object",
+          "description": "Map of conversationId to deletion timestamp in ms"
+        },
+        "deletedMessages": {
+          "type": "object",
+          "description": "Map of convId:messageId to deletion timestamp in ms"
+        },
+        "deletedLibrary": {
+          "type": "object",
+          "description": "Map of libraryItemId to deletion timestamp in ms"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -370,7 +420,7 @@
     },
     "/users/{userId}/sync/{syncDocId}": {
       "schema": "UserSyncSettings",
-      "description": "Cross-platform synchronized user preferences and settings shared between Web and Android"
+      "description": "Cross-platform synchronized user preferences (settings) and deletion tombstones (tombstones) shared between Web and Android"
     },
     "/conversations/{conversationId}": {
       "schema": "Conversation",

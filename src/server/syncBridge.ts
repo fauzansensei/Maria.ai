@@ -348,16 +348,31 @@ async function listCollectionRest(
   idToken: string,
   parentSegments: string[],
   collectionId: string,
-  pageSize: number = 50
+  pageSize: number = 100,
+  maxTotal: number = 500
 ): Promise<{ items: Record<string, any>[]; error?: string }> {
   const base = firestoreBaseUrl(projectId, databaseId);
   const parentPath = parentSegments.length > 0 ? `/${encodeDocPath(parentSegments)}` : '';
-  const url = `${base}${parentPath}/${encodeURIComponent(collectionId)}?pageSize=${Math.min(100, Math.max(1, pageSize))}`;
-  const res = await firestoreFetch(url, idToken, { method: 'GET' });
-  if (res.status === 404) return { items: [] };
-  if (!res.ok) return { items: [], error: res.errorText || `HTTP ${res.status}` };
-  const docs = Array.isArray(res.data?.documents) ? res.data.documents : [];
-  return { items: docs.map(fromFirestoreDoc) };
+  const safePageSize = Math.min(100, Math.max(1, pageSize));
+  const items: Record<string, any>[] = [];
+  let pageToken = '';
+
+  for (let page = 0; page < 10 && items.length < maxTotal; page++) {
+    const tokenParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
+    const url = `${base}${parentPath}/${encodeURIComponent(collectionId)}?pageSize=${safePageSize}${tokenParam}`;
+    const res = await firestoreFetch(url, idToken, { method: 'GET' });
+    if (res.status === 404) return { items };
+    if (!res.ok) return { items, error: res.errorText || `HTTP ${res.status}` };
+    const docs = Array.isArray(res.data?.documents) ? res.data.documents : [];
+    for (const d of docs) {
+      items.push(fromFirestoreDoc(d));
+      if (items.length >= maxTotal) break;
+    }
+    pageToken = typeof res.data?.nextPageToken === 'string' ? res.data.nextPageToken : '';
+    if (!pageToken) break;
+  }
+
+  return { items };
 }
 
 async function queryUserConversationsRest(
@@ -381,7 +396,7 @@ async function queryUserConversationsRest(
             value: { stringValue: uid },
           },
         },
-        limit: Math.min(100, Math.max(40, limitCount)),
+        limit: Math.min(200, Math.max(60, limitCount)),
       },
     }),
   });
@@ -395,7 +410,7 @@ async function queryUserConversationsRest(
       Math.max(toIsoMillis(b.updatedAt), toIsoMillis(b.createdAt)) -
       Math.max(toIsoMillis(a.updatedAt), toIsoMillis(a.createdAt))
   );
-  return { items: items.slice(0, Math.min(60, Math.max(1, limitCount))) };
+  return { items: items.slice(0, Math.min(100, Math.max(1, limitCount))) };
 }
 
 async function upsertDocWithServerTimeRest(
@@ -410,6 +425,7 @@ async function upsertDocWithServerTimeRest(
     setCreatedAt?: boolean;
     setUpdatedAt?: boolean;
     setEditedAt?: boolean;
+    setArchivedAt?: boolean;
   }
 ): Promise<{ ok: boolean; error?: string }> {
   const fullDocName = `projects/${projectId}/databases/${databaseId}/documents/${segments.join('/')}`;
@@ -429,6 +445,9 @@ async function upsertDocWithServerTimeRest(
   }
   if (options.setEditedAt) {
     updateTransforms.push({ fieldPath: 'editedAt', setToServerValue: 'REQUEST_TIME' });
+  }
+  if (options.setArchivedAt) {
+    updateTransforms.push({ fieldPath: 'archivedAt', setToServerValue: 'REQUEST_TIME' });
   }
 
   const writeOp: Record<string, any> = {
@@ -455,6 +474,135 @@ async function upsertDocWithServerTimeRest(
     return { ok: false, error: res.errorText || `HTTP ${res.status}` };
   }
   return { ok: true };
+}
+
+async function deleteDocsBatchRest(
+  projectId: string,
+  databaseId: string,
+  idToken: string,
+  segmentsList: string[][]
+): Promise<number> {
+  if (segmentsList.length === 0) return 0;
+  const commitUrl = `${firestoreBaseUrl(projectId, databaseId)}:commit`;
+  let deleted = 0;
+
+  for (let i = 0; i < segmentsList.length; i += 300) {
+    const chunk = segmentsList.slice(i, i + 300);
+    const writes = chunk.map((segments) => ({
+      delete: `projects/${projectId}/databases/${databaseId}/documents/${segments.join('/')}`,
+    }));
+    const res = await firestoreFetch(commitUrl, idToken, {
+      method: 'POST',
+      body: JSON.stringify({ writes }),
+    });
+    if (res.ok) {
+      deleted += chunk.length;
+    }
+  }
+  return deleted;
+}
+
+export interface SyncTombstones {
+  deletedConversations: Record<string, number>;
+  deletedMessages: Record<string, number>;
+  deletedLibrary: Record<string, number>;
+}
+
+function emptyTombstones(): SyncTombstones {
+  return {
+    deletedConversations: {},
+    deletedMessages: {},
+    deletedLibrary: {},
+  };
+}
+
+function pruneTombstoneMap(map: Record<string, number>, maxEntries: number): Record<string, number> {
+  const entries = Object.entries(map).filter(
+    ([k, v]) => k.length > 0 && k.length <= 260 && typeof v === 'number' && Number.isFinite(v) && v > 0
+  );
+  if (entries.length <= maxEntries) {
+    return Object.fromEntries(entries);
+  }
+  entries.sort((a, b) => b[1] - a[1]);
+  return Object.fromEntries(entries.slice(0, maxEntries));
+}
+
+function normalizeTombstones(raw: Record<string, any> | null | undefined): SyncTombstones {
+  if (!raw || typeof raw !== 'object') return emptyTombstones();
+  const toNumMap = (src: any, max: number): Record<string, number> => {
+    if (!src || typeof src !== 'object') return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(src)) {
+      const num = Number(v);
+      if (k && Number.isFinite(num) && num > 0) out[k] = num;
+    }
+    return pruneTombstoneMap(out, max);
+  };
+  return {
+    deletedConversations: toNumMap(raw.deletedConversations, 280),
+    deletedMessages: toNumMap(raw.deletedMessages, 550),
+    deletedLibrary: toNumMap(raw.deletedLibrary, 280),
+  };
+}
+
+function mergeTombstones(a: SyncTombstones, b: SyncTombstones): SyncTombstones {
+  const mergeMaps = (m1: Record<string, number>, m2: Record<string, number>, max: number) => {
+    const out: Record<string, number> = { ...m1 };
+    for (const [k, v] of Object.entries(m2)) {
+      if (!out[k] || v > out[k]) out[k] = v;
+    }
+    return pruneTombstoneMap(out, max);
+  };
+  return {
+    deletedConversations: mergeMaps(a.deletedConversations, b.deletedConversations, 280),
+    deletedMessages: mergeMaps(a.deletedMessages, b.deletedMessages, 550),
+    deletedLibrary: mergeMaps(a.deletedLibrary, b.deletedLibrary, 280),
+  };
+}
+
+async function readTombstonesRest(
+  projectId: string,
+  databaseId: string,
+  idToken: string,
+  uid: string
+): Promise<{ exists: boolean; tombstones: SyncTombstones }> {
+  const res = await getDocRest(projectId, databaseId, idToken, ['users', uid, 'sync', 'tombstones']);
+  return {
+    exists: res.exists,
+    tombstones: normalizeTombstones(res.data),
+  };
+}
+
+async function writeTombstonesRest(
+  projectId: string,
+  databaseId: string,
+  idToken: string,
+  uid: string,
+  tombstones: SyncTombstones,
+  exists: boolean
+): Promise<boolean> {
+  const payload = {
+    id: 'tombstones',
+    userId: uid,
+    deletedConversations: pruneTombstoneMap(tombstones.deletedConversations, 280),
+    deletedMessages: pruneTombstoneMap(tombstones.deletedMessages, 550),
+    deletedLibrary: pruneTombstoneMap(tombstones.deletedLibrary, 280),
+  };
+  const res = await upsertDocWithServerTimeRest(
+    projectId,
+    databaseId,
+    idToken,
+    ['users', uid, 'sync', 'tombstones'],
+    payload,
+    exists
+      ? {
+          mode: 'update',
+          updateFieldMask: ['deletedConversations', 'deletedMessages', 'deletedLibrary', 'updatedAt'],
+          setUpdatedAt: true,
+        }
+      : { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
+  );
+  return res.ok;
 }
 
 export interface DatabaseSyncSnapshot {
@@ -493,15 +641,16 @@ export async function pullDatabaseSnapshot(
         idToken,
         ['conversations', targetConvId],
         'messages',
-        100
+        100,
+        500
       );
       if (msgRes.error) {
         warnings.push(`messages(${targetConvId}): ${msgRes.error}`);
       } else {
         msgRes.items.sort(
           (a, b) =>
-            Math.max(toIsoMillis(a.createdAt), toIsoMillis(a.timestamp)) -
-            Math.max(toIsoMillis(b.createdAt), toIsoMillis(b.timestamp))
+            Math.max(toIsoMillis(a.createdAtIso), toIsoMillis(a.createdAt), toIsoMillis(a.timestamp)) -
+            Math.max(toIsoMillis(b.createdAtIso), toIsoMillis(b.createdAt), toIsoMillis(b.timestamp))
         );
         messagesByConversation[targetConvId] = msgRes.items;
       }
@@ -528,7 +677,7 @@ export async function pullDatabaseSnapshot(
     getDocRest(projectId, databaseId, idToken, ['users', uid]),
     getDocRest(projectId, databaseId, idToken, ['users', uid, 'sync', 'settings']),
     queryUserConversationsRest(projectId, databaseId, idToken, uid, limitCount),
-    listCollectionRest(projectId, databaseId, idToken, ['users', uid], 'library', 50),
+    listCollectionRest(projectId, databaseId, idToken, ['users', uid], 'library', 100, 500),
   ]);
 
   if (profileRes.error) warnings.push(`profile(${databaseId}): ${profileRes.error}`);
@@ -539,14 +688,15 @@ export async function pullDatabaseSnapshot(
   const messagesByConversation: Record<string, Record<string, any>[]> = {};
   if (includeMessages && convRes.items.length > 0) {
     await Promise.all(
-      convRes.items.slice(0, 30).map(async (conv) => {
+      convRes.items.slice(0, 35).map(async (conv) => {
         const msgRes = await listCollectionRest(
           projectId,
           databaseId,
           idToken,
           ['conversations', conv.id],
           'messages',
-          100
+          100,
+          300
         );
         if (msgRes.error) {
           warnings.push(`messages(${conv.id}): ${msgRes.error}`);
@@ -554,8 +704,8 @@ export async function pullDatabaseSnapshot(
         }
         msgRes.items.sort(
           (a, b) =>
-            Math.max(toIsoMillis(a.createdAt), toIsoMillis(a.timestamp)) -
-            Math.max(toIsoMillis(b.createdAt), toIsoMillis(b.timestamp))
+            Math.max(toIsoMillis(a.createdAtIso), toIsoMillis(a.createdAt), toIsoMillis(a.timestamp)) -
+            Math.max(toIsoMillis(b.createdAtIso), toIsoMillis(b.createdAt), toIsoMillis(b.timestamp))
         );
         messagesByConversation[conv.id] = msgRes.items;
       })
@@ -852,8 +1002,14 @@ export async function pushSnapshotToDatabase(
   idToken: string,
   uid: string,
   email: string | undefined,
-  payload: SyncPushPayload
+  payload: SyncPushPayload,
+  options?: {
+    tombstones?: SyncTombstones;
+    peerArchivedConvIds?: Set<string>;
+  }
 ): Promise<SyncWriteSummary> {
+  const tombstones = options?.tombstones || emptyTombstones();
+  const peerArchivedConvIds = options?.peerArchivedConvIds || new Set<string>();
   const summary: SyncWriteSummary = {
     profileUpdated: false,
     settingsUpdated: false,
@@ -1000,12 +1156,20 @@ export async function pushSnapshotToDatabase(
     for (const conv of payload.conversations) {
       const convId = sanitizeFirestoreDocId(conv?.id);
       if (!convId) continue;
+
+      const convTombMs = tombstones.deletedConversations[convId] || 0;
+      const convActivityMs = Math.max(toIsoMillis(conv.updatedAt), toIsoMillis(conv.createdAt));
+      if (convTombMs > 0 && (!convActivityMs || convActivityMs <= convTombMs)) {
+        continue;
+      }
+
       knownConvIds.add(convId);
 
       const existing = await getDocRest(projectId, databaseId, idToken, ['conversations', convId]);
       const title = String(conv.title || existing.data?.title || 'Percakapan').slice(0, 200) || 'Percakapan';
       const model = String(conv.model || existing.data?.model || 'gemini-3.5-flash').slice(0, 100);
       const mode = String(conv.mode || existing.data?.mode || 'general').slice(0, 50);
+      const incomingArchived = typeof conv.archived === 'boolean' ? conv.archived : peerArchivedConvIds.has(convId);
 
       if (existing.exists) {
         const existingTitle = String(existing.data?.title || '').trim();
@@ -1015,11 +1179,52 @@ export async function pushSnapshotToDatabase(
           existingTitle === 'Percakapan Baru' ||
           existingTitle === 'Percakapan Tanpa Judul';
         const effectiveTitle = isGenericExistingTitle ? title : existingTitle;
+        const existingArchived = Boolean(existing.data?.archived);
+        const existingMs = Math.max(toIsoMillis(existing.data?.updatedAt), toIsoMillis(existing.data?.createdAt));
+        const shouldSyncArchived =
+          incomingArchived !== existingArchived && (!convActivityMs || !existingMs || convActivityMs >= existingMs);
+
         if (
           existingTitle === effectiveTitle &&
           existing.data?.model === model &&
-          existing.data?.mode === mode
+          existing.data?.mode === mode &&
+          !shouldSyncArchived
         ) {
+          continue;
+        }
+        const updatePayload: Record<string, any> = {
+          id: convId,
+          userId: uid,
+          title: effectiveTitle,
+          model,
+          mode,
+          ...(shouldSyncArchived ? { archived: incomingArchived } : {}),
+        };
+        const mask = ['title', 'model', 'mode', 'updatedAt'];
+        if (shouldSyncArchived) {
+          mask.push('archived', 'archivedAt');
+          if (!incomingArchived) {
+            updatePayload.archivedAt = null;
+          }
+        }
+        const res = await upsertDocWithServerTimeRest(
+          projectId,
+          databaseId,
+          idToken,
+          ['conversations', convId],
+          updatePayload,
+          {
+            mode: 'update',
+            updateFieldMask: mask,
+            setUpdatedAt: true,
+            setArchivedAt: shouldSyncArchived && incomingArchived,
+          }
+        );
+        if (res.ok) summary.conversationsWritten++;
+        else if (res.error) summary.warnings.push(`conv update(${convId}): ${res.error}`);
+      } else {
+        // Never resurrect an archived conversation onto Android if peer already archived & removed it from active list
+        if (incomingArchived) {
           continue;
         }
         const res = await upsertDocWithServerTimeRest(
@@ -1027,18 +1232,7 @@ export async function pushSnapshotToDatabase(
           databaseId,
           idToken,
           ['conversations', convId],
-          { id: convId, userId: uid, title: effectiveTitle, model, mode },
-          { mode: 'update', updateFieldMask: ['title', 'model', 'mode', 'updatedAt'], setUpdatedAt: true }
-        );
-        if (res.ok) summary.conversationsWritten++;
-        else if (res.error) summary.warnings.push(`conv update(${convId}): ${res.error}`);
-      } else {
-        const res = await upsertDocWithServerTimeRest(
-          projectId,
-          databaseId,
-          idToken,
-          ['conversations', convId],
-          { id: convId, userId: uid, title, model, mode },
+          { id: convId, userId: uid, title, model, mode, archived: false },
           { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
         );
         if (res.ok) summary.conversationsWritten++;
@@ -1047,16 +1241,23 @@ export async function pushSnapshotToDatabase(
     }
   }
 
-  // 4. Messages (create missing turns OR backfill attachments/media/content on existing turns)
+  // 4. Messages (create missing turns OR sync edits/attachments/media/content on existing turns)
   if (Array.isArray(payload.messages)) {
     for (const msg of payload.messages) {
       const msgId = sanitizeFirestoreDocId(msg?.id);
       const convId = sanitizeFirestoreDocId(msg?.conversationId);
       if (!msgId || !convId) continue;
 
+      const convTombMs = tombstones.deletedConversations[convId] || 0;
+      const msgTombMs = tombstones.deletedMessages[`${convId}:${msgId}`] || 0;
+      const msgActivityMs = Math.max(toIsoMillis(msg.editedAt), toIsoMillis(msg.createdAt), toIsoMillis(msg.createdAtIso));
+      if (convTombMs > 0 && (!msgActivityMs || msgActivityMs <= convTombMs)) continue;
+      if (msgTombMs > 0 && (!msgActivityMs || msgActivityMs <= msgTombMs)) continue;
+
       if (!knownConvIds.has(convId)) {
         const parentCheck = await getDocRest(projectId, databaseId, idToken, ['conversations', convId]);
         if (!parentCheck.exists) {
+          if (peerArchivedConvIds.has(convId)) continue;
           const fallbackTitle = String(msg.content || msg.text || 'Percakapan').slice(0, 80) || 'Percakapan';
           await upsertDocWithServerTimeRest(
             projectId,
@@ -1069,6 +1270,7 @@ export async function pushSnapshotToDatabase(
               title: fallbackTitle,
               model: String(msg.model || 'gemini-3.5-flash').slice(0, 100),
               mode: String(msg.mode || 'general').slice(0, 50),
+              archived: false,
             },
             { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
           );
@@ -1097,7 +1299,11 @@ export async function pushSnapshotToDatabase(
         const mask: string[] = [];
 
         const existingContent = typeof ex.content === 'string' ? ex.content : '';
-        if (safeContent && !existingContent.trim()) {
+        const srcEditedMs = toIsoMillis(msg.editedAt);
+        const dstEditedMs = toIsoMillis(ex.editedAt);
+        const isNewerEdit = srcEditedMs > 0 && srcEditedMs > dstEditedMs && safeContent !== existingContent;
+
+        if ((safeContent && !existingContent.trim()) || isNewerEdit) {
           patchFields.content = safeContent;
           mask.push('content');
         }
@@ -1159,6 +1365,13 @@ export async function pushSnapshotToDatabase(
         role,
         content: safeContent,
       };
+      const preservedIso =
+        typeof msg.createdAtIso === 'string' && msg.createdAtIso.trim()
+          ? msg.createdAtIso.trim().slice(0, 60)
+          : typeof msg.createdAt === 'string' && msg.createdAt.trim()
+          ? msg.createdAt.trim().slice(0, 60)
+          : '';
+      if (preservedIso) fields.createdAtIso = preservedIso;
       if (typeof msg.model === 'string' && msg.model) fields.model = msg.model.slice(0, 96);
       if (typeof msg.mode === 'string' && msg.mode) fields.mode = msg.mode.slice(0, 48);
       if (safeThinking) fields.thinkingProcess = safeThinking;
@@ -1186,13 +1399,21 @@ export async function pushSnapshotToDatabase(
     for (const item of payload.library) {
       const itemId = sanitizeFirestoreDocId(item?.id);
       if (!itemId) continue;
+
+      const libTombMs = tombstones.deletedLibrary[itemId] || 0;
+      const itemActivityMs = Math.max(toIsoMillis(item.updatedAtIso), toIsoMillis(item.updatedAt), toIsoMillis(item.createdAtIso));
+      if (libTombMs > 0 && (!itemActivityMs || itemActivityMs <= libTombMs)) {
+        continue;
+      }
+
       const existingLib = await getDocRest(projectId, databaseId, idToken, ['users', uid, 'library', itemId]);
       if (existingLib.exists) {
         const needsBackfill =
           (typeof item.previewUrl === 'string' && item.previewUrl && !existingLib.data?.previewUrl) ||
           (Array.isArray(item.archivedMessages) &&
             item.archivedMessages.length > 0 &&
-            (!Array.isArray(existingLib.data?.archivedMessages) || existingLib.data.archivedMessages.length === 0));
+            (!Array.isArray(existingLib.data?.archivedMessages) ||
+              existingLib.data.archivedMessages.length < item.archivedMessages.length));
         if (!needsBackfill) continue;
 
         const patch: Record<string, any> = {
@@ -1278,6 +1499,152 @@ function flattenMessages(map: Record<string, Record<string, any>[]>): Record<str
   return out;
 }
 
+export async function deleteEntitiesAcrossDatabases(options: {
+  idToken: string;
+  uid: string;
+  source?: 'web' | 'android' | 'backend';
+  conversations?: string[];
+  messages?: Array<{ conversationId: string; messageId: string }>;
+  library?: string[];
+}): Promise<{
+  deletedConversations: number;
+  deletedMessages: number;
+  deletedLibrary: number;
+}> {
+  const cfg = resolveSharedDatabaseIds();
+  const dbIds = cfg.webDatabaseId === cfg.androidDatabaseId
+    ? [cfg.webDatabaseId]
+    : [cfg.webDatabaseId, cfg.androidDatabaseId];
+
+  const convIds = (options.conversations || []).map(sanitizeFirestoreDocId).filter(Boolean);
+  const msgPairs = (options.messages || [])
+    .map((m) => ({
+      conversationId: sanitizeFirestoreDocId(m?.conversationId),
+      messageId: sanitizeFirestoreDocId(m?.messageId),
+    }))
+    .filter((m) => m.conversationId && m.messageId);
+  const libIds = (options.library || []).map(sanitizeFirestoreDocId).filter(Boolean);
+
+  const nowMs = Date.now();
+  const deltaTombstones = emptyTombstones();
+  for (const c of convIds) deltaTombstones.deletedConversations[c] = nowMs;
+  for (const m of msgPairs) deltaTombstones.deletedMessages[`${m.conversationId}:${m.messageId}`] = nowMs;
+  for (const l of libIds) deltaTombstones.deletedLibrary[l] = nowMs;
+
+  let deletedConversations = 0;
+  let deletedMessages = 0;
+  let deletedLibrary = 0;
+
+  await Promise.all(
+    dbIds.map(async (dbId) => {
+      const { exists, tombstones } = await readTombstonesRest(cfg.projectId, dbId, options.idToken, options.uid);
+      const merged = mergeTombstones(tombstones, deltaTombstones);
+      await writeTombstonesRest(cfg.projectId, dbId, options.idToken, options.uid, merged, exists).catch(() => {});
+
+      const segsToDelete: string[][] = [];
+      for (const cId of convIds) {
+        const msgList = await listCollectionRest(
+          cfg.projectId,
+          dbId,
+          options.idToken,
+          ['conversations', cId],
+          'messages',
+          100,
+          500
+        ).catch(() => ({ items: [] }));
+        for (const msgDoc of msgList.items) {
+          if (msgDoc?.id) segsToDelete.push(['conversations', cId, 'messages', msgDoc.id]);
+        }
+        segsToDelete.push(['conversations', cId]);
+      }
+
+      for (const m of msgPairs) {
+        segsToDelete.push(['conversations', m.conversationId, 'messages', m.messageId]);
+      }
+      for (const lId of libIds) {
+        segsToDelete.push(['users', options.uid, 'library', lId]);
+      }
+
+      if (segsToDelete.length > 0) {
+        await deleteDocsBatchRest(cfg.projectId, dbId, options.idToken, segsToDelete).catch(() => 0);
+      }
+    })
+  );
+
+  deletedConversations = convIds.length;
+  deletedMessages = msgPairs.length;
+  deletedLibrary = libIds.length;
+
+  const scopes: string[] = [];
+  if (convIds.length > 0) scopes.push('conversations');
+  if (msgPairs.length > 0 || convIds.length > 0) scopes.push('messages');
+  if (libIds.length > 0) scopes.push('library');
+  if (scopes.length > 0) {
+    broadcastSyncEvent(options.uid, {
+      source: options.source || 'web',
+      direction: 'delete',
+      scopes,
+      summary: {
+        conversations: deletedConversations,
+        messages: deletedMessages,
+        library: deletedLibrary,
+      },
+    });
+  }
+
+  return { deletedConversations, deletedMessages, deletedLibrary };
+}
+
+export async function clearTombstonesAcrossDatabases(options: {
+  idToken: string;
+  uid: string;
+  conversations?: string[];
+  messages?: Array<{ conversationId: string; messageId: string }>;
+  library?: string[];
+}): Promise<void> {
+  const cfg = resolveSharedDatabaseIds();
+  const dbIds = cfg.webDatabaseId === cfg.androidDatabaseId
+    ? [cfg.webDatabaseId]
+    : [cfg.webDatabaseId, cfg.androidDatabaseId];
+
+  const convIds = new Set((options.conversations || []).map(sanitizeFirestoreDocId).filter(Boolean));
+  const msgKeys = new Set(
+    (options.messages || [])
+      .map((m) => `${sanitizeFirestoreDocId(m?.conversationId)}:${sanitizeFirestoreDocId(m?.messageId)}`)
+      .filter((k) => !k.startsWith(':') && !k.endsWith(':'))
+  );
+  const libIds = new Set((options.library || []).map(sanitizeFirestoreDocId).filter(Boolean));
+
+  await Promise.all(
+    dbIds.map(async (dbId) => {
+      const { exists, tombstones } = await readTombstonesRest(cfg.projectId, dbId, options.idToken, options.uid);
+      if (!exists) return;
+      let changed = false;
+      for (const c of convIds) {
+        if (c in tombstones.deletedConversations) {
+          delete tombstones.deletedConversations[c];
+          changed = true;
+        }
+      }
+      for (const mk of msgKeys) {
+        if (mk in tombstones.deletedMessages) {
+          delete tombstones.deletedMessages[mk];
+          changed = true;
+        }
+      }
+      for (const l of libIds) {
+        if (l in tombstones.deletedLibrary) {
+          delete tombstones.deletedLibrary[l];
+          changed = true;
+        }
+      }
+      if (changed) {
+        await writeTombstonesRest(cfg.projectId, dbId, options.idToken, options.uid, tombstones, true).catch(() => {});
+      }
+    })
+  );
+}
+
 export async function runTwoWayDatabaseSync(options: {
   idToken: string;
   uid: string;
@@ -1292,9 +1659,9 @@ export async function runTwoWayDatabaseSync(options: {
   const projectId = cfg.projectId;
   const webDbId = options.webDatabaseId || cfg.webDatabaseId;
   const androidDbId = options.androidDatabaseId || cfg.androidDatabaseId;
-  const limitCount = options.limit ?? 20;
+  const limitCount = options.limit ?? 25;
 
-  const [webSnap, androidSnap] = await Promise.all([
+  const [webSnap, androidSnap, webTombRes, androidTombRes] = await Promise.all([
     pullDatabaseSnapshot(projectId, webDbId, options.idToken, options.uid, {
       limit: limitCount,
       includeMessages: true,
@@ -1307,7 +1674,83 @@ export async function runTwoWayDatabaseSync(options: {
           includeMessages: true,
           conversationId: options.conversationId,
         }),
+    readTombstonesRest(projectId, webDbId, options.idToken, options.uid),
+    webDbId === androidDbId
+      ? Promise.resolve({ exists: false, tombstones: emptyTombstones() })
+      : readTombstonesRest(projectId, androidDbId, options.idToken, options.uid),
   ]);
+
+  const mergedTombstones = mergeTombstones(webTombRes.tombstones, androidTombRes.tombstones);
+
+  // Sync merged tombstones back if one DB had deletions the other hasn't seen yet
+  if (androidSnap && androidSnap.reachable) {
+    const webChanged = JSON.stringify(webTombRes.tombstones) !== JSON.stringify(mergedTombstones);
+    const androidChanged = JSON.stringify(androidTombRes.tombstones) !== JSON.stringify(mergedTombstones);
+    if (webChanged) {
+      await writeTombstonesRest(projectId, webDbId, options.idToken, options.uid, mergedTombstones, webTombRes.exists).catch(() => {});
+    }
+    if (androidChanged) {
+      await writeTombstonesRest(projectId, androidDbId, options.idToken, options.uid, mergedTombstones, androidTombRes.exists).catch(() => {});
+    }
+
+    // Reconcile lingering deleted items from either DB so deletions stay deleted
+    const cleanLingering = async (snap: DatabaseSyncSnapshot, dbId: string) => {
+      const delSegs: string[][] = [];
+      for (const conv of snap.conversations) {
+        const tombMs = mergedTombstones.deletedConversations[conv.id];
+        const actMs = Math.max(toIsoMillis(conv.updatedAt), toIsoMillis(conv.createdAt));
+        if (tombMs && (!actMs || actMs <= tombMs)) {
+          const msgList = snap.messagesByConversation[conv.id] || [];
+          for (const m of msgList) {
+            if (m?.id) delSegs.push(['conversations', conv.id, 'messages', m.id]);
+          }
+          delSegs.push(['conversations', conv.id]);
+        }
+      }
+      for (const [cId, msgs] of Object.entries(snap.messagesByConversation)) {
+        for (const m of msgs) {
+          const tombMs = mergedTombstones.deletedMessages[`${cId}:${m.id}`];
+          const actMs = Math.max(toIsoMillis(m.editedAt), toIsoMillis(m.createdAt), toIsoMillis(m.createdAtIso));
+          if (tombMs && (!actMs || actMs <= tombMs)) {
+            delSegs.push(['conversations', cId, 'messages', m.id]);
+          }
+        }
+      }
+      for (const lib of snap.library) {
+        const tombMs = mergedTombstones.deletedLibrary[lib.id];
+        const actMs = Math.max(toIsoMillis(lib.updatedAtIso), toIsoMillis(lib.updatedAt), toIsoMillis(lib.createdAtIso));
+        if (tombMs && (!actMs || actMs <= tombMs)) {
+          delSegs.push(['users', options.uid, 'library', lib.id]);
+        }
+      }
+      if (delSegs.length > 0) {
+        await deleteDocsBatchRest(projectId, dbId, options.idToken, delSegs).catch(() => 0);
+      }
+    };
+    await Promise.all([
+      cleanLingering(webSnap, webDbId),
+      cleanLingering(androidSnap, androidDbId),
+    ]);
+  }
+
+  // Detect conversations archived on Android (saved in Android Library with sourceConvId & removed from active Android conversations)
+  const webArchivedConvIds = new Set(webSnap.conversations.filter((c) => c.archived === true).map((c) => c.id));
+  const androidActiveConvIds = new Set((androidSnap?.conversations || []).filter((c) => c.archived !== true).map((c) => c.id));
+  const androidArchivedSourceIds = new Set<string>();
+  if (androidSnap) {
+    for (const lib of androidSnap.library) {
+      if (lib.kind === 'chat' && typeof lib.sourceConvId === 'string' && lib.sourceConvId) {
+        if (!androidActiveConvIds.has(lib.sourceConvId)) {
+          const matchingWeb = webSnap.conversations.find((c) => c.id === lib.sourceConvId);
+          const libMs = Math.max(toIsoMillis(lib.updatedAtIso), toIsoMillis(lib.createdAtIso));
+          const webMs = matchingWeb ? Math.max(toIsoMillis(matchingWeb.updatedAt), toIsoMillis(matchingWeb.createdAt)) : 0;
+          if (!matchingWeb || libMs >= webMs) {
+            androidArchivedSourceIds.add(lib.sourceConvId);
+          }
+        }
+      }
+    }
+  }
 
   let webToAndroid: SyncWriteSummary | null = null;
   let androidToWeb: SyncWriteSummary | null = null;
@@ -1330,6 +1773,10 @@ export async function runTwoWayDatabaseSync(options: {
         conversations: webSnap.conversations,
         messages: flattenMessages(webSnap.messagesByConversation),
         library: webSnap.library,
+      },
+      {
+        tombstones: mergedTombstones,
+        peerArchivedConvIds: androidArchivedSourceIds,
       }
     );
   }
@@ -1339,6 +1786,11 @@ export async function runTwoWayDatabaseSync(options: {
     androidSnap.reachable &&
     (options.direction === 'android-to-web' || options.direction === 'bidirectional')
   ) {
+    // Also mark Web conversations archived if Android archived them recently
+    const archivedMirrorConvs = webSnap.conversations
+      .filter((c) => androidArchivedSourceIds.has(c.id) && c.archived !== true)
+      .map((c) => ({ ...c, archived: true }));
+
     androidToWeb = await pushSnapshotToDatabase(
       projectId,
       webDbId,
@@ -1349,9 +1801,13 @@ export async function runTwoWayDatabaseSync(options: {
         source: 'android',
         profile: androidSnap.profile,
         settings: androidSnap.settings,
-        conversations: androidSnap.conversations,
+        conversations: [...androidSnap.conversations, ...archivedMirrorConvs],
         messages: flattenMessages(androidSnap.messagesByConversation),
         library: androidSnap.library,
+      },
+      {
+        tombstones: mergedTombstones,
+        peerArchivedConvIds: webArchivedConvIds,
       }
     );
   }
@@ -1409,3 +1865,4 @@ export async function runTwoWayDatabaseSync(options: {
     copiedToWeb: androidToWeb,
   };
 }
+

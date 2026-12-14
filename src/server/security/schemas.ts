@@ -271,6 +271,7 @@ export const syncPushSchema = z.object({
         title: z.string().min(1).max(200),
         model: z.string().max(100).optional(),
         mode: z.string().max(50).optional(),
+        archived: z.boolean().optional(),
       })
     )
     .max(50)
@@ -294,6 +295,7 @@ export const syncPushSchema = z.object({
         images: z.array(z.union([z.string().max(240000), syncAttachmentSchema])).max(10).optional(),
         videos: z.array(z.union([z.string().max(240000), syncAttachmentSchema])).max(10).optional(),
         groundingLinks: z.array(syncGroundingLinkSchema).max(20).optional(),
+        createdAtIso: z.string().max(60).optional(),
       })
     )
     .max(200)
@@ -319,7 +321,7 @@ export const syncPushSchema = z.object({
         archivedMessages: z.array(z.record(z.string(), z.any())).max(200).optional(),
       })
     )
-    .max(50)
+    .max(200)
     .optional(),
 });
 
@@ -328,7 +330,23 @@ export const syncBridgeSchema = z.object({
   webDatabaseId: safeDatabaseIdSchema.optional(),
   androidDatabaseId: safeDatabaseIdSchema.optional(),
   conversationId: safeFirestoreIdSchema.optional(),
-  limit: z.coerce.number().int().min(1).max(40).optional().default(20),
+  limit: z.coerce.number().int().min(1).max(60).optional().default(20),
 });
+
+export const syncDeleteSchema = z.object({
+  source: z.enum(['web', 'android', 'backend']).default('web'),
+  conversations: z.array(safeFirestoreIdSchema).max(200).optional(),
+  messages: z
+    .array(
+      z.object({
+        conversationId: safeFirestoreIdSchema,
+        messageId: safeFirestoreIdSchema,
+      })
+    )
+    .max(500)
+    .optional(),
+  library: z.array(safeFirestoreIdSchema).max(200).optional(),
+});
+
 
 
