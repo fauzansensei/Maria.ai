@@ -8,6 +8,8 @@ import { safeHashId, safeLog, verifyFirebaseIdTokenString } from './security/ind
 export const DEFAULT_PROJECT_ID = 'gen-lang-client-0860887544';
 export const DEFAULT_WEB_DATABASE_ID = 'ai-studio-a423a3c8-ecfe-4009-8c4d-fb5b0fa54d32';
 export const DEFAULT_ANDROID_DATABASE_ID = 'ai-studio-android-mariaai-5c4c337e-e796-4170-8cb7-67fea85216dc';
+export const DEFAULT_RTDB_URL =
+  'https://gen-lang-client-0860887544-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 export function resolveSharedDatabaseIds() {
   const candidatePaths = [path.resolve(process.cwd(), 'firebase-applet-config.json')];
@@ -31,7 +33,40 @@ export function resolveSharedDatabaseIds() {
     projectId: String(webCfg.projectId || DEFAULT_PROJECT_ID),
     webDatabaseId: String(webCfg.firestoreDatabaseId || DEFAULT_WEB_DATABASE_ID),
     androidDatabaseId: String(process.env.ANDROID_FIRESTORE_DATABASE_ID || DEFAULT_ANDROID_DATABASE_ID),
+    databaseURL: String(process.env.FIREBASE_DATABASE_URL || webCfg.databaseURL || DEFAULT_RTDB_URL).replace(/\/+$/, ''),
   };
+}
+
+export async function publishRtdbSyncPulseRest(
+  databaseUrl: string,
+  idToken: string,
+  uid: string,
+  event: { source: string; direction?: string; scopes: string[]; conversationId?: string }
+): Promise<void> {
+  const cleanUrl = String(databaseUrl || '').trim().replace(/\/+$/, '');
+  if (!cleanUrl || !cleanUrl.startsWith('https://') || !idToken || !uid) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const endpoint = `${cleanUrl}/maria_sync/${encodeURIComponent(uid)}/pulse.json?auth=${encodeURIComponent(idToken)}`;
+    await fetch(endpoint, {
+      method: 'PUT',
+      signal: controller.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source: event.source,
+        direction: event.direction || 'sync',
+        scopes: event.scopes.slice(0, 10),
+        ...(event.conversationId ? { conversationId: event.conversationId } : {}),
+        updatedAt: Date.now(),
+      }),
+    }).catch(() => {});
+  } catch {
+    // Non-fatal if RTDB rules restrict server writes
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ============================================================================
@@ -384,22 +419,33 @@ async function queryUserConversationsRest(
 ): Promise<{ items: Record<string, any>[]; error?: string }> {
   const base = firestoreBaseUrl(projectId, databaseId);
   const url = `${base}:runQuery`;
-  const res = await firestoreFetch(url, idToken, {
-    method: 'POST',
-    body: JSON.stringify({
-      structuredQuery: {
-        from: [{ collectionId: 'conversations' }],
-        where: {
-          fieldFilter: {
-            field: { fieldPath: 'userId' },
-            op: 'EQUAL',
-            value: { stringValue: uid },
-          },
+  const safeLimit = Math.min(50, Math.max(1, limitCount));
+
+  const runOrdered = async (withOrder: boolean) => {
+    const structuredQuery: Record<string, any> = {
+      from: [{ collectionId: 'conversations' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'userId' },
+          op: 'EQUAL',
+          value: { stringValue: uid },
         },
-        limit: Math.min(200, Math.max(60, limitCount)),
       },
-    }),
-  });
+      limit: safeLimit,
+    };
+    if (withOrder) {
+      structuredQuery.orderBy = [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }];
+    }
+    return firestoreFetch(url, idToken, {
+      method: 'POST',
+      body: JSON.stringify({ structuredQuery }),
+    });
+  };
+
+  let res = await runOrdered(true);
+  if (!res.ok && res.errorText && /index|FAILED_PRECONDITION/i.test(res.errorText)) {
+    res = await runOrdered(false);
+  }
   if (!res.ok) return { items: [], error: res.errorText || `HTTP ${res.status}` };
   const rows = Array.isArray(res.data) ? res.data : [];
   const items = rows
@@ -410,24 +456,108 @@ async function queryUserConversationsRest(
       Math.max(toIsoMillis(b.updatedAt), toIsoMillis(b.createdAt)) -
       Math.max(toIsoMillis(a.updatedAt), toIsoMillis(a.createdAt))
   );
-  return { items: items.slice(0, Math.min(100, Math.max(1, limitCount))) };
+  return { items: items.slice(0, safeLimit) };
 }
 
-async function upsertDocWithServerTimeRest(
+async function queryUserLibraryRest(
   projectId: string,
   databaseId: string,
   idToken: string,
+  uid: string,
+  limitCount: number = 50
+): Promise<{ items: Record<string, any>[]; error?: string }> {
+  const base = firestoreBaseUrl(projectId, databaseId);
+  const safeLimit = Math.min(100, Math.max(1, limitCount));
+  const url = `${base}/users/${encodeURIComponent(uid)}:runQuery`;
+  const res = await firestoreFetch(url, idToken, {
+    method: 'POST',
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'library', allDescendants: false }],
+        orderBy: [{ field: { fieldPath: 'updatedAt' }, direction: 'DESCENDING' }],
+        limit: safeLimit,
+      },
+    }),
+  });
+  if (!res.ok) {
+    if (res.status === 404) return { items: [] };
+    if (res.errorText && /index|FAILED_PRECONDITION/i.test(res.errorText)) {
+      return listCollectionRest(projectId, databaseId, idToken, ['users', uid], 'library', safeLimit, safeLimit);
+    }
+    return listCollectionRest(projectId, databaseId, idToken, ['users', uid], 'library', safeLimit, safeLimit);
+  }
+  const rows = Array.isArray(res.data) ? res.data : [];
+  const items = rows
+    .map((r: any) => (r?.document ? fromFirestoreDoc(r.document) : null))
+    .filter(Boolean) as Record<string, any>[];
+  items.sort((a, b) =>
+    String(b.updatedAtIso || b.updatedAt || b.createdAtIso || '').localeCompare(
+      String(a.updatedAtIso || a.updatedAt || a.createdAtIso || '')
+    )
+  );
+  return { items: items.slice(0, safeLimit) };
+}
+
+async function queryConvMessagesRest(
+  projectId: string,
+  databaseId: string,
+  idToken: string,
+  convId: string,
+  limitCount: number = 50
+): Promise<{ items: Record<string, any>[]; error?: string }> {
+  const base = firestoreBaseUrl(projectId, databaseId);
+  const safeLimit = Math.min(200, Math.max(1, limitCount));
+  const url = `${base}/conversations/${encodeURIComponent(convId)}:runQuery`;
+  const res = await firestoreFetch(url, idToken, {
+    method: 'POST',
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'messages', allDescendants: false }],
+        orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'DESCENDING' }],
+        limit: safeLimit,
+      },
+    }),
+  });
+  if (!res.ok) {
+    if (res.status === 404) return { items: [] };
+    return listCollectionRest(
+      projectId,
+      databaseId,
+      idToken,
+      ['conversations', convId],
+      'messages',
+      Math.min(100, safeLimit),
+      safeLimit
+    );
+  }
+  const rows = Array.isArray(res.data) ? res.data : [];
+  const items = rows
+    .map((r: any) => (r?.document ? fromFirestoreDoc(r.document) : null))
+    .filter(Boolean) as Record<string, any>[];
+  items.sort(
+    (a, b) =>
+      Math.max(toIsoMillis(a.createdAtIso), toIsoMillis(a.createdAt), toIsoMillis(a.timestamp)) -
+      Math.max(toIsoMillis(b.createdAtIso), toIsoMillis(b.createdAt), toIsoMillis(b.timestamp))
+  );
+  return { items: items.slice(-safeLimit) };
+}
+
+interface ServerWriteOptions {
+  mode: 'create' | 'update';
+  updateFieldMask?: string[];
+  setCreatedAt?: boolean;
+  setUpdatedAt?: boolean;
+  setEditedAt?: boolean;
+  setArchivedAt?: boolean;
+}
+
+function buildServerWriteOp(
+  projectId: string,
+  databaseId: string,
   segments: string[],
   fields: Record<string, any>,
-  options: {
-    mode: 'create' | 'update';
-    updateFieldMask?: string[];
-    setCreatedAt?: boolean;
-    setUpdatedAt?: boolean;
-    setEditedAt?: boolean;
-    setArchivedAt?: boolean;
-  }
-): Promise<{ ok: boolean; error?: string }> {
+  options: ServerWriteOptions
+): Record<string, any> {
   const fullDocName = `projects/${projectId}/databases/${databaseId}/documents/${segments.join('/')}`;
   const encodedFields: Record<string, any> = {};
   for (const [k, v] of Object.entries(fields)) {
@@ -463,7 +593,59 @@ async function upsertDocWithServerTimeRest(
   if (updateTransforms.length > 0) {
     writeOp.updateTransforms = updateTransforms;
   }
+  return writeOp;
+}
 
+async function commitWritesBatchRest(
+  projectId: string,
+  databaseId: string,
+  idToken: string,
+  writeOps: Record<string, any>[],
+  chunkSize: number = 150
+): Promise<{ succeeded: number; errors: string[] }> {
+  if (writeOps.length === 0) return { succeeded: 0, errors: [] };
+  const commitUrl = `${firestoreBaseUrl(projectId, databaseId)}:commit`;
+  const safeChunkSize = Math.min(300, Math.max(1, chunkSize));
+  let succeeded = 0;
+  const errors: string[] = [];
+
+  for (let i = 0; i < writeOps.length; i += safeChunkSize) {
+    const chunk = writeOps.slice(i, i + safeChunkSize);
+    const res = await firestoreFetch(commitUrl, idToken, {
+      method: 'POST',
+      body: JSON.stringify({ writes: chunk }),
+    });
+    if (res.ok) {
+      succeeded += chunk.length;
+    } else if (chunk.length === 1) {
+      errors.push(res.errorText || `HTTP ${res.status}`);
+    } else {
+      // Isolate any single conflicting write so valid operations in the batch still commit
+      for (const singleOp of chunk) {
+        const singleRes = await firestoreFetch(commitUrl, idToken, {
+          method: 'POST',
+          body: JSON.stringify({ writes: [singleOp] }),
+        });
+        if (singleRes.ok) {
+          succeeded++;
+        } else {
+          errors.push(singleRes.errorText || `HTTP ${singleRes.status}`);
+        }
+      }
+    }
+  }
+  return { succeeded, errors };
+}
+
+async function upsertDocWithServerTimeRest(
+  projectId: string,
+  databaseId: string,
+  idToken: string,
+  segments: string[],
+  fields: Record<string, any>,
+  options: ServerWriteOptions
+): Promise<{ ok: boolean; error?: string }> {
+  const writeOp = buildServerWriteOp(projectId, databaseId, segments, fields, options);
   const commitUrl = `${firestoreBaseUrl(projectId, databaseId)}:commit`;
   const res = await firestoreFetch(commitUrl, idToken, {
     method: 'POST',
@@ -634,24 +816,11 @@ export async function pullDatabaseSnapshot(
     const conversations = convDocRes.exists && convDocRes.data ? [convDocRes.data] : [];
     const messagesByConversation: Record<string, Record<string, any>[]> = {};
 
-    if (includeMessages) {
-      const msgRes = await listCollectionRest(
-        projectId,
-        databaseId,
-        idToken,
-        ['conversations', targetConvId],
-        'messages',
-        100,
-        500
-      );
+    if (includeMessages && convDocRes.exists) {
+      const msgRes = await queryConvMessagesRest(projectId, databaseId, idToken, targetConvId, 200);
       if (msgRes.error) {
         warnings.push(`messages(${targetConvId}): ${msgRes.error}`);
       } else {
-        msgRes.items.sort(
-          (a, b) =>
-            Math.max(toIsoMillis(a.createdAtIso), toIsoMillis(a.createdAt), toIsoMillis(a.timestamp)) -
-            Math.max(toIsoMillis(b.createdAtIso), toIsoMillis(b.createdAt), toIsoMillis(b.timestamp))
-        );
         messagesByConversation[targetConvId] = msgRes.items;
       }
     }
@@ -677,7 +846,7 @@ export async function pullDatabaseSnapshot(
     getDocRest(projectId, databaseId, idToken, ['users', uid]),
     getDocRest(projectId, databaseId, idToken, ['users', uid, 'sync', 'settings']),
     queryUserConversationsRest(projectId, databaseId, idToken, uid, limitCount),
-    listCollectionRest(projectId, databaseId, idToken, ['users', uid], 'library', 100, 500),
+    queryUserLibraryRest(projectId, databaseId, idToken, uid, 50),
   ]);
 
   if (profileRes.error) warnings.push(`profile(${databaseId}): ${profileRes.error}`);
@@ -687,26 +856,14 @@ export async function pullDatabaseSnapshot(
 
   const messagesByConversation: Record<string, Record<string, any>[]> = {};
   if (includeMessages && convRes.items.length > 0) {
+    const activeConvsToPull = convRes.items.filter((c) => c.archived !== true).slice(0, 15);
     await Promise.all(
-      convRes.items.slice(0, 35).map(async (conv) => {
-        const msgRes = await listCollectionRest(
-          projectId,
-          databaseId,
-          idToken,
-          ['conversations', conv.id],
-          'messages',
-          100,
-          300
-        );
+      activeConvsToPull.map(async (conv) => {
+        const msgRes = await queryConvMessagesRest(projectId, databaseId, idToken, conv.id, 50);
         if (msgRes.error) {
           warnings.push(`messages(${conv.id}): ${msgRes.error}`);
           return;
         }
-        msgRes.items.sort(
-          (a, b) =>
-            Math.max(toIsoMillis(a.createdAtIso), toIsoMillis(a.createdAt), toIsoMillis(a.timestamp)) -
-            Math.max(toIsoMillis(b.createdAtIso), toIsoMillis(b.createdAt), toIsoMillis(b.timestamp))
-        );
         messagesByConversation[conv.id] = msgRes.items;
       })
     );
@@ -1006,10 +1163,12 @@ export async function pushSnapshotToDatabase(
   options?: {
     tombstones?: SyncTombstones;
     peerArchivedConvIds?: Set<string>;
+    existingSnapshot?: DatabaseSyncSnapshot | null;
   }
 ): Promise<SyncWriteSummary> {
   const tombstones = options?.tombstones || emptyTombstones();
   const peerArchivedConvIds = options?.peerArchivedConvIds || new Set<string>();
+  const existingSnap = options?.existingSnapshot || null;
   const summary: SyncWriteSummary = {
     profileUpdated: false,
     settingsUpdated: false,
@@ -1019,9 +1178,36 @@ export async function pushSnapshotToDatabase(
     warnings: [],
   };
 
-  // 1. User Profile
+  const existingConvMap = new Map<string, Record<string, any>>();
+  if (existingSnap?.conversations) {
+    for (const c of existingSnap.conversations) {
+      if (c?.id) existingConvMap.set(c.id, c);
+    }
+  }
+  const existingMsgMap = new Map<string, Record<string, any>>();
+  const hydratedMsgConvIds = new Set<string>();
+  if (existingSnap?.messagesByConversation) {
+    for (const [cId, msgs] of Object.entries(existingSnap.messagesByConversation)) {
+      hydratedMsgConvIds.add(cId);
+      for (const m of msgs) {
+        if (m?.id) existingMsgMap.set(`${cId}:${m.id}`, m);
+      }
+    }
+  }
+  const existingLibMap = new Map<string, Record<string, any>>();
+  if (existingSnap?.library) {
+    for (const l of existingSnap.library) {
+      if (l?.id) existingLibMap.set(l.id, l);
+    }
+  }
+
+  const profileAndSettingsOps: Array<{ kind: 'profile' | 'settings'; op: Record<string, any> }> = [];
+
+  // 1. User Profile (reuse existingSnapshot.profile when available and skip no-op writes)
   if (payload.profile && typeof payload.profile === 'object') {
-    const existing = await getDocRest(projectId, databaseId, idToken, ['users', uid]);
+    const existing = existingSnap
+      ? { exists: Boolean(existingSnap.profile), data: existingSnap.profile }
+      : await getDocRest(projectId, databaseId, idToken, ['users', uid]);
     const safeDisplayName = String(payload.profile.displayName || existing.data?.displayName || 'Pengguna').slice(0, 100);
     const safePhoto = String(payload.profile.photoURL || existing.data?.photoURL || '').slice(0, 500);
     const safeTheme = ['light', 'dark', 'system'].includes(payload.profile.theme)
@@ -1029,51 +1215,59 @@ export async function pushSnapshotToDatabase(
       : existing.data?.theme || 'system';
 
     if (existing.exists) {
-      const res = await upsertDocWithServerTimeRest(
-        projectId,
-        databaseId,
-        idToken,
-        ['users', uid],
-        {
-          userId: uid,
-          email: existing.data?.email || email || `${uid}@user.local`,
-          displayName: safeDisplayName,
-          photoURL: safePhoto,
-          theme: safeTheme,
-          ...(existing.data?.createdAt ? { createdAt: existing.data.createdAt } : {}),
-        },
-        {
-          mode: 'update',
-          updateFieldMask: ['displayName', 'photoURL', 'theme', 'updatedAt'],
-          setUpdatedAt: true,
-        }
-      );
-      if (res.ok) summary.profileUpdated = true;
-      else if (res.error) summary.warnings.push(`profile write: ${res.error}`);
+      const unchanged =
+        (existing.data?.displayName || '') === safeDisplayName &&
+        (existing.data?.photoURL || '') === safePhoto &&
+        (existing.data?.theme || 'system') === safeTheme;
+      if (!unchanged) {
+        profileAndSettingsOps.push({
+          kind: 'profile',
+          op: buildServerWriteOp(
+            projectId,
+            databaseId,
+            ['users', uid],
+            {
+              userId: uid,
+              email: existing.data?.email || email || `${uid}@user.local`,
+              displayName: safeDisplayName,
+              photoURL: safePhoto,
+              theme: safeTheme,
+              ...(existing.data?.createdAt ? { createdAt: existing.data.createdAt } : {}),
+            },
+            {
+              mode: 'update',
+              updateFieldMask: ['displayName', 'photoURL', 'theme', 'updatedAt'],
+              setUpdatedAt: true,
+            }
+          ),
+        });
+      }
     } else {
       const safeEmail = String(payload.profile.email || email || `${uid}@user.local`).slice(0, 150);
-      const res = await upsertDocWithServerTimeRest(
-        projectId,
-        databaseId,
-        idToken,
-        ['users', uid],
-        {
-          userId: uid,
-          email: safeEmail,
-          displayName: safeDisplayName,
-          photoURL: safePhoto,
-          theme: safeTheme,
-        },
-        { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
-      );
-      if (res.ok) summary.profileUpdated = true;
-      else if (res.error) summary.warnings.push(`profile create: ${res.error}`);
+      profileAndSettingsOps.push({
+        kind: 'profile',
+        op: buildServerWriteOp(
+          projectId,
+          databaseId,
+          ['users', uid],
+          {
+            userId: uid,
+            email: safeEmail,
+            displayName: safeDisplayName,
+            photoURL: safePhoto,
+            theme: safeTheme,
+          },
+          { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
+        ),
+      });
     }
   }
 
-  // 2. Sync Settings
+  // 2. Sync Settings (reuse existingSnapshot.settings when available and skip no-op writes)
   if (payload.settings && typeof payload.settings === 'object') {
-    const existing = await getDocRest(projectId, databaseId, idToken, ['users', uid, 'sync', 'settings']);
+    const existing = existingSnap
+      ? { exists: Boolean(existingSnap.settings), data: existingSnap.settings }
+      : await getDocRest(projectId, databaseId, idToken, ['users', uid, 'sync', 'settings']);
     const allowedSettingsFields: Record<string, any> = {};
     const copyStr = (k: string, max: number, enumSet?: string[]) => {
       const v = payload.settings?.[k];
@@ -1108,50 +1302,69 @@ export async function pushSnapshotToDatabase(
     copyBool('saveChatHistory');
     copyBool('memoryEnabled');
 
-    const keysChanged = Object.keys(allowedSettingsFields);
+    const keysChanged = Object.keys(allowedSettingsFields).filter(
+      (k) => !existing.exists || existing.data?.[k] !== allowedSettingsFields[k]
+    );
     if (keysChanged.length > 0) {
       if (existing.exists) {
-        const res = await upsertDocWithServerTimeRest(
-          projectId,
-          databaseId,
-          idToken,
-          ['users', uid, 'sync', 'settings'],
-          {
-            id: 'settings',
-            userId: uid,
-            source: payload.source,
-            ...allowedSettingsFields,
-          },
-          {
-            mode: 'update',
-            updateFieldMask: ['source', ...keysChanged, 'updatedAt'],
-            setUpdatedAt: true,
-          }
-        );
-        if (res.ok) summary.settingsUpdated = true;
-        else if (res.error) summary.warnings.push(`settings update: ${res.error}`);
+        profileAndSettingsOps.push({
+          kind: 'settings',
+          op: buildServerWriteOp(
+            projectId,
+            databaseId,
+            ['users', uid, 'sync', 'settings'],
+            {
+              id: 'settings',
+              userId: uid,
+              source: payload.source,
+              ...allowedSettingsFields,
+            },
+            {
+              mode: 'update',
+              updateFieldMask: ['source', ...keysChanged, 'updatedAt'],
+              setUpdatedAt: true,
+            }
+          ),
+        });
       } else {
-        const res = await upsertDocWithServerTimeRest(
-          projectId,
-          databaseId,
-          idToken,
-          ['users', uid, 'sync', 'settings'],
-          {
-            id: 'settings',
-            userId: uid,
-            source: payload.source,
-            ...allowedSettingsFields,
-          },
-          { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
-        );
-        if (res.ok) summary.settingsUpdated = true;
-        else if (res.error) summary.warnings.push(`settings create: ${res.error}`);
+        profileAndSettingsOps.push({
+          kind: 'settings',
+          op: buildServerWriteOp(
+            projectId,
+            databaseId,
+            ['users', uid, 'sync', 'settings'],
+            {
+              id: 'settings',
+              userId: uid,
+              source: payload.source,
+              ...allowedSettingsFields,
+            },
+            { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
+          ),
+        });
       }
     }
   }
 
-  // 3. Conversations
-  const knownConvIds = new Set<string>();
+  if (profileAndSettingsOps.length > 0) {
+    const psRes = await commitWritesBatchRest(
+      projectId,
+      databaseId,
+      idToken,
+      profileAndSettingsOps.map((item) => item.op),
+      10
+    );
+    if (psRes.succeeded > 0) {
+      if (profileAndSettingsOps.some((x) => x.kind === 'profile')) summary.profileUpdated = true;
+      if (profileAndSettingsOps.some((x) => x.kind === 'settings')) summary.settingsUpdated = true;
+    }
+    for (const err of psRes.errors) summary.warnings.push(`profile/settings write: ${err}`);
+  }
+
+  // 3. Conversations (collect writeOps and batch-commit BEFORE messages so parent ownership rules always pass)
+  const knownConvIds = new Set<string>(existingConvMap.keys());
+  const convWriteOps: Record<string, any>[] = [];
+
   if (Array.isArray(payload.conversations)) {
     for (const conv of payload.conversations) {
       const convId = sanitizeFirestoreDocId(conv?.id);
@@ -1163,9 +1376,13 @@ export async function pushSnapshotToDatabase(
         continue;
       }
 
-      knownConvIds.add(convId);
+      const cachedConv = existingConvMap.get(convId);
+      const existing = cachedConv
+        ? { exists: true, data: cachedConv }
+        : await getDocRest(projectId, databaseId, idToken, ['conversations', convId]);
 
-      const existing = await getDocRest(projectId, databaseId, idToken, ['conversations', convId]);
+      if (existing.exists) knownConvIds.add(convId);
+
       const title = String(conv.title || existing.data?.title || 'Percakapan').slice(0, 200) || 'Percakapan';
       const model = String(conv.model || existing.data?.model || 'gemini-3.5-flash').slice(0, 100);
       const mode = String(conv.mode || existing.data?.mode || 'general').slice(0, 50);
@@ -1207,41 +1424,35 @@ export async function pushSnapshotToDatabase(
             updatePayload.archivedAt = null;
           }
         }
-        const res = await upsertDocWithServerTimeRest(
-          projectId,
-          databaseId,
-          idToken,
-          ['conversations', convId],
-          updatePayload,
-          {
+        convWriteOps.push(
+          buildServerWriteOp(projectId, databaseId, ['conversations', convId], updatePayload, {
             mode: 'update',
             updateFieldMask: mask,
             setUpdatedAt: true,
             setArchivedAt: shouldSyncArchived && incomingArchived,
-          }
+          })
         );
-        if (res.ok) summary.conversationsWritten++;
-        else if (res.error) summary.warnings.push(`conv update(${convId}): ${res.error}`);
       } else {
         // Never resurrect an archived conversation onto Android if peer already archived & removed it from active list
         if (incomingArchived) {
           continue;
         }
-        const res = await upsertDocWithServerTimeRest(
-          projectId,
-          databaseId,
-          idToken,
-          ['conversations', convId],
-          { id: convId, userId: uid, title, model, mode, archived: false },
-          { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
+        knownConvIds.add(convId);
+        convWriteOps.push(
+          buildServerWriteOp(
+            projectId,
+            databaseId,
+            ['conversations', convId],
+            { id: convId, userId: uid, title, model, mode, archived: false },
+            { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
+          )
         );
-        if (res.ok) summary.conversationsWritten++;
-        else if (res.error) summary.warnings.push(`conv create(${convId}): ${res.error}`);
       }
     }
   }
 
-  // 4. Messages (create missing turns OR sync edits/attachments/media/content on existing turns)
+  // 4. Messages (collect writeOps; fallback-create missing parents in convWriteOps first)
+  const msgWriteOps: Record<string, any>[] = [];
   if (Array.isArray(payload.messages)) {
     for (const msg of payload.messages) {
       const msgId = sanitizeFirestoreDocId(msg?.id);
@@ -1259,20 +1470,21 @@ export async function pushSnapshotToDatabase(
         if (!parentCheck.exists) {
           if (peerArchivedConvIds.has(convId)) continue;
           const fallbackTitle = String(msg.content || msg.text || 'Percakapan').slice(0, 80) || 'Percakapan';
-          await upsertDocWithServerTimeRest(
-            projectId,
-            databaseId,
-            idToken,
-            ['conversations', convId],
-            {
-              id: convId,
-              userId: uid,
-              title: fallbackTitle,
-              model: String(msg.model || 'gemini-3.5-flash').slice(0, 100),
-              mode: String(msg.mode || 'general').slice(0, 50),
-              archived: false,
-            },
-            { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
+          convWriteOps.push(
+            buildServerWriteOp(
+              projectId,
+              databaseId,
+              ['conversations', convId],
+              {
+                id: convId,
+                userId: uid,
+                title: fallbackTitle,
+                model: String(msg.model || 'gemini-3.5-flash').slice(0, 100),
+                mode: String(msg.mode || 'general').slice(0, 50),
+                archived: false,
+              },
+              { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
+            )
           );
         }
         knownConvIds.add(convId);
@@ -1286,12 +1498,12 @@ export async function pushSnapshotToDatabase(
           ? msg.thinkingProcess.slice(0, 48000)
           : undefined;
 
-      const existingMsg = await getDocRest(projectId, databaseId, idToken, [
-        'conversations',
-        convId,
-        'messages',
-        msgId,
-      ]);
+      const cachedMsg = existingMsgMap.get(`${convId}:${msgId}`);
+      const existingMsg = cachedMsg
+        ? { exists: true, data: cachedMsg }
+        : hydratedMsgConvIds.has(convId) && existingSnap
+        ? { exists: false, data: null }
+        : await getDocRest(projectId, databaseId, idToken, ['conversations', convId, 'messages', msgId]);
 
       if (existingMsg.exists && existingMsg.data) {
         const ex = existingMsg.data;
@@ -1334,27 +1546,26 @@ export async function pushSnapshotToDatabase(
 
         if (mask.length === 0) continue;
 
-        const res = await upsertDocWithServerTimeRest(
-          projectId,
-          databaseId,
-          idToken,
-          ['conversations', convId, 'messages', msgId],
-          {
-            id: msgId,
-            conversationId: convId,
-            userId: uid,
-            role,
-            content: patchFields.content ?? ex.content ?? safeContent,
-            ...patchFields,
-          },
-          {
-            mode: 'update',
-            updateFieldMask: [...mask, 'editedAt'],
-            setEditedAt: true,
-          }
+        msgWriteOps.push(
+          buildServerWriteOp(
+            projectId,
+            databaseId,
+            ['conversations', convId, 'messages', msgId],
+            {
+              id: msgId,
+              conversationId: convId,
+              userId: uid,
+              role,
+              content: patchFields.content ?? ex.content ?? safeContent,
+              ...patchFields,
+            },
+            {
+              mode: 'update',
+              updateFieldMask: [...mask, 'editedAt'],
+              setEditedAt: true,
+            }
+          )
         );
-        if (res.ok) summary.messagesWritten++;
-        else if (res.error) summary.warnings.push(`msg update(${msgId}): ${res.error}`);
         continue;
       }
 
@@ -1381,20 +1592,23 @@ export async function pushSnapshotToDatabase(
       if (media.attachments) fields.attachments = media.attachments;
       if (media.groundingLinks) fields.groundingLinks = media.groundingLinks;
 
-      const res = await upsertDocWithServerTimeRest(
-        projectId,
-        databaseId,
-        idToken,
-        ['conversations', convId, 'messages', msgId],
-        fields,
-        { mode: 'create', setCreatedAt: true }
+      msgWriteOps.push(
+        buildServerWriteOp(projectId, databaseId, ['conversations', convId, 'messages', msgId], fields, {
+          mode: 'create',
+          setCreatedAt: true,
+        })
       );
-      if (res.ok) summary.messagesWritten++;
-      else if (res.error) summary.warnings.push(`msg create(${msgId}): ${res.error}`);
     }
   }
 
+  if (convWriteOps.length > 0) {
+    const convCommit = await commitWritesBatchRest(projectId, databaseId, idToken, convWriteOps, 150);
+    summary.conversationsWritten += convCommit.succeeded;
+    for (const err of convCommit.errors) summary.warnings.push(`conv batch: ${err}`);
+  }
+
   // 5. Library items
+  const libWriteOps: Record<string, any>[] = [];
   if (Array.isArray(payload.library)) {
     for (const item of payload.library) {
       const itemId = sanitizeFirestoreDocId(item?.id);
@@ -1406,7 +1620,13 @@ export async function pushSnapshotToDatabase(
         continue;
       }
 
-      const existingLib = await getDocRest(projectId, databaseId, idToken, ['users', uid, 'library', itemId]);
+      const cachedLib = existingLibMap.get(itemId);
+      const existingLib = cachedLib
+        ? { exists: true, data: cachedLib }
+        : existingSnap && existingSnap.library.length < 50
+        ? { exists: false, data: null }
+        : await getDocRest(projectId, databaseId, idToken, ['users', uid, 'library', itemId]);
+
       if (existingLib.exists) {
         const needsBackfill =
           (typeof item.previewUrl === 'string' && item.previewUrl && !existingLib.data?.previewUrl) ||
@@ -1436,16 +1656,13 @@ export async function pushSnapshotToDatabase(
         }
         if (mask.length === 0) continue;
 
-        const res = await upsertDocWithServerTimeRest(
-          projectId,
-          databaseId,
-          idToken,
-          ['users', uid, 'library', itemId],
-          patch,
-          { mode: 'update', updateFieldMask: [...mask, 'updatedAt'], setUpdatedAt: true }
+        libWriteOps.push(
+          buildServerWriteOp(projectId, databaseId, ['users', uid, 'library', itemId], patch, {
+            mode: 'update',
+            updateFieldMask: [...mask, 'updatedAt'],
+            setUpdatedAt: true,
+          })
         );
-        if (res.ok) summary.libraryWritten++;
-        else if (res.error) summary.warnings.push(`library update(${itemId}): ${res.error}`);
         continue;
       }
 
@@ -1473,18 +1690,29 @@ export async function pushSnapshotToDatabase(
         fields.archivedMessages = item.archivedMessages.slice(-200);
       }
 
-      const res = await upsertDocWithServerTimeRest(
-        projectId,
-        databaseId,
-        idToken,
-        ['users', uid, 'library', itemId],
-        fields,
-        { mode: 'create', setCreatedAt: true, setUpdatedAt: true }
+      libWriteOps.push(
+        buildServerWriteOp(projectId, databaseId, ['users', uid, 'library', itemId], fields, {
+          mode: 'create',
+          setCreatedAt: true,
+          setUpdatedAt: true,
+        })
       );
-      if (res.ok) summary.libraryWritten++;
-      else if (res.error) summary.warnings.push(`library create(${itemId}): ${res.error}`);
     }
   }
+
+  const [msgCommit, libCommit] = await Promise.all([
+    msgWriteOps.length > 0
+      ? commitWritesBatchRest(projectId, databaseId, idToken, msgWriteOps, 100)
+      : Promise.resolve({ succeeded: 0, errors: [] }),
+    libWriteOps.length > 0
+      ? commitWritesBatchRest(projectId, databaseId, idToken, libWriteOps, 100)
+      : Promise.resolve({ succeeded: 0, errors: [] }),
+  ]);
+
+  summary.messagesWritten += msgCommit.succeeded;
+  summary.libraryWritten += libCommit.succeeded;
+  for (const err of msgCommit.errors) summary.warnings.push(`msg batch: ${err}`);
+  for (const err of libCommit.errors) summary.warnings.push(`library batch: ${err}`);
 
   return summary;
 }
@@ -1590,6 +1818,11 @@ export async function deleteEntitiesAcrossDatabases(options: {
         library: deletedLibrary,
       },
     });
+    publishRtdbSyncPulseRest(cfg.databaseURL, options.idToken, options.uid, {
+      source: options.source || 'web',
+      direction: 'delete',
+      scopes,
+    }).catch(() => {});
   }
 
   return { deletedConversations, deletedMessages, deletedLibrary };
@@ -1777,6 +2010,7 @@ export async function runTwoWayDatabaseSync(options: {
       {
         tombstones: mergedTombstones,
         peerArchivedConvIds: androidArchivedSourceIds,
+        existingSnapshot: androidSnap,
       }
     );
   }
@@ -1808,6 +2042,7 @@ export async function runTwoWayDatabaseSync(options: {
       {
         tombstones: mergedTombstones,
         peerArchivedConvIds: webArchivedConvIds,
+        existingSnapshot: webSnap,
       }
     );
   }
@@ -1831,12 +2066,27 @@ export async function runTwoWayDatabaseSync(options: {
         library: androidToWeb.libraryWritten,
       },
     });
+    publishRtdbSyncPulseRest(cfg.databaseURL, options.idToken, options.uid, {
+      source: 'android',
+      direction: options.direction,
+      scopes: ['profile', 'settings', 'conversations', 'messages', 'library'],
+      ...(options.conversationId ? { conversationId: options.conversationId } : {}),
+    }).catch(() => {});
+  }
+  if (webToAndroid && (webToAndroid.conversationsWritten > 0 || webToAndroid.messagesWritten > 0 || webToAndroid.settingsUpdated || webToAndroid.libraryWritten > 0)) {
+    publishRtdbSyncPulseRest(cfg.databaseURL, options.idToken, options.uid, {
+      source: 'web',
+      direction: options.direction,
+      scopes: ['profile', 'settings', 'conversations', 'messages', 'library'],
+      ...(options.conversationId ? { conversationId: options.conversationId } : {}),
+    }).catch(() => {});
   }
 
   return {
     ok: true,
     direction: options.direction,
     projectId,
+    databaseURL: cfg.databaseURL,
     webDatabase: {
       databaseId: webDbId,
       reachable: webSnap.reachable,

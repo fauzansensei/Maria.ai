@@ -51,6 +51,9 @@ interface LibraryAreaProps {
   onRestoreArchivedChat?: (item: LibraryItem) => Promise<void> | void;
   onOpenImageStudio?: (baseImage?: string, prompt?: string) => void;
   onSendImageToChat?: (imageUrl: string, prompt: string, model: string) => void;
+  hasMoreItems?: boolean;
+  isLoadingMoreItems?: boolean;
+  onLoadMoreItems?: () => void;
 }
 
 const LibraryImageThumb: React.FC<{
@@ -131,6 +134,9 @@ export const LibraryArea: React.FC<LibraryAreaProps> = React.memo(
     onRestoreArchivedChat,
     onOpenImageStudio,
     onSendImageToChat,
+    hasMoreItems = false,
+    isLoadingMoreItems = false,
+    onLoadMoreItems,
   }) => {
     const { isEn } = useLanguage();
     const { isDark } = useTheme();
@@ -372,6 +378,7 @@ export const LibraryArea: React.FC<LibraryAreaProps> = React.memo(
               </p>
             </div>
           ) : (
+            <>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-w-6xl mx-auto">
               {filteredItems.map((item) => {
                 const isChat = item.kind === 'chat';
@@ -575,6 +582,32 @@ export const LibraryArea: React.FC<LibraryAreaProps> = React.memo(
                 );
               })}
             </div>
+            {hasMoreItems && !searchQuery && onLoadMoreItems && (
+              <div className="flex justify-center pt-5 pb-2">
+                <button
+                  type="button"
+                  disabled={isLoadingMoreItems}
+                  onClick={onLoadMoreItems}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border disabled:opacity-50 cursor-pointer ${
+                    isDark
+                      ? 'bg-[#121a30] hover:bg-[#192442] border-[#263459] text-blue-300'
+                      : 'bg-white hover:bg-slate-50 border-slate-200 text-blue-600'
+                  }`}
+                >
+                  {isLoadingMoreItems && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {isLoadingMoreItems
+                      ? isEn
+                        ? 'Loading...'
+                        : 'Memuat...'
+                      : isEn
+                      ? 'Load more library items'
+                      : 'Muat lebih banyak'}
+                  </span>
+                </button>
+              </div>
+            )}
+            </>
           )}
         </div>
 

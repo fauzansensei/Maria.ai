@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, Suspense } from 'react';
+import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ThemeProvider, useThemeActions } from './context/ThemeContext.tsx';
 import { LanguageProvider } from './context/LanguageContext.tsx';
@@ -158,12 +159,31 @@ function AppContent() {
   const [selectedNotebookId, setSelectedNotebookId] = useState<string | null>(null);
   const [activeProject, setActiveProject] = useState<ProjectItem | null>(null);
 
-  // Conversations & Messages
+  // Conversations & Messages (+ cursor pagination)
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isConversationsLoading, setIsConversationsLoading] = useState(false);
   const [isMessagesLoading, setIsMessagesLoading] = useState(false);
+  const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [isLoadingMoreConversations, setIsLoadingMoreConversations] = useState(false);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
+  const [hasMoreLibraryItems, setHasMoreLibraryItems] = useState(false);
+  const [isLoadingMoreLibraryItems, setIsLoadingMoreLibraryItems] = useState(false);
+
+  const convCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const liveConversationsRef = useRef<Conversation[]>([]);
+  const extraConversationsRef = useRef<Conversation[]>([]);
+  const archivedOrDeletedConvIdsRef = useRef<Set<string>>(new Set());
+
+  const msgCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const olderMessagesRef = useRef<Message[]>([]);
+
+  const libCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const liveLibraryItemsRef = useRef<LibraryItem[]>([]);
+  const extraLibraryItemsRef = useRef<LibraryItem[]>([]);
+
   const [isLoading, setIsLoading] = useState(false);
   const [activeMode, setActiveMode] = useState<AiMode>('search');
   const [isLiveActive, setIsLiveActive] = useState(false);
@@ -271,19 +291,24 @@ function AppContent() {
     scopes: string[] = ['conversations', 'messages']
   ) => {
     if (!user?.uid) return;
+    const targetUid = user.uid;
     syncWsNotifyRef.current?.(scopes);
     if (webToAndroidPushTimerRef.current) {
       clearTimeout(webToAndroidPushTimerRef.current);
     }
     webToAndroidPushTimerRef.current = setTimeout(() => {
       getFirestoreService()
-        .then((fs) =>
-          fs.syncWithAndroidBridge({
+        .then((fs) => {
+          fs.publishRtdbSyncPulse(targetUid, {
+            scopes,
+            ...(convId ? { conversationId: convId } : {}),
+          }).catch(() => {});
+          return fs.syncWithAndroidBridge({
             direction: 'web-to-android',
             ...(convId ? { conversationId: convId } : {}),
             limit: 40,
-          })
-        )
+          });
+        })
         .catch(() => {});
     }, 650);
   };
@@ -589,6 +614,25 @@ function AppContent() {
       });
   }, [user?.uid, setTheme]);
 
+  const mergeConversationPages = (
+    liveList: Conversation[],
+    extraList: Conversation[]
+  ): Conversation[] => {
+    const seen = new Set<string>();
+    const merged: Conversation[] = [];
+    for (const c of liveList) {
+      if (archivedOrDeletedConvIdsRef.current.has(c.id) || seen.has(c.id)) continue;
+      seen.add(c.id);
+      merged.push(c);
+    }
+    for (const c of extraList) {
+      if (archivedOrDeletedConvIdsRef.current.has(c.id) || seen.has(c.id)) continue;
+      seen.add(c.id);
+      merged.push(c);
+    }
+    return merged;
+  };
+
   // 2. Sync per-user memory namespace & Subscribe to User's Firestore Conversations
   const lastAuthUidRef = useRef<string | null>(null);
   useEffect(() => {
@@ -602,6 +646,13 @@ function AppContent() {
       setGuestMessages([]);
     }
     lastAuthUidRef.current = nextUid;
+
+    convCursorRef.current = null;
+    liveConversationsRef.current = [];
+    extraConversationsRef.current = [];
+    archivedOrDeletedConvIdsRef.current.clear();
+    setHasMoreConversations(false);
+    setIsLoadingMoreConversations(false);
 
     if (!user) {
       activeConvIdRef.current = null;
@@ -626,10 +677,16 @@ function AppContent() {
         if (!active) return;
         unsubscribe = fs.subscribeConversations(
           user.uid,
-          (convs) => {
-            setConversations(convs);
+          (convs, meta) => {
+            liveConversationsRef.current = convs;
+            if (extraConversationsRef.current.length === 0 && meta) {
+              convCursorRef.current = meta.lastDoc;
+              setHasMoreConversations(Boolean(meta.hasMore && meta.lastDoc));
+            }
+            const combined = mergeConversationPages(convs, extraConversationsRef.current);
+            setConversations(combined);
             setIsConversationsLoading(false);
-            cacheConversationsLocally(user.uid, convs);
+            cacheConversationsLocally(user.uid, combined);
           },
           (err) => {
             setIsConversationsLoading(false);
@@ -648,12 +705,48 @@ function AppContent() {
     };
   }, [user]);
 
+  const handleLoadMoreConversations = async () => {
+    if (!user?.uid || isLoadingMoreConversations || !convCursorRef.current) return;
+    setIsLoadingMoreConversations(true);
+    try {
+      const fs = await getFirestoreService();
+      const res = await fs.loadMoreConversations(user.uid, convCursorRef.current, 30);
+      convCursorRef.current = res.lastDoc;
+      setHasMoreConversations(Boolean(res.hasMore && res.lastDoc));
+      if (res.items.length > 0) {
+        const existingIds = new Set(extraConversationsRef.current.map((c) => c.id));
+        for (const item of res.items) {
+          if (!existingIds.has(item.id) && !archivedOrDeletedConvIdsRef.current.has(item.id)) {
+            extraConversationsRef.current.push(item);
+            existingIds.add(item.id);
+          }
+        }
+        const combined = mergeConversationPages(
+          liveConversationsRef.current,
+          extraConversationsRef.current
+        );
+        setConversations(combined);
+        cacheConversationsLocally(user.uid, combined);
+      }
+    } catch (err) {
+      console.warn('Load more conversations warning:', err);
+    } finally {
+      setIsLoadingMoreConversations(false);
+    }
+  };
+
   // 2b. Sync Persistent Maria Library (local cache + Firestore cloud sync)
   useEffect(() => {
     setLibraryItems(loadLibraryItems());
     const unsubLocal = subscribeLibrary(() => {
       setLibraryItems(loadLibraryItems());
     });
+
+    libCursorRef.current = null;
+    liveLibraryItemsRef.current = [];
+    extraLibraryItemsRef.current = [];
+    setHasMoreLibraryItems(false);
+    setIsLoadingMoreLibraryItems(false);
 
     if (!user?.uid) {
       return () => unsubLocal();
@@ -666,8 +759,18 @@ function AppContent() {
         if (!active) return;
         unsubCloud = fs.subscribeLibraryItems(
           user.uid,
-          (remoteItems) => {
-            const merged = mergeRemoteLibraryItems(remoteItems, user.uid);
+          (remoteItems, meta) => {
+            liveLibraryItemsRef.current = remoteItems;
+            if (extraLibraryItemsRef.current.length === 0 && meta) {
+              libCursorRef.current = meta.lastDoc;
+              setHasMoreLibraryItems(Boolean(meta.hasMore && meta.lastDoc));
+            }
+            const seen = new Set(remoteItems.map((it) => it.id));
+            const combined = [
+              ...remoteItems,
+              ...extraLibraryItemsRef.current.filter((it) => !seen.has(it.id)),
+            ];
+            const merged = mergeRemoteLibraryItems(combined, user.uid);
             setLibraryItems(merged);
           },
           (err) => {
@@ -686,6 +789,37 @@ function AppContent() {
     };
   }, [user?.uid]);
 
+  const handleLoadMoreLibraryItems = async () => {
+    if (!user?.uid || isLoadingMoreLibraryItems || !libCursorRef.current) return;
+    setIsLoadingMoreLibraryItems(true);
+    try {
+      const fs = await getFirestoreService();
+      const res = await fs.loadMoreLibraryItems(user.uid, libCursorRef.current, 30);
+      libCursorRef.current = res.lastDoc;
+      setHasMoreLibraryItems(Boolean(res.hasMore && res.lastDoc));
+      if (res.items.length > 0) {
+        const existingIds = new Set(extraLibraryItemsRef.current.map((it) => it.id));
+        for (const item of res.items) {
+          if (!existingIds.has(item.id)) {
+            extraLibraryItemsRef.current.push(item);
+            existingIds.add(item.id);
+          }
+        }
+        const liveIds = new Set(liveLibraryItemsRef.current.map((it) => it.id));
+        const combined = [
+          ...liveLibraryItemsRef.current,
+          ...extraLibraryItemsRef.current.filter((it) => !liveIds.has(it.id)),
+        ];
+        const merged = mergeRemoteLibraryItems(combined, user.uid);
+        setLibraryItems(merged);
+      }
+    } catch (err) {
+      console.warn('Load more library items warning:', err);
+    } finally {
+      setIsLoadingMoreLibraryItems(false);
+    }
+  };
+
   // 2c. Live Cross-Platform User Settings Sync & Two-Way Android Database Bridge
   useEffect(() => {
     if (!user?.uid) {
@@ -698,6 +832,7 @@ function AppContent() {
 
     let active = true;
     let unsubSettings = () => {};
+    let unsubRtdbPulse = () => {};
     let removeFocusListeners = () => {};
     let wsHandle: { notifySync: (scopes: string[]) => void; close: () => void } | null = null;
     let wsPullTimer: ReturnType<typeof setTimeout> | null = null;
@@ -747,8 +882,8 @@ function AppContent() {
           }).catch(() => {});
         };
 
-        wsHandle = fs.connectRealtimeSyncSocket((event) => {
-          if (!active || event.source === 'web') return;
+        const scheduleRealtimePull = () => {
+          if (!active) return;
           const now = Date.now();
           if (now - lastWsPullAt < 1500) return;
           if (wsPullTimer) clearTimeout(wsPullTimer);
@@ -762,8 +897,18 @@ function AppContent() {
               limit: 40,
             }).catch(() => {});
           }, 300);
+        };
+
+        wsHandle = fs.connectRealtimeSyncSocket((event) => {
+          if (!active || event.source === 'web') return;
+          scheduleRealtimePull();
         });
         syncWsNotifyRef.current = wsHandle.notifySync;
+
+        unsubRtdbPulse = fs.subscribeRtdbSyncPulse(currentUid, (pulse) => {
+          if (!active || pulse.source === 'web') return;
+          scheduleRealtimePull();
+        });
 
         triggerBridgePull(true);
 
@@ -787,6 +932,7 @@ function AppContent() {
     return () => {
       active = false;
       unsubSettings();
+      unsubRtdbPulse();
       removeFocusListeners();
       syncWsNotifyRef.current = null;
       if (wsPullTimer) {
@@ -805,9 +951,14 @@ function AppContent() {
     };
   }, [user?.uid]);
 
-  // 3. Subscribe to Active Conversation Messages
+  // 3. Subscribe to Active Conversation Messages (bounded page + load-older cursor)
   useEffect(() => {
     const prevCtx = prevSubscribedConvRef.current;
+
+    msgCursorRef.current = null;
+    olderMessagesRef.current = [];
+    setHasOlderMessages(false);
+    setIsLoadingOlderMessages(false);
 
     if (!user) {
       if (prevCtx.uid !== null) {
@@ -866,8 +1017,12 @@ function AppContent() {
         }
         unsubscribe = fs.subscribeMessages(
           activeConvId,
-          (msgs) => {
+          (msgs, meta) => {
             setIsMessagesLoading(false);
+            if (olderMessagesRef.current.length === 0 && meta) {
+              msgCursorRef.current = meta.oldestDoc;
+              setHasOlderMessages(Boolean(meta.hasMoreOlder && meta.oldestDoc));
+            }
             setMessages((prev) => {
               const now = Date.now();
               for (const [id, exp] of suppressedDeletedMsgIdsRef.current.entries()) {
@@ -879,6 +1034,17 @@ function AppContent() {
 
               const seenIds = new Set<string>();
               const merged: Message[] = [];
+              const liveIds = new Set(msgs.map((m) => m.id));
+
+              for (const oldM of olderMessagesRef.current) {
+                if (oldM.conversationId !== activeConvId) continue;
+                if (liveIds.has(oldM.id)) continue;
+                if (suppressedDeletedMsgIdsRef.current.has(oldM.id)) continue;
+                if (seenIds.has(oldM.id)) continue;
+                seenIds.add(oldM.id);
+                merged.push(oldM);
+              }
+
               for (const m of msgs) {
                 if (suppressedDeletedMsgIdsRef.current.has(m.id)) continue;
                 if (seenIds.has(m.id)) continue;
@@ -935,10 +1101,10 @@ function AppContent() {
               return merged;
             });
           },
-      (err) => {
-        setIsMessagesLoading(false);
-        console.warn('Messages Firestore sync fallback:', err);
-      }
+          (err) => {
+            setIsMessagesLoading(false);
+            console.warn('Messages Firestore sync fallback:', err);
+          }
         );
       })
       .catch((err) => {
@@ -951,6 +1117,46 @@ function AppContent() {
       unsubscribe();
     };
   }, [user?.uid, activeConvId]);
+
+  const handleLoadOlderMessages = async () => {
+    if (
+      !user?.uid ||
+      !activeConvId ||
+      activeConvId === 'guest_conv' ||
+      isLoadingOlderMessages ||
+      !msgCursorRef.current
+    ) {
+      return;
+    }
+    const targetConvId = activeConvId;
+    setIsLoadingOlderMessages(true);
+    try {
+      const fs = await getFirestoreService();
+      const res = await fs.loadOlderMessages(targetConvId, msgCursorRef.current, 40);
+      if (activeConvIdRef.current !== targetConvId) return;
+      msgCursorRef.current = res.oldestDoc;
+      setHasOlderMessages(Boolean(res.hasMore && res.oldestDoc));
+      if (res.items.length > 0) {
+        const cleanOlder = res.items.filter((m) => !suppressedDeletedMsgIdsRef.current.has(m.id));
+        const existingOlderIds = new Set(olderMessagesRef.current.map((m) => m.id));
+        const newlyFetched = cleanOlder.filter((m) => !existingOlderIds.has(m.id));
+        olderMessagesRef.current = [...newlyFetched, ...olderMessagesRef.current];
+
+        setMessages((prev) => {
+          const prevIds = new Set(prev.map((m) => m.id));
+          const toPrepend = newlyFetched.filter((m) => !prevIds.has(m.id));
+          if (toPrepend.length === 0) return prev;
+          const next = [...toPrepend, ...prev];
+          cacheMessagesLocally(targetConvId, next);
+          return next;
+        });
+      }
+    } catch (err) {
+      console.warn('Load older messages warning:', err);
+    } finally {
+      setIsLoadingOlderMessages(false);
+    }
+  };
 
   // Persist active conversation messages locally so offline reloads keep chat history readable
   useEffect(() => {
@@ -1014,6 +1220,8 @@ function AppContent() {
 
   // Handler: Delete Conversation (return to New Chat instead of jumping to the last opened chat)
   const handleDeleteConversation = async (convId: string) => {
+    archivedOrDeletedConvIdsRef.current.add(convId);
+    extraConversationsRef.current = extraConversationsRef.current.filter((c) => c.id !== convId);
     const remaining = conversations.filter((c) => c.id !== convId);
     if (activeConvIdRef.current === convId) {
       activeConvIdRef.current = null;
@@ -1102,14 +1310,13 @@ function AppContent() {
       if (user) {
         const fs = await getFirestoreService();
         await fs.clearSyncTombstones({ library: [archivedItem.id] }).catch(() => {});
-        await fs.saveLibraryItemToCloud(user.uid, archivedItem).catch((err) => {
-          console.warn('Cloud archive save warning:', err);
-        });
-        await fs.updateConversation(convId, { archived: true }).catch((err) => {
-          console.warn('Conversation archive flag warning:', err);
+        await fs.archiveConversationAtomic(user.uid, archivedItem, convId).catch((err) => {
+          console.warn('Cloud atomic archive warning:', err);
         });
       }
 
+      archivedOrDeletedConvIdsRef.current.add(convId);
+      extraConversationsRef.current = extraConversationsRef.current.filter((c) => c.id !== convId);
       const remaining = conversations.filter((c) => c.id !== convId);
       setConversations(remaining);
       if (user?.uid) {
@@ -1167,12 +1374,12 @@ function AppContent() {
     }
   };
 
-  // Handler: Move all visible chat images into Library in one click
+  // Handler: Move all visible chat images into Library in one click (batched)
   const handleMoveAllImagesToLibrary = async (imgs: GalleryImageRecord[]) => {
     if (imgs.length === 0) return;
     markChatImagesMoved(imgs.map((i) => i.id));
     const fs = user ? await getFirestoreService() : null;
-    const savedIds: string[] = [];
+    const builtItems: LibraryItem[] = [];
     for (const img of imgs) {
       const libItem = await buildSavedImageItem({
         userId: user?.uid || 'guest',
@@ -1185,13 +1392,11 @@ function AppContent() {
       });
       markLibraryItemPending(libItem.id);
       upsertLibraryItem(libItem);
-      savedIds.push(libItem.id);
-      if (user && fs) {
-        await fs.saveLibraryItemToCloud(user.uid, libItem).catch(() => {});
-      }
+      builtItems.push(libItem);
     }
-    if (user && fs && savedIds.length > 0) {
-      await fs.clearSyncTombstones({ library: savedIds }).catch(() => {});
+    if (user && fs && builtItems.length > 0) {
+      await fs.clearSyncTombstones({ library: builtItems.map((b) => b.id) }).catch(() => {});
+      await fs.saveLibraryItemsBatch(user.uid, builtItems).catch(() => {});
       triggerWebToAndroidSync(undefined, ['library']);
     }
   };
@@ -1233,6 +1438,7 @@ function AppContent() {
   const handleDeleteLibraryItem = async (itemId: string) => {
     markLibraryItemDeletedLocally(itemId);
     removeLibraryItemLocal(itemId);
+    extraLibraryItemsRef.current = extraLibraryItemsRef.current.filter((it) => it.id !== itemId);
     if (user) {
       const fs = await getFirestoreService();
       await fs.deleteLibraryItemFromCloud(user.uid, itemId).catch((err) => {
@@ -1294,6 +1500,10 @@ function AppContent() {
   // Handler: Clear All Active History with 2FA verification (Library archives remain intact!)
   const handleConfirmPurgeAllHistory = async () => {
     const toDelete = [...conversations];
+    for (const c of toDelete) archivedOrDeletedConvIdsRef.current.add(c.id);
+    extraConversationsRef.current = [];
+    convCursorRef.current = null;
+    setHasMoreConversations(false);
     activeConvIdRef.current = null;
     setActiveConvId(null);
     setConversations([]);
@@ -1310,9 +1520,10 @@ function AppContent() {
     try {
       if (user) {
         const fs = await getFirestoreService();
-        for (const conv of toDelete) {
-          await fs.deleteConversation(conv.id, user.uid);
-        }
+        await fs.deleteConversationsBatch(
+          toDelete.map((c) => c.id),
+          user.uid
+        );
         await fs
           .propagateSyncDeletion({ conversations: toDelete.map((c) => c.id) })
           .catch(() => {});
@@ -1381,11 +1592,11 @@ function AppContent() {
       cacheMessagesLocally(activeConvId, prunedList);
     }
 
-    // If logged in with active conversation, atomically batch-delete subsequent messages and propagate tombstones across DBs
+    // If logged in with active conversation, atomically update edited message + delete subsequent messages in 1 batch
     if (user && activeConvId) {
       const fs = await getFirestoreService();
+      await fs.editMessageAndPruneBatch(activeConvId, messageId, newContent, subsequentIds);
       if (subsequentIds.length > 0) {
-        await fs.deleteMessagesBatch(activeConvId, subsequentIds);
         await fs
           .propagateSyncDeletion({
             messages: subsequentIds.map((id) => ({
@@ -1395,7 +1606,6 @@ function AppContent() {
           })
           .catch(() => {});
       }
-      await fs.updateMessage(activeConvId, messageId, newContent);
       syncWsNotifyRef.current?.(['messages']);
     }
 
@@ -1734,26 +1944,56 @@ function AppContent() {
   ) => {
     let currentConvId = activeConvIdRef.current;
     const fs = user ? await getFirestoreService() : null;
+    const studioIso = new Date().toISOString();
+    const contentText = `Berikut adalah hasil kreasi Studio Gambar AI untuk: "${promptText}"`;
+
     if (user && fs && !currentConvId) {
-      currentConvId = await fs.createConversation(
-        user.uid,
-        promptText.slice(0, 32) || 'Studio Gambar AI',
-        'image'
-      );
-      if (currentConvId) {
-        activeConvIdRef.current = currentConvId;
-        setActiveConvId(currentConvId);
+      const studioMsgId = createClientDocId('msg');
+      pendingCreatedMsgIdsRef.current.set(studioMsgId, Date.now() + 20000);
+      const { convId, messageId } = await fs
+        .createConversationWithMessage(
+          user.uid,
+          promptText.slice(0, 32) || 'Studio Gambar AI',
+          'image',
+          modelName || 'gemini-3.1-flash-lite-image',
+          {
+            id: studioMsgId,
+            createdAtIso: studioIso,
+            role: 'model',
+            content: contentText,
+            model: modelName,
+            imageUri: imageUrl,
+          }
+        )
+        .catch(() => ({ convId: '', messageId: '' }));
+      if (convId) {
+        activeConvIdRef.current = convId;
+        setActiveConvId(convId);
+        const modelMessageObj: Message = {
+          id: messageId || studioMsgId,
+          conversationId: convId,
+          userId: user.uid,
+          role: 'model',
+          content: contentText,
+          model: modelName,
+          mode: 'image',
+          imageUri: imageUrl,
+          createdAt: new Date(studioIso),
+          createdAtIso: studioIso,
+        };
+        appendSavedCloudMessage(messageId || studioMsgId, modelMessageObj);
+        triggerWebToAndroidSync(convId, ['conversations', 'messages']);
+        return;
       }
     }
 
     const studioMsgId = user && currentConvId ? createClientDocId('msg') : `ai_${Date.now()}`;
-    const studioIso = new Date().toISOString();
     const modelMessageObj: Message = {
       id: studioMsgId,
       conversationId: currentConvId || 'guest_conv',
       userId: user ? user.uid : 'guest',
       role: 'model',
-      content: `Berikut adalah hasil kreasi Studio Gambar AI untuk: "${promptText}"`,
+      content: contentText,
       model: modelName,
       mode: 'image',
       imageUri: imageUrl,
@@ -1914,10 +2154,24 @@ function AppContent() {
       let currentConvId = resolvedConvId;
       const isImageRequest = mode === 'image' || isImageIntent(safeContent);
 
-      // Run Firestore conversation creation & user message persistence concurrently so it never blocks AI response latency
+      // Run Firestore conversation creation & user message persistence atomically so it never blocks AI response latency
       const userPersistPromise: Promise<string | null> = (async () => {
         if (!user || isEphemeral) return currentConvId;
         const fs = await getFirestoreService();
+        const sanitizedAttachments = attachments?.map((a) => ({
+          id: a.id,
+          name: a.name,
+          size: a.size,
+          mimeType: a.mimeType,
+          type: a.type,
+          previewUrl: a.previewUrl,
+          ...(a.originalUrl && /^https?:\/\//i.test(a.originalUrl) ? { originalUrl: a.originalUrl } : {}),
+          ...(typeof a.duration === 'number' ? { duration: a.duration } : {}),
+          ...(Array.isArray(a.waveform) ? { waveform: a.waveform } : {}),
+          ...(a.fileUri ? { fileUri: a.fileUri } : {}),
+          ...(a.isGif ? { isGif: true } : {}),
+          ...(a.gifMeta ? { gifMeta: a.gifMeta } : {}),
+        }));
         let convId = currentConvId;
         if (!convId) {
           const firstAtt = attachments?.[0];
@@ -1936,8 +2190,26 @@ function AppContent() {
             trimmed.length > 35
               ? trimmed.slice(0, 35) + '...'
               : trimmed || voiceTitle || 'Percakapan Baru';
-          convId = await fs.createConversation(user.uid, titleSnippet, mode);
-          if (convId) {
+          const created = await fs
+            .createConversationWithMessage(
+              user.uid,
+              titleSnippet,
+              mode,
+              'gemini-3.5-flash',
+              {
+                id: userMsgId,
+                createdAtIso: userCreatedAtIso,
+                role: 'user',
+                content,
+                attachments: sanitizedAttachments,
+              }
+            )
+            .catch((persistErr) => {
+              console.warn('Conversation + initial message batch warning:', persistErr);
+              return { convId: '', messageId: '' };
+            });
+          if (created.convId) {
+            convId = created.convId;
             currentConvId = convId;
             resolvedConvId = convId;
             activeConvIdRef.current = convId;
@@ -1947,7 +2219,12 @@ function AppContent() {
                 m.id === userMsgId || m.id === streamAiId ? { ...m, conversationId: convId! } : m
               )
             );
+            if (created.messageId) {
+              reconcileLocalMessageId(userMsgId, created.messageId);
+            }
+            syncWsNotifyRef.current?.(['conversations', 'messages']);
           }
+          return convId;
         }
 
         if (convId) {
@@ -1956,20 +2233,7 @@ function AppContent() {
             createdAtIso: userCreatedAtIso,
             role: 'user',
             content,
-            attachments: attachments?.map((a) => ({
-              id: a.id,
-              name: a.name,
-              size: a.size,
-              mimeType: a.mimeType,
-              type: a.type,
-              previewUrl: a.previewUrl,
-              ...(a.originalUrl && /^https?:\/\//i.test(a.originalUrl) ? { originalUrl: a.originalUrl } : {}),
-              ...(typeof a.duration === 'number' ? { duration: a.duration } : {}),
-              ...(Array.isArray(a.waveform) ? { waveform: a.waveform } : {}),
-              ...(a.fileUri ? { fileUri: a.fileUri } : {}),
-              ...(a.isGif ? { isGif: true } : {}),
-              ...(a.gifMeta ? { gifMeta: a.gifMeta } : {}),
-            })),
+            attachments: sanitizedAttachments,
           }).catch((persistErr) => {
             console.warn('User message Firestore sync warning:', persistErr);
             return '';
@@ -2950,6 +3214,9 @@ function AppContent() {
             activeProjectName={activeProject?.name || null}
             isPlus={Boolean(settings.isPlus)}
             onOpenPlusModal={() => setIsPlusModalOpen(true)}
+            hasMoreConversations={hasMoreConversations}
+            isLoadingMoreConversations={isLoadingMoreConversations}
+            onLoadMoreConversations={handleLoadMoreConversations}
           />
         </Suspense>
       )}
@@ -3044,6 +3311,9 @@ function AppContent() {
             outboxCount={activeOutboxCount}
             lowMotionMode={lowMotionMode}
             onContinueMessage={handleContinueMessage}
+            hasOlderMessages={hasOlderMessages}
+            isLoadingOlderMessages={isLoadingOlderMessages}
+            onLoadOlderMessages={handleLoadOlderMessages}
           />
         )}
 
@@ -3064,6 +3334,9 @@ function AppContent() {
                 setActiveView('chat');
                 handleSendMessage(prompt, 'general');
               }}
+              hasMoreItems={hasMoreLibraryItems}
+              isLoadingMoreItems={isLoadingMoreLibraryItems}
+              onLoadMoreItems={handleLoadMoreLibraryItems}
             />
           </Suspense>
         )}

@@ -12,10 +12,19 @@ import {
   serverTimestamp,
   getDocs,
   limit,
-  limitToLast,
+  startAfter,
+  documentId,
   writeBatch,
+  type QueryDocumentSnapshot,
+  type DocumentData,
 } from 'firebase/firestore';
-import { db, auth, handleFirestoreError, OperationType } from './firebase.ts';
+import {
+  ref as rtdbRef,
+  onValue,
+  set as rtdbSet,
+  serverTimestamp as rtdbServerTimestamp,
+} from 'firebase/database';
+import { db, rtdb, auth, handleFirestoreError, OperationType } from './firebase.ts';
 import { Conversation, Message, AiMode, UserProfile, UserSettings } from '../types/index.ts';
 import { LibraryItem, ArchivedMessageSnapshot } from './libraryStore.ts';
 
@@ -81,36 +90,52 @@ export async function updateUserProfile(
   }
 }
 
-// Subscribe to User Conversations
+export interface PaginatedResult<T> {
+  items: T[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
+
+function mapConversationDoc(docSnap: QueryDocumentSnapshot<DocumentData>): Conversation | null {
+  try {
+    const data = docSnap.data();
+    return {
+      id: docSnap.id,
+      userId: data.userId,
+      title: data.title || 'Percakapan Tanpa Judul',
+      model: data.model || 'gemini-3.5-flash',
+      mode: (data.mode as AiMode) || 'general',
+      archived: Boolean(data.archived),
+      archivedAt: data.archivedAt ?? null,
+      createdAt: data.createdAt ?? data.timestamp ?? null,
+      updatedAt: data.updatedAt ?? data.createdAt ?? data.timestamp ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Subscribe to User Conversations (bounded page + cursor pagination support)
 export function subscribeConversations(
   userId: string,
-  onUpdate: (conversations: Conversation[]) => void,
-  onError?: (error: any) => void
+  onUpdate: (
+    conversations: Conversation[],
+    meta?: { lastDoc: QueryDocumentSnapshot<DocumentData> | null; hasMore: boolean }
+  ) => void,
+  onError?: (error: any) => void,
+  pageSize: number = 30
 ) {
   const collPath = 'conversations';
+  const safePageSize = Math.min(100, Math.max(10, pageSize));
   let active = true;
   let innerUnsub: (() => void) | null = null;
 
   const mapSnapshot = (snapshot: any): Conversation[] => {
     const convs: Conversation[] = [];
     for (const docSnap of snapshot.docs) {
-      try {
-        const data = docSnap.data();
-        if (data.archived === true) continue;
-        convs.push({
-          id: docSnap.id,
-          userId: data.userId,
-          title: data.title || 'Percakapan Tanpa Judul',
-          model: data.model || 'gemini-3.5-flash',
-          mode: (data.mode as AiMode) || 'general',
-          archived: Boolean(data.archived),
-          archivedAt: data.archivedAt ?? null,
-          createdAt: data.createdAt ?? data.timestamp ?? null,
-          updatedAt: data.updatedAt ?? data.createdAt ?? data.timestamp ?? null,
-        });
-      } catch {
-        // Skip malformed doc without dropping other conversations
-      }
+      const mapped = mapConversationDoc(docSnap);
+      if (!mapped || mapped.archived) continue;
+      convs.push(mapped);
     }
     return convs.sort(
       (a, b) =>
@@ -125,26 +150,25 @@ export function subscribeConversations(
           collection(db, collPath),
           where('userId', '==', userId),
           orderBy('updatedAt', 'desc'),
-          limit(1000)
+          orderBy(documentId(), 'desc'),
+          limit(safePageSize)
         )
       : query(
           collection(db, collPath),
           where('userId', '==', userId),
-          limit(1000)
+          limit(safePageSize)
         );
 
     innerUnsub = onSnapshot(
       q,
       (snapshot) => {
         if (!active) return;
-        if (!ordered && snapshot.docs.length >= 1000) {
-          try {
-            innerUnsub?.();
-          } catch {}
-          attachListener(true);
-          return;
-        }
-        onUpdate(mapSnapshot(snapshot));
+        const lastDoc =
+          ordered && snapshot.docs.length > 0
+            ? (snapshot.docs[snapshot.docs.length - 1] as QueryDocumentSnapshot<DocumentData>)
+            : null;
+        const hasMore = ordered && snapshot.docs.length >= safePageSize;
+        onUpdate(mapSnapshot(snapshot), { lastDoc, hasMore });
       },
       (error) => {
         if (!active) return;
@@ -166,7 +190,7 @@ export function subscribeConversations(
     );
   };
 
-  attachListener(false);
+  attachListener(true);
 
   return () => {
     active = false;
@@ -174,6 +198,44 @@ export function subscribeConversations(
       innerUnsub?.();
     } catch {}
   };
+}
+
+// Fetch next page of older conversations on demand via Firestore cursor
+export async function loadMoreConversations(
+  userId: string,
+  cursorDoc: QueryDocumentSnapshot<DocumentData>,
+  pageSize: number = 30
+): Promise<PaginatedResult<Conversation>> {
+  const collPath = 'conversations';
+  const safePageSize = Math.min(100, Math.max(10, pageSize));
+  try {
+    const q = query(
+      collection(db, collPath),
+      where('userId', '==', userId),
+      orderBy('updatedAt', 'desc'),
+      orderBy(documentId(), 'desc'),
+      startAfter(cursorDoc),
+      limit(safePageSize)
+    );
+    const snap = await getDocs(q);
+    const items: Conversation[] = [];
+    for (const d of snap.docs) {
+      const mapped = mapConversationDoc(d);
+      if (mapped && !mapped.archived) items.push(mapped);
+    }
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length >= safePageSize,
+    };
+  } catch (error: any) {
+    const errCode = String(error?.code || '').toLowerCase();
+    if (errCode === 'failed-precondition') {
+      return { items: [], lastDoc: null, hasMore: false };
+    }
+    handleFirestoreError(error, OperationType.LIST, collPath);
+    return { items: [], lastDoc: null, hasMore: false };
+  }
 }
 
 // Create a new conversation (optionally preserving a caller-provided permanent ID)
@@ -244,26 +306,65 @@ export async function updateConversation(
 export async function deleteConversation(convId: string, userId?: string): Promise<void> {
   const path = `conversations/${convId}`;
   try {
+    const segRefsToDelete: Array<ReturnType<typeof doc>> = [];
     try {
       const msgQuery = userId
-        ? query(collection(db, 'conversations', convId, 'messages'), where('userId', '==', userId))
-        : query(collection(db, 'conversations', convId, 'messages'));
+        ? query(collection(db, 'conversations', convId, 'messages'), where('userId', '==', userId), limit(500))
+        : query(collection(db, 'conversations', convId, 'messages'), limit(500));
       const msgSnaps = await getDocs(msgQuery);
-      for (let i = 0; i < msgSnaps.docs.length; i += 400) {
-        const batch = writeBatch(db);
-        const chunk = msgSnaps.docs.slice(i, i + 400);
-        for (const msgDoc of chunk) {
-          batch.delete(msgDoc.ref);
-        }
-        await batch.commit().catch(() => {});
+      for (const msgDoc of msgSnaps.docs) {
+        segRefsToDelete.push(msgDoc.ref);
       }
     } catch (cleanErr) {
       console.warn('Child message cleanup non-fatal warning:', cleanErr);
     }
+    segRefsToDelete.push(doc(db, 'conversations', convId));
 
-    await deleteDoc(doc(db, 'conversations', convId));
+    for (let i = 0; i < segRefsToDelete.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const ref of segRefsToDelete.slice(i, i + 400)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// Atomically batch-delete multiple conversations and their child messages
+export async function deleteConversationsBatch(convIds: string[], userId?: string): Promise<void> {
+  const validIds = convIds.filter((id) => isValidDocId(id));
+  if (validIds.length === 0) return;
+
+  const refsToDelete: Array<ReturnType<typeof doc>> = [];
+  await Promise.all(
+    validIds.map(async (convId) => {
+      try {
+        const msgQuery = userId
+          ? query(collection(db, 'conversations', convId, 'messages'), where('userId', '==', userId), limit(500))
+          : query(collection(db, 'conversations', convId, 'messages'), limit(500));
+        const msgSnaps = await getDocs(msgQuery);
+        for (const msgDoc of msgSnaps.docs) {
+          refsToDelete.push(msgDoc.ref);
+        }
+      } catch (err) {
+        console.warn(`Message fetch warning during batch delete (${convId}):`, err);
+      }
+      refsToDelete.push(doc(db, 'conversations', convId));
+    })
+  );
+
+  for (let i = 0; i < refsToDelete.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const ref of refsToDelete.slice(i, i + 400)) {
+      batch.delete(ref);
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'conversations');
+    }
   }
 }
 
@@ -446,16 +547,21 @@ function compareMessagesChronologically(a: Message, b: Message): number {
   return a.id.localeCompare(b.id);
 }
 
-// Subscribe to conversation messages
+// Subscribe to latest conversation messages (bounded to pageSize, supports upward pagination)
 export function subscribeMessages(
   convId: string,
-  onUpdate: (messages: Message[]) => void,
-  onError?: (error: any) => void
+  onUpdate: (
+    messages: Message[],
+    meta?: { oldestDoc: QueryDocumentSnapshot<DocumentData> | null; hasMoreOlder: boolean }
+  ) => void,
+  onError?: (error: any) => void,
+  pageSize: number = 50
 ) {
   if (!convId || convId === 'guest_conv' || !auth.currentUser?.uid) {
     return () => {};
   }
   const collPath = `conversations/${convId}/messages`;
+  const safePageSize = Math.min(200, Math.max(15, pageSize));
   let active = true;
   let innerUnsub: (() => void) | null = null;
 
@@ -471,40 +577,49 @@ export function subscribeMessages(
     return messages.sort(compareMessagesChronologically);
   };
 
-  const attachListener = (ordered: boolean) => {
-    const q = ordered
-      ? query(
-          collection(db, 'conversations', convId, 'messages'),
-          orderBy('createdAt', 'asc'),
-          limitToLast(1000)
-        )
-      : query(
-          collection(db, 'conversations', convId, 'messages'),
-          limit(1000)
-        );
+  const attachListener = (orderMode: 'full' | 'createdAtOnly' | 'unordered') => {
+    const q =
+      orderMode === 'full'
+        ? query(
+            collection(db, 'conversations', convId, 'messages'),
+            orderBy('createdAt', 'desc'),
+            orderBy(documentId(), 'desc'),
+            limit(safePageSize)
+          )
+        : orderMode === 'createdAtOnly'
+        ? query(
+            collection(db, 'conversations', convId, 'messages'),
+            orderBy('createdAt', 'desc'),
+            limit(safePageSize)
+          )
+        : query(collection(db, 'conversations', convId, 'messages'), limit(safePageSize));
 
     innerUnsub = onSnapshot(
       q,
       (snapshot) => {
         if (!active) return;
-        if (!ordered && snapshot.docs.length >= 1000) {
-          try {
-            innerUnsub?.();
-          } catch {}
-          attachListener(true);
-          return;
-        }
-        onUpdate(mapSnapshot(snapshot));
+        const oldestDoc =
+          orderMode !== 'unordered' && snapshot.docs.length > 0
+            ? (snapshot.docs[snapshot.docs.length - 1] as QueryDocumentSnapshot<DocumentData>)
+            : null;
+        const hasMoreOlder = orderMode !== 'unordered' && snapshot.docs.length >= safePageSize;
+        onUpdate(mapSnapshot(snapshot), { oldestDoc, hasMoreOlder });
       },
       (error) => {
         if (!active) return;
         const errCode = String((error as any)?.code || '').toLowerCase();
-        if (ordered && errCode === 'failed-precondition') {
+        if (errCode === 'failed-precondition') {
           try {
             innerUnsub?.();
           } catch {}
-          attachListener(false);
-          return;
+          if (orderMode === 'full') {
+            attachListener('createdAtOnly');
+            return;
+          }
+          if (orderMode === 'createdAtOnly') {
+            attachListener('unordered');
+            return;
+          }
         }
         onError?.(error);
         try {
@@ -516,7 +631,7 @@ export function subscribeMessages(
     );
   };
 
-  attachListener(false);
+  attachListener('full');
 
   return () => {
     active = false;
@@ -526,47 +641,108 @@ export function subscribeMessages(
   };
 }
 
-// Add a single message turn (supports deterministic permanent ID and preserved createdAtIso)
-export async function addMessage(
+// Paginate older messages upward using Firestore cursor
+export async function loadOlderMessages(
   convId: string,
-  userId: string,
-  message: {
-    id?: string;
-    role: 'user' | 'model' | 'system';
-    content: string;
-    model?: string;
-    mode?: string;
-    imageUri?: string;
-    videoUri?: string;
-    attachments?: any[];
-    groundingLinks?: any[];
-    thinkingProcess?: string;
-    audioUri?: string;
-    launchAction?: any;
-    createdAtIso?: string;
+  cursorDoc: QueryDocumentSnapshot<DocumentData>,
+  pageSize: number = 40
+): Promise<{
+  items: Message[];
+  oldestDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}> {
+  if (!convId || convId === 'guest_conv' || !auth.currentUser?.uid) {
+    return { items: [], oldestDoc: null, hasMore: false };
   }
-): Promise<string> {
-  const effectiveUid = auth.currentUser?.uid;
-  if (!effectiveUid || !convId || convId === 'guest_conv' || (userId && effectiveUid !== userId)) {
-    return '';
+  const collPath = `conversations/${convId}/messages`;
+  const safePageSize = Math.min(200, Math.max(10, pageSize));
+  try {
+    const q = query(
+      collection(db, 'conversations', convId, 'messages'),
+      orderBy('createdAt', 'desc'),
+      orderBy(documentId(), 'desc'),
+      startAfter(cursorDoc),
+      limit(safePageSize)
+    );
+    const snap = await getDocs(q);
+    const items: Message[] = [];
+    for (const d of snap.docs) {
+      try {
+        items.push(normalizeFirestoreMessage(d.id, convId, d.data()));
+      } catch {}
+    }
+    items.sort(compareMessagesChronologically);
+    return {
+      items,
+      oldestDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length >= safePageSize,
+    };
+  } catch (error: any) {
+    const errCode = String(error?.code || '').toLowerCase();
+    if (errCode === 'failed-precondition') {
+      try {
+        const fallbackQ = query(
+          collection(db, 'conversations', convId, 'messages'),
+          orderBy('createdAt', 'desc'),
+          startAfter(cursorDoc),
+          limit(safePageSize)
+        );
+        const snap = await getDocs(fallbackQ);
+        const items: Message[] = [];
+        for (const d of snap.docs) {
+          try {
+            items.push(normalizeFirestoreMessage(d.id, convId, d.data()));
+          } catch {}
+        }
+        items.sort(compareMessagesChronologically);
+        return {
+          items,
+          oldestDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+          hasMore: snap.docs.length >= safePageSize,
+        };
+      } catch {
+        return { items: [], oldestDoc: null, hasMore: false };
+      }
+    }
+    handleFirestoreError(error, OperationType.LIST, collPath);
+    return { items: [], oldestDoc: null, hasMore: false };
   }
-  const messageId = isValidDocId(message.id) ? message.id : generateId('msg');
-  const path = `conversations/${convId}/messages/${messageId}`;
-  const docRef = doc(db, 'conversations', convId, 'messages', messageId);
+}
 
+export interface AddMessageInput {
+  id?: string;
+  role: 'user' | 'model' | 'system';
+  content: string;
+  model?: string;
+  mode?: string;
+  imageUri?: string;
+  videoUri?: string;
+  attachments?: any[];
+  groundingLinks?: any[];
+  thinkingProcess?: string;
+  audioUri?: string;
+  launchAction?: any;
+  createdAtIso?: string;
+}
+
+function buildSanitizedMessageDocPayload(
+  convId: string,
+  effectiveUid: string,
+  messageId: string,
+  message: AddMessageInput
+): Record<string, any> {
   const dataToSave: any = {
     id: messageId,
     conversationId: convId,
     userId: effectiveUid,
     role: message.role,
-    content: truncateUtf8Bytes(message.content || '', 48000), // Enforce UTF-8 byte schema limit
+    content: truncateUtf8Bytes(message.content || '', 48000),
     createdAt: serverTimestamp(),
   };
 
   if (typeof message.createdAtIso === 'string' && message.createdAtIso.trim()) {
     dataToSave.createdAtIso = truncateUtf8Bytes(message.createdAtIso.trim(), 58);
   }
-
   if (message.model) {
     dataToSave.model = truncateUtf8Bytes(String(message.model), 96);
   }
@@ -575,28 +751,21 @@ export async function addMessage(
   }
   if (message.imageUri && message.imageUri.length <= 5000) {
     const safeImg = truncateUtf8Bytes(message.imageUri, 4900);
-    if (safeImg === message.imageUri) {
-      dataToSave.imageUri = safeImg;
-    }
+    if (safeImg === message.imageUri) dataToSave.imageUri = safeImg;
   }
   if (message.videoUri && message.videoUri.length <= 5000) {
     const safeVid = truncateUtf8Bytes(message.videoUri, 4900);
-    if (safeVid === message.videoUri) {
-      dataToSave.videoUri = safeVid;
-    }
+    if (safeVid === message.videoUri) dataToSave.videoUri = safeVid;
   }
   if (message.thinkingProcess) {
     dataToSave.thinkingProcess = truncateUtf8Bytes(message.thinkingProcess, 48000);
   }
   if (message.audioUri && message.audioUri.length <= 48000) {
     const safeAudio = truncateUtf8Bytes(message.audioUri, 48000);
-    if (safeAudio === message.audioUri) {
-      dataToSave.audioUri = safeAudio;
-    }
+    if (safeAudio === message.audioUri) dataToSave.audioUri = safeAudio;
   }
 
   if (message.attachments && Array.isArray(message.attachments) && message.attachments.length > 0) {
-    // Sanitize attachments: preserve lightweight previewUrl & remote HTTPS/fileUri links while staying within Firestore 1MB limit
     let remainingInlineBudget = 600000;
     dataToSave.attachments = message.attachments.slice(0, 10).map((a) => {
       const mimeType = truncateUtf8Bytes(String(a.mimeType || 'image/jpeg'), 64);
@@ -604,11 +773,14 @@ export async function addMessage(
       if (typeof a.previewUrl === 'string' && a.previewUrl) {
         if (a.previewUrl.length <= 200000 && a.previewUrl.length <= remainingInlineBudget) {
           safePreview = a.previewUrl;
-          if (a.previewUrl.startsWith('data:')) {
-            remainingInlineBudget -= a.previewUrl.length;
-          }
+          if (a.previewUrl.startsWith('data:')) remainingInlineBudget -= a.previewUrl.length;
         }
-      } else if (typeof a.base64Data === 'string' && a.base64Data && a.base64Data.length <= 140000 && a.base64Data.length <= remainingInlineBudget) {
+      } else if (
+        typeof a.base64Data === 'string' &&
+        a.base64Data &&
+        a.base64Data.length <= 140000 &&
+        a.base64Data.length <= remainingInlineBudget
+      ) {
         safePreview = `data:${mimeType};base64,${a.base64Data}`;
         remainingInlineBudget -= safePreview.length;
       }
@@ -618,9 +790,7 @@ export async function addMessage(
           ? a.originalUrl
           : undefined;
       const safeFileUri =
-        typeof a.fileUri === 'string' && a.fileUri.length <= 4000
-          ? a.fileUri
-          : undefined;
+        typeof a.fileUri === 'string' && a.fileUri.length <= 4000 ? a.fileUri : undefined;
 
       return {
         id: truncateUtf8Bytes(String(a.id || generateId('att')), 64),
@@ -641,9 +811,15 @@ export async function addMessage(
               },
             }
           : {}),
-        ...(typeof a.duration === 'number' && Number.isFinite(a.duration) ? { duration: Math.max(0, Math.round(a.duration * 10) / 10) } : {}),
+        ...(typeof a.duration === 'number' && Number.isFinite(a.duration)
+          ? { duration: Math.max(0, Math.round(a.duration * 10) / 10) }
+          : {}),
         ...(Array.isArray(a.waveform)
-          ? { waveform: a.waveform.slice(0, 64).map((n: unknown) => Math.max(0.05, Math.min(1, Number(n) || 0.2))) }
+          ? {
+              waveform: a.waveform
+                .slice(0, 64)
+                .map((n: unknown) => Math.max(0.05, Math.min(1, Number(n) || 0.2))),
+            }
           : {}),
       };
     });
@@ -656,18 +832,73 @@ export async function addMessage(
     }));
   }
 
-  // Ensure parent conversation exists and belongs to caller before creating child message
-  const convPath = `conversations/${convId}`;
+  return dataToSave;
+}
+
+// Atomically create a new conversation and its initial message in 1 writeBatch
+export async function createConversationWithMessage(
+  userId: string,
+  title: string,
+  mode: AiMode = 'general',
+  model: string = 'gemini-3.5-flash',
+  message: AddMessageInput,
+  desiredConvId?: string
+): Promise<{ convId: string; messageId: string }> {
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || (userId && effectiveUid !== userId)) {
+    return { convId: '', messageId: '' };
+  }
+  const convId = isValidDocId(desiredConvId) ? desiredConvId : generateId('conv');
+  const messageId = isValidDocId(message.id) ? message.id : generateId('msg');
   const convRef = doc(db, 'conversations', convId);
-  let parentReady = false;
+  const msgRef = doc(db, 'conversations', convId, 'messages', messageId);
+
   try {
-    await updateDoc(convRef, {
+    const batch = writeBatch(db);
+    batch.set(convRef, {
+      id: convId,
+      userId: effectiveUid,
+      title: truncateUtf8Bytes((title || 'Percakapan Baru').trim(), 190) || 'Percakapan Baru',
+      model: truncateUtf8Bytes(model || 'gemini-3.5-flash', 90),
+      mode: truncateUtf8Bytes(mode || 'general', 45),
+      archived: false,
+      createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    parentReady = true;
-  } catch (touchError: any) {
-    const touchCode = String(touchError?.code || '').toLowerCase();
-    const touchMsg = String(touchError?.message || '').toLowerCase();
+    batch.set(msgRef, buildSanitizedMessageDocPayload(convId, effectiveUid, messageId, message));
+    await batch.commit();
+    return { convId, messageId };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `conversations/${convId}`);
+    return { convId: '', messageId: '' };
+  }
+}
+
+// Add a single message turn batched with parent conversation updatedAt touch
+export async function addMessage(
+  convId: string,
+  userId: string,
+  message: AddMessageInput
+): Promise<string> {
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || !convId || convId === 'guest_conv' || (userId && effectiveUid !== userId)) {
+    return '';
+  }
+  const messageId = isValidDocId(message.id) ? message.id : generateId('msg');
+  const path = `conversations/${convId}/messages/${messageId}`;
+  const docRef = doc(db, 'conversations', convId, 'messages', messageId);
+  const convRef = doc(db, 'conversations', convId);
+  const dataToSave = buildSanitizedMessageDocPayload(convId, effectiveUid, messageId, message);
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(convRef, { updatedAt: serverTimestamp() });
+    batch.set(docRef, dataToSave);
+    await batch.commit();
+    return messageId;
+  } catch (batchErr: any) {
+    const touchCode = String(batchErr?.code || '').toLowerCase();
+    const touchMsg = String(batchErr?.message || '').toLowerCase();
     const mayBeMissingParent =
       touchCode === 'not-found' ||
       touchCode === 'permission-denied' ||
@@ -678,7 +909,8 @@ export async function addMessage(
       try {
         const fallbackTitle =
           truncateUtf8Bytes((message.content || '').trim(), 60) || 'Percakapan';
-        await setDoc(convRef, {
+        const createBatch = writeBatch(db);
+        createBatch.set(convRef, {
           id: convId,
           userId: effectiveUid,
           title: fallbackTitle,
@@ -688,27 +920,17 @@ export async function addMessage(
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        parentReady = true;
+        createBatch.set(docRef, dataToSave);
+        await createBatch.commit();
+        return messageId;
       } catch (recreateErr) {
-        handleFirestoreError(recreateErr, OperationType.CREATE, convPath);
+        handleFirestoreError(recreateErr, OperationType.CREATE, path);
         return '';
       }
-    } else {
-      handleFirestoreError(touchError, OperationType.UPDATE, convPath);
-      return '';
     }
-  }
-
-  if (!parentReady) return '';
-
-  try {
-    await setDoc(docRef, dataToSave);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    handleFirestoreError(batchErr, OperationType.CREATE, path);
     return '';
   }
-
-  return messageId;
 }
 
 // Update a message content (e.g. edit text when typo/salah ketik)
@@ -726,6 +948,47 @@ export async function updateMessage(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+// Atomically update edited message, delete subsequent messages, and touch conversation timestamp in 1 batch
+export async function editMessageAndPruneBatch(
+  convId: string,
+  messageId: string,
+  newContent: string,
+  subsequentMessageIds: string[]
+): Promise<void> {
+  if (!convId || !isValidDocId(messageId)) return;
+  const validDeleteIds = (subsequentMessageIds || []).filter((id) => isValidDocId(id));
+  const convRef = doc(db, 'conversations', convId);
+  const msgRef = doc(db, 'conversations', convId, 'messages', messageId);
+
+  const firstChunkDeletes = validDeleteIds.slice(0, 395);
+  const remainingDeletes = validDeleteIds.slice(395);
+
+  const batch = writeBatch(db);
+  batch.update(msgRef, {
+    content: truncateUtf8Bytes(newContent || '', 48000),
+    editedAt: serverTimestamp(),
+  });
+  batch.update(convRef, { updatedAt: serverTimestamp() });
+  for (const delId of firstChunkDeletes) {
+    batch.delete(doc(db, 'conversations', convId, 'messages', delId));
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    // Fallback if any single subsequent message was already removed
+    await updateMessage(convId, messageId, newContent);
+    if (firstChunkDeletes.length > 0) {
+      await deleteMessagesBatch(convId, firstChunkDeletes);
+    }
+    console.warn('Atomic edit+prune batch fallback:', error);
+  }
+
+  if (remainingDeletes.length > 0) {
+    await deleteMessagesBatch(convId, remainingDeletes);
   }
 }
 
@@ -761,7 +1024,6 @@ export async function deleteMessagesBatch(
     try {
       await batch.commit();
     } catch (error) {
-      // Fallback per-doc delete if any single ID was already missing
       for (const msgId of chunk) {
         await deleteDoc(doc(db, 'conversations', convId, 'messages', msgId)).catch(() => {});
       }
@@ -770,9 +1032,13 @@ export async function deleteMessagesBatch(
   }
 }
 
-// Fetch all messages for any conversation one-time (used when archiving chats)
-export async function getConversationMessages(convId: string): Promise<Message[]> {
+// Fetch bounded recent messages for a conversation one-time (default 200 for archive snapshots)
+export async function getConversationMessages(
+  convId: string,
+  maxLimit: number = 200
+): Promise<Message[]> {
   const collPath = `conversations/${convId}/messages`;
+  const safeLimit = Math.min(500, Math.max(1, maxLimit));
   const mapDocs = (docs: any[]): Message[] => {
     const out: Message[] = [];
     for (const docSnap of docs) {
@@ -786,8 +1052,9 @@ export async function getConversationMessages(convId: string): Promise<Message[]
   try {
     const q = query(
       collection(db, 'conversations', convId, 'messages'),
-      orderBy('createdAt', 'asc'),
-      limitToLast(1000)
+      orderBy('createdAt', 'desc'),
+      orderBy(documentId(), 'desc'),
+      limit(safeLimit)
     );
     const snap = await getDocs(q);
     return mapDocs(snap.docs);
@@ -796,12 +1063,19 @@ export async function getConversationMessages(convId: string): Promise<Message[]
     if (errCode === 'failed-precondition') {
       try {
         const fallbackSnap = await getDocs(
-          query(collection(db, 'conversations', convId, 'messages'), limit(1000))
+          query(collection(db, 'conversations', convId, 'messages'), orderBy('createdAt', 'desc'), limit(safeLimit))
         );
         return mapDocs(fallbackSnap.docs);
-      } catch (fallbackErr) {
-        handleFirestoreError(fallbackErr, OperationType.LIST, collPath);
-        return [];
+      } catch {
+        try {
+          const unorderedSnap = await getDocs(
+            query(collection(db, 'conversations', convId, 'messages'), limit(safeLimit))
+          );
+          return mapDocs(unorderedSnap.docs);
+        } catch (fallbackErr) {
+          handleFirestoreError(fallbackErr, OperationType.LIST, collPath);
+          return [];
+        }
       }
     }
     handleFirestoreError(error, OperationType.LIST, collPath);
@@ -876,56 +1150,192 @@ function sanitizeArchivedMessagesForFirestore(
   return result;
 }
 
-// Subscribe to User Library Items & Archived Chats
+function mapLibraryDoc(docSnap: QueryDocumentSnapshot<DocumentData>): LibraryItem {
+  const d = docSnap.data();
+  return {
+    id: docSnap.id,
+    userId: d.userId,
+    title: d.title || 'Item Pustaka',
+    category: d.category || 'archive',
+    kind: d.kind || 'note',
+    type: d.type || 'Item',
+    date: d.date || '',
+    size: d.size,
+    previewUrl: d.previewUrl,
+    imageMediaKey: d.imageMediaKey,
+    snippet: d.snippet,
+    badge: d.badge,
+    sourceConvId: d.sourceConvId,
+    sourceMessageId: d.sourceMessageId,
+    model: d.model,
+    mode: d.mode,
+    archivedMessages: Array.isArray(d.archivedMessages) ? d.archivedMessages : undefined,
+    createdAtIso: d.createdAtIso || new Date().toISOString(),
+    updatedAtIso: d.updatedAtIso || d.createdAtIso || new Date().toISOString(),
+  };
+}
+
+// Subscribe to User Library Items & Archived Chats (bounded page + cursor pagination)
 export function subscribeLibraryItems(
   userId: string,
-  onUpdate: (items: LibraryItem[]) => void,
-  onError?: (error: any) => void
+  onUpdate: (
+    items: LibraryItem[],
+    meta?: { lastDoc: QueryDocumentSnapshot<DocumentData> | null; hasMore: boolean }
+  ) => void,
+  onError?: (error: any) => void,
+  pageSize: number = 30
 ) {
   const collPath = `users/${userId}/library`;
-  const q = query(collection(db, 'users', userId, 'library'), where('userId', '==', userId));
+  const safePageSize = Math.min(100, Math.max(10, pageSize));
+  let active = true;
+  let innerUnsub: (() => void) | null = null;
 
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const items: LibraryItem[] = snapshot.docs.map((docSnap) => {
-        const d = docSnap.data();
-        return {
-          id: docSnap.id,
-          userId: d.userId,
-          title: d.title || 'Item Pustaka',
-          category: d.category || 'archive',
-          kind: d.kind || 'note',
-          type: d.type || 'Item',
-          date: d.date || '',
-          size: d.size,
-          previewUrl: d.previewUrl,
-          imageMediaKey: d.imageMediaKey,
-          snippet: d.snippet,
-          badge: d.badge,
-          sourceConvId: d.sourceConvId,
-          sourceMessageId: d.sourceMessageId,
-          model: d.model,
-          mode: d.mode,
-          archivedMessages: Array.isArray(d.archivedMessages) ? d.archivedMessages : undefined,
-          createdAtIso: d.createdAtIso || new Date().toISOString(),
-          updatedAtIso: d.updatedAtIso || d.createdAtIso || new Date().toISOString(),
-        };
-      });
-      items.sort((a, b) =>
-        String(b.updatedAtIso || b.createdAtIso).localeCompare(String(a.updatedAtIso || a.createdAtIso))
-      );
-      onUpdate(items);
-    },
-    (error) => {
-      onError?.(error);
-      try {
-        handleFirestoreError(error, OperationType.LIST, collPath);
-      } catch (handledErr) {
-        console.warn('Library subscription fallback active:', handledErr);
+  const attachListener = (ordered: boolean) => {
+    const q = ordered
+      ? query(
+          collection(db, 'users', userId, 'library'),
+          where('userId', '==', userId),
+          orderBy('updatedAt', 'desc'),
+          orderBy(documentId(), 'desc'),
+          limit(safePageSize)
+        )
+      : query(
+          collection(db, 'users', userId, 'library'),
+          where('userId', '==', userId),
+          limit(safePageSize)
+        );
+
+    innerUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (!active) return;
+        const items = snapshot.docs.map((docSnap) => mapLibraryDoc(docSnap));
+        items.sort((a, b) =>
+          String(b.updatedAtIso || b.createdAtIso).localeCompare(String(a.updatedAtIso || a.createdAtIso))
+        );
+        const lastDoc =
+          ordered && snapshot.docs.length > 0
+            ? (snapshot.docs[snapshot.docs.length - 1] as QueryDocumentSnapshot<DocumentData>)
+            : null;
+        const hasMore = ordered && snapshot.docs.length >= safePageSize;
+        onUpdate(items, { lastDoc, hasMore });
+      },
+      (error) => {
+        if (!active) return;
+        const errCode = String((error as any)?.code || '').toLowerCase();
+        if (ordered && errCode === 'failed-precondition') {
+          try {
+            innerUnsub?.();
+          } catch {}
+          attachListener(false);
+          return;
+        }
+        onError?.(error);
+        try {
+          handleFirestoreError(error, OperationType.LIST, collPath);
+        } catch (handledErr) {
+          console.warn('Library subscription fallback active:', handledErr);
+        }
       }
+    );
+  };
+
+  attachListener(true);
+
+  return () => {
+    active = false;
+    try {
+      innerUnsub?.();
+    } catch {}
+  };
+}
+
+// Fetch next page of older library items on demand via cursor
+export async function loadMoreLibraryItems(
+  userId: string,
+  cursorDoc: QueryDocumentSnapshot<DocumentData>,
+  pageSize: number = 30
+): Promise<PaginatedResult<LibraryItem>> {
+  const collPath = `users/${userId}/library`;
+  const safePageSize = Math.min(100, Math.max(10, pageSize));
+  try {
+    const q = query(
+      collection(db, 'users', userId, 'library'),
+      where('userId', '==', userId),
+      orderBy('updatedAt', 'desc'),
+      orderBy(documentId(), 'desc'),
+      startAfter(cursorDoc),
+      limit(safePageSize)
+    );
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => mapLibraryDoc(d));
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length >= safePageSize,
+    };
+  } catch (error: any) {
+    const errCode = String(error?.code || '').toLowerCase();
+    if (errCode === 'failed-precondition') {
+      return { items: [], lastDoc: null, hasMore: false };
     }
-  );
+    handleFirestoreError(error, OperationType.LIST, collPath);
+    return { items: [], lastDoc: null, hasMore: false };
+  }
+}
+
+function buildLibraryPayloads(
+  userId: string,
+  item: LibraryItem
+): {
+  safeId: string;
+  updatePayload: Record<string, any>;
+  createPayload: Record<string, any>;
+} {
+  const safeId = String(item.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const cleanPreview =
+    item.previewUrl && item.previewUrl.length <= 210000 ? item.previewUrl : undefined;
+  const cleanArchivedMessages =
+    item.kind === 'chat' ? sanitizeArchivedMessagesForFirestore(item.archivedMessages) : undefined;
+  const safeTitle = (item.title || '').trim().slice(0, 200) || 'Item Pustaka';
+
+  const updatePayload: Record<string, any> = {
+    title: safeTitle,
+    type: (item.type || 'Item').slice(0, 100),
+    date: (item.date || '').slice(0, 60),
+    updatedAtIso: (item.updatedAtIso || new Date().toISOString()).slice(0, 60),
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanPreview !== undefined) updatePayload.previewUrl = cleanPreview;
+  if (item.imageMediaKey) updatePayload.imageMediaKey = String(item.imageMediaKey).slice(0, 128);
+  if (item.snippet) updatePayload.snippet = String(item.snippet).slice(0, 1000);
+  if (cleanArchivedMessages !== undefined) updatePayload.archivedMessages = cleanArchivedMessages;
+
+  const createPayload: Record<string, any> = {
+    id: safeId,
+    userId,
+    title: safeTitle,
+    category: item.category,
+    kind: item.kind,
+    type: (item.type || 'Item').slice(0, 100),
+    date: (item.date || '').slice(0, 60),
+    createdAtIso: (item.createdAtIso || new Date().toISOString()).slice(0, 60),
+    updatedAtIso: (item.updatedAtIso || new Date().toISOString()).slice(0, 60),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (item.size) createPayload.size = String(item.size).slice(0, 40);
+  if (cleanPreview) createPayload.previewUrl = cleanPreview;
+  if (item.imageMediaKey) createPayload.imageMediaKey = String(item.imageMediaKey).slice(0, 128);
+  if (item.snippet) createPayload.snippet = String(item.snippet).slice(0, 1000);
+  if (item.badge) createPayload.badge = String(item.badge).slice(0, 50);
+  if (item.sourceConvId) createPayload.sourceConvId = String(item.sourceConvId).slice(0, 128);
+  if (item.sourceMessageId) createPayload.sourceMessageId = String(item.sourceMessageId).slice(0, 128);
+  if (item.model) createPayload.model = String(item.model).slice(0, 100);
+  if (item.mode) createPayload.mode = String(item.mode).slice(0, 50);
+  if (cleanArchivedMessages !== undefined) createPayload.archivedMessages = cleanArchivedMessages;
+
+  return { safeId, updatePayload, createPayload };
 }
 
 // Persist or update a Library Item (image or archived chat snapshot) in Firestore
@@ -933,14 +1343,9 @@ export async function saveLibraryItemToCloud(
   userId: string,
   item: LibraryItem
 ): Promise<void> {
-  const safeId = String(item.id).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const { safeId, updatePayload, createPayload } = buildLibraryPayloads(userId, item);
   const path = `users/${userId}/library/${safeId}`;
   const docRef = doc(db, 'users', userId, 'library', safeId);
-  const cleanPreview =
-    item.previewUrl && item.previewUrl.length <= 210000 ? item.previewUrl : undefined;
-  const cleanArchivedMessages =
-    item.kind === 'chat' ? sanitizeArchivedMessagesForFirestore(item.archivedMessages) : undefined;
-  const safeTitle = (item.title || '').trim().slice(0, 200) || 'Item Pustaka';
 
   let docExists = false;
   try {
@@ -953,17 +1358,6 @@ export async function saveLibraryItemToCloud(
 
   if (docExists) {
     try {
-      const updatePayload: Record<string, any> = {
-        title: safeTitle,
-        type: (item.type || 'Item').slice(0, 100),
-        date: (item.date || '').slice(0, 60),
-        updatedAtIso: (item.updatedAtIso || new Date().toISOString()).slice(0, 60),
-        updatedAt: serverTimestamp(),
-      };
-      if (cleanPreview !== undefined) updatePayload.previewUrl = cleanPreview;
-      if (item.imageMediaKey) updatePayload.imageMediaKey = String(item.imageMediaKey).slice(0, 128);
-      if (item.snippet) updatePayload.snippet = String(item.snippet).slice(0, 1000);
-      if (cleanArchivedMessages !== undefined) updatePayload.archivedMessages = cleanArchivedMessages;
       await updateDoc(docRef, updatePayload);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, path);
@@ -972,34 +1366,91 @@ export async function saveLibraryItemToCloud(
   }
 
   try {
-    const createPayload: Record<string, any> = {
-      id: safeId,
-      userId,
-      title: safeTitle,
-      category: item.category,
-      kind: item.kind,
-      type: (item.type || 'Item').slice(0, 100),
-      date: (item.date || '').slice(0, 60),
-      createdAtIso: (item.createdAtIso || new Date().toISOString()).slice(0, 60),
-      updatedAtIso: (item.updatedAtIso || new Date().toISOString()).slice(0, 60),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-
-    if (item.size) createPayload.size = String(item.size).slice(0, 40);
-    if (cleanPreview) createPayload.previewUrl = cleanPreview;
-    if (item.imageMediaKey) createPayload.imageMediaKey = String(item.imageMediaKey).slice(0, 128);
-    if (item.snippet) createPayload.snippet = String(item.snippet).slice(0, 1000);
-    if (item.badge) createPayload.badge = String(item.badge).slice(0, 50);
-    if (item.sourceConvId) createPayload.sourceConvId = String(item.sourceConvId).slice(0, 128);
-    if (item.sourceMessageId) createPayload.sourceMessageId = String(item.sourceMessageId).slice(0, 128);
-    if (item.model) createPayload.model = String(item.model).slice(0, 100);
-    if (item.mode) createPayload.mode = String(item.mode).slice(0, 50);
-    if (cleanArchivedMessages !== undefined) createPayload.archivedMessages = cleanArchivedMessages;
-
     await setDoc(docRef, createPayload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+// Batch-save multiple Library Items in atomic writeBatch chunks
+export async function saveLibraryItemsBatch(
+  userId: string,
+  items: LibraryItem[]
+): Promise<void> {
+  if (!userId || !Array.isArray(items) || items.length === 0) return;
+
+  const prepared = await Promise.all(
+    items.map(async (item) => {
+      const payloads = buildLibraryPayloads(userId, item);
+      const docRef = doc(db, 'users', userId, 'library', payloads.safeId);
+      let exists = false;
+      try {
+        const snap = await getDoc(docRef);
+        exists = snap.exists();
+      } catch {
+        exists = false;
+      }
+      return { docRef, exists, ...payloads };
+    })
+  );
+
+  for (let i = 0; i < prepared.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const entry of prepared.slice(i, i + 400)) {
+      if (entry.exists) {
+        batch.update(entry.docRef, entry.updatePayload);
+      } else {
+        batch.set(entry.docRef, entry.createPayload);
+      }
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${userId}/library`);
+    }
+  }
+}
+
+// Atomically save archive snapshot to Library and mark source conversation archived in 1 writeBatch
+export async function archiveConversationAtomic(
+  userId: string,
+  archivedItem: LibraryItem,
+  convId: string
+): Promise<void> {
+  const { safeId, updatePayload, createPayload } = buildLibraryPayloads(userId, archivedItem);
+  const libRef = doc(db, 'users', userId, 'library', safeId);
+  const convRef = doc(db, 'conversations', convId);
+
+  let libExists = false;
+  try {
+    const existingLib = await getDoc(libRef);
+    libExists = existingLib.exists();
+  } catch {
+    libExists = false;
+  }
+
+  try {
+    const batch = writeBatch(db);
+    if (libExists) {
+      batch.update(libRef, updatePayload);
+    } else {
+      batch.set(libRef, createPayload);
+    }
+    if (isValidDocId(convId)) {
+      batch.update(convRef, {
+        archived: true,
+        archivedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (error) {
+    // Fallback if parent conversation didn't exist in Firestore yet
+    await saveLibraryItemToCloud(userId, archivedItem);
+    if (isValidDocId(convId)) {
+      await updateConversation(convId, { archived: true }).catch(() => {});
+    }
+    console.warn('archiveConversationAtomic fallback:', error);
   }
 }
 
@@ -1016,7 +1467,7 @@ export async function deleteLibraryItemFromCloud(
   }
 }
 
-// Restore an archived conversation snapshot back into active Cloud Firestore preserving original Conv ID & Message IDs
+// Restore an archived conversation snapshot back into active Cloud Firestore atomically with writeBatch
 export async function restoreArchivedConversation(
   userId: string,
   archivedItem: LibraryItem
@@ -1047,7 +1498,7 @@ export async function restoreArchivedConversation(
     messages: resolvedMsgIds.map((messageId) => ({ conversationId: targetConvId, messageId })),
   }).catch(() => {});
 
-  // 1. Reactivate existing conversation or recreate at the exact permanent sourceConvId
+  // 1. Check existing conversation and bounded recent messages
   let convExists = false;
   try {
     const existingConv = await getDoc(convRef);
@@ -1056,37 +1507,17 @@ export async function restoreArchivedConversation(
     convExists = false;
   }
 
-  if (convExists) {
-    await updateDoc(convRef, {
-      title: safeTitle,
-      mode: truncateUtf8Bytes(mode, 45),
-      model,
-      archived: false,
-      archivedAt: null,
-      updatedAt: serverTimestamp(),
-    });
-  } else {
-    await setDoc(convRef, {
-      id: targetConvId,
-      userId: effectiveUid,
-      title: safeTitle,
-      model,
-      mode: truncateUtf8Bytes(mode, 45),
-      archived: false,
-      archivedAt: null,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  // 2. Preserve original permanent message IDs (never mint duplicate msg_... IDs if IDs already exist)
   const existingMsgIds = new Set<string>();
-  try {
-    const existingSnap = await getDocs(query(collection(db, 'conversations', targetConvId, 'messages'), limit(1000)));
-    for (const d of existingSnap.docs) {
-      existingMsgIds.add(d.id);
-    }
-  } catch {}
+  if (convExists) {
+    try {
+      const existingSnap = await getDocs(
+        query(collection(db, 'conversations', targetConvId, 'messages'), limit(220))
+      );
+      for (const d of existingSnap.docs) {
+        existingMsgIds.add(d.id);
+      }
+    } catch {}
+  }
 
   const fallbackBaseMs = Date.now() - Math.max(msgs.length, 1) * 1000;
   const toCreate: Array<{ msgId: string; payload: Record<string, any> }> = [];
@@ -1149,7 +1580,36 @@ export async function restoreArchivedConversation(
     toCreate.push({ msgId, payload: data });
   }
 
-  for (let i = 0; i < toCreate.length; i += 400) {
+  // 2. Commit conversation restore + message batch atomically
+  const firstBatch = writeBatch(db);
+  if (convExists) {
+    firstBatch.update(convRef, {
+      title: safeTitle,
+      mode: truncateUtf8Bytes(mode, 45),
+      model,
+      archived: false,
+      archivedAt: null,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    firstBatch.set(convRef, {
+      id: targetConvId,
+      userId: effectiveUid,
+      title: safeTitle,
+      model,
+      mode: truncateUtf8Bytes(mode, 45),
+      archived: false,
+      archivedAt: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  for (const item of toCreate.slice(0, 399)) {
+    firstBatch.set(doc(db, 'conversations', targetConvId, 'messages', item.msgId), item.payload);
+  }
+  await firstBatch.commit();
+
+  for (let i = 399; i < toCreate.length; i += 400) {
     const batch = writeBatch(db);
     for (const item of toCreate.slice(i, i + 400)) {
       batch.set(doc(db, 'conversations', targetConvId, 'messages', item.msgId), item.payload);
@@ -1351,6 +1811,9 @@ export async function saveUserSettingsToCloud(
   try {
     const existing = await getDoc(docRef);
     if (existing.exists()) {
+      const existingData = existing.data() || {};
+      const hasChanges = Object.entries(patch).some(([k, v]) => existingData[k] !== v);
+      if (!hasChanges) return;
       await updateDoc(docRef, {
         ...patch,
         source,
@@ -1615,7 +2078,87 @@ export function connectRealtimeSyncSocket(
   };
 }
 
+export interface RtdbSyncPulse {
+  source: string;
+  scopes: string[];
+  conversationId?: string;
+  updatedAt: number;
+}
 
+export async function publishRtdbSyncPulse(
+  userId: string,
+  params: { scopes: string[]; conversationId?: string }
+): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid;
+  if (!rtdb || !effectiveUid || effectiveUid !== userId) return;
 
+  const cleanScopes = Array.isArray(params.scopes)
+    ? params.scopes.filter((s) => typeof s === 'string' && s.length > 0).slice(0, 10)
+    : ['conversations', 'messages'];
 
+  try {
+    await rtdbSet(rtdbRef(rtdb, `maria_sync/${userId}/pulse`), {
+      source: 'web',
+      scopes: cleanScopes,
+      ...(isValidDocId(params.conversationId) ? { conversationId: params.conversationId } : {}),
+      updatedAt: rtdbServerTimestamp(),
+    });
+  } catch (err) {
+    // Non-fatal if RTDB security rules restrict client writes or offline
+    console.warn('RTDB sync pulse write notice:', err);
+  }
+}
 
+export function subscribeRtdbSyncPulse(
+  userId: string,
+  onRemotePulse: (pulse: RtdbSyncPulse) => void
+): () => void {
+  const effectiveUid = auth.currentUser?.uid;
+  if (!rtdb || !effectiveUid || effectiveUid !== userId) {
+    return () => {};
+  }
+
+  let initialized = false;
+  let lastSeenUpdatedAt = 0;
+
+  try {
+    const pulseRef = rtdbRef(rtdb, `maria_sync/${userId}/pulse`);
+    return onValue(
+      pulseRef,
+      (snapshot) => {
+        const val = snapshot.val();
+        if (!val || typeof val !== 'object') {
+          initialized = true;
+          return;
+        }
+        const updatedAt = typeof val.updatedAt === 'number' ? val.updatedAt : Date.now();
+        if (!initialized) {
+          initialized = true;
+          lastSeenUpdatedAt = updatedAt;
+          return;
+        }
+        if (updatedAt <= lastSeenUpdatedAt) return;
+        lastSeenUpdatedAt = updatedAt;
+
+        const source = typeof val.source === 'string' ? val.source : 'android';
+        if (source === 'web') return;
+
+        const scopes = Array.isArray(val.scopes)
+          ? val.scopes.filter((s: unknown): s is string => typeof s === 'string').slice(0, 10)
+          : ['conversations', 'messages'];
+
+        onRemotePulse({
+          source,
+          scopes,
+          ...(isValidDocId(val.conversationId) ? { conversationId: val.conversationId } : {}),
+          updatedAt,
+        });
+      },
+      (err) => {
+        console.warn('RTDB sync pulse listener notice:', err);
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}

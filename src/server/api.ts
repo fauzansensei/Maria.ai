@@ -44,7 +44,9 @@ import {
   broadcastSyncEvent,
   clearTombstonesAcrossDatabases,
   DEFAULT_ANDROID_DATABASE_ID,
+  DEFAULT_RTDB_URL,
   deleteEntitiesAcrossDatabases,
+  publishRtdbSyncPulseRest,
   pullDatabaseSnapshot,
   pushSnapshotToDatabase,
   resolveSharedDatabaseIds,
@@ -165,10 +167,11 @@ function readPublicFirebaseBridgeConfig() {
       webCfg.firestoreDatabaseId || 'ai-studio-a423a3c8-ecfe-4009-8c4d-fb5b0fa54d32'
     ),
     databaseURL: String(
-      webCfg.databaseURL ||
+      process.env.FIREBASE_DATABASE_URL ||
+        webCfg.databaseURL ||
         androidCfg?.project_info?.firebase_url ||
-        'https://gen-lang-client-0860887544-default-rtdb.asia-southeast1.firebasedatabase.app'
-    ),
+        DEFAULT_RTDB_URL
+    ).replace(/\/+$/, ''),
     authDomain: String(webCfg.authDomain || 'gen-lang-client-0860887544.firebaseapp.com'),
     storageBucket: String(
       webCfg.storageBucket ||
@@ -215,6 +218,9 @@ function readPublicFirebaseBridgeConfig() {
       settings: 'users/{userId}/sync/settings',
       conversations: 'conversations/{conversationId}',
       messages: 'conversations/{conversationId}/messages/{messageId}',
+    },
+    rtdbPaths: {
+      syncPulse: 'maria_sync/{userId}/pulse',
     },
     androidFirestoreDatabaseId: DEFAULT_ANDROID_DATABASE_ID,
     syncEndpoints: {
@@ -381,6 +387,11 @@ apiRouter.post('/sync/push', createSecurityMiddleware('chat', { requireAuth: tru
           library: summary.libraryWritten,
         },
       });
+      publishRtdbSyncPulseRest(dbConfig.databaseURL, idToken, uid, {
+        source: parsed.data.source,
+        direction: 'push',
+        scopes,
+      }).catch(() => {});
     }
 
     sendJson(res, 200, {

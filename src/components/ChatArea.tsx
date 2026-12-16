@@ -18,6 +18,7 @@ import {
   ChevronRight,
   ArrowDown,
   Globe,
+  Loader2,
 } from 'lucide-react';
 import { Message, Conversation, AiMode, MediaAttachment, VoicePersonaGender, LaunchAction } from '../types/index.ts';
 import { PROMPT_STARTERS } from '../constants.ts';
@@ -89,6 +90,9 @@ interface ChatAreaProps {
   outboxCount?: number;
   lowMotionMode?: boolean;
   onContinueMessage?: (message: Message) => void;
+  hasOlderMessages?: boolean;
+  isLoadingOlderMessages?: boolean;
+  onLoadOlderMessages?: () => void;
 }
 
 interface NotificationItem {
@@ -142,6 +146,9 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   outboxCount = 0,
   lowMotionMode = false,
   onContinueMessage,
+  hasOlderMessages = false,
+  isLoadingOlderMessages = false,
+  onLoadOlderMessages,
 }) => {
   const { language, isEn } = useLanguage();
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -774,6 +781,27 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
         ) : (
           /* Message Stream */
           <div className="max-w-4xl mx-auto w-full pt-4 pb-28 sm:pb-36 px-1 sm:px-4 space-y-2">
+            {hasOlderMessages && onLoadOlderMessages && (
+              <div className="flex justify-center pb-2">
+                <button
+                  type="button"
+                  disabled={isLoadingOlderMessages}
+                  onClick={onLoadOlderMessages}
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-medium bg-slate-100 hover:bg-slate-200 dark:bg-[#1a1d28] dark:hover:bg-[#232736] text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-[#2a2e3e] disabled:opacity-50 cursor-pointer"
+                >
+                  {isLoadingOlderMessages && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>
+                    {isLoadingOlderMessages
+                      ? isEn
+                        ? 'Loading older messages...'
+                        : 'Memuat pesan sebelumnya...'
+                      : isEn
+                      ? 'Load older messages'
+                      : 'Muat pesan sebelumnya'}
+                  </span>
+                </button>
+              </div>
+            )}
             <Suspense fallback={null}>
               {messages.map((message) => (
                 <MessageItem

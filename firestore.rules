@@ -33,6 +33,16 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isConversationOwner(conversationId) {
+      return exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+             get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+    }
+
+    function isConversationOwnerAfter(conversationId) {
+      return existsAfter(/databases/$(database)/documents/conversations/$(conversationId)) &&
+             getAfter(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+    }
+
     // User Profile Validation
     function isValidUserProfile(data) {
       return data.keys().hasAll(['userId', 'email']) &&
@@ -163,11 +173,11 @@ service cloud.firestore {
              (!('archivedMessages' in data) || data.archivedMessages == null || (data.archivedMessages is list && data.archivedMessages.size() <= 200 && (data.archivedMessages.size() == 0 || data.archivedMessages[0] is map)));
     }
 
-    // 1. User Profiles Collection
+    // 1. User Profiles Collection (Single-document owner access only; collection listing blocked)
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId) &&
                  (resource == null || resource.data.userId == request.auth.uid);
-      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow list: if false;
 
       allow create: if isOwner(userId) && isValidId(userId) &&
                     isValidUserProfile(incoming()) &&
@@ -212,12 +222,12 @@ service cloud.firestore {
                       (resource == null || resource.data.userId == request.auth.uid);
       }
 
-      // 1c. Cross-Platform User Sync Settings & Tombstones (Web <-> Android)
+      // 1c. Cross-Platform User Sync Settings & Tombstones (Single-doc owner access; list blocked)
       match /sync/{syncDocId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
                    (syncDocId == 'settings' || syncDocId == 'tombstones') &&
                    (resource == null || resource.data.userId == request.auth.uid);
-        allow list: if isOwner(userId) && isValidId(userId) && resource.data.userId == request.auth.uid;
+        allow list: if false;
 
         allow create: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
                       incoming().id == syncDocId &&
@@ -289,18 +299,14 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(conversationId) &&
                     (resource == null || resource.data.userId == request.auth.uid);
 
-      // 3. Messages Sub-Collection (Strict Master Gate on parent conversation)
+      // 3. Messages Sub-Collection (Strict Master Gate on parent conversation + atomic batch create)
       match /messages/{messageId} {
         allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
-                   (
-                     (resource != null && resource.data.userId == request.auth.uid) ||
-                     (exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
-                      get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid)
-                   );
+                   isConversationOwner(conversationId) &&
+                   (resource == null || resource.data.userId == request.auth.uid);
 
         allow list: if isSignedIn() && isValidId(conversationId) &&
-                    exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
-                    get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+                    isConversationOwner(conversationId);
 
         allow create: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
                       isValidMessage(incoming()) &&
@@ -308,13 +314,11 @@ service cloud.firestore {
                       incoming().id == messageId &&
                       incoming().userId == request.auth.uid &&
                       incoming().createdAt == request.time &&
-                      exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
-                      get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid;
+                      (isConversationOwner(conversationId) || isConversationOwnerAfter(conversationId));
 
         allow update: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
                       resource != null && resource.data.userId == request.auth.uid &&
-                      exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
-                      get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid &&
+                      isConversationOwner(conversationId) &&
                       isValidMessage(incoming()) &&
                       incoming().userId == existing().userId &&
                       incoming().conversationId == existing().conversationId &&
@@ -327,8 +331,7 @@ service cloud.firestore {
         allow delete: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
                       (
                         (resource != null && resource.data.userId == request.auth.uid) ||
-                        (exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
-                         get(/databases/$(database)/documents/conversations/$(conversationId)).data.userId == request.auth.uid)
+                        isConversationOwner(conversationId)
                       );
       }
     }

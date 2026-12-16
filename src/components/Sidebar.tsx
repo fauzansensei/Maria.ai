@@ -23,6 +23,7 @@ import {
   BookOpen,
   Plus,
   ListFilter,
+  Loader2,
 } from 'lucide-react';
 import { Conversation } from '../types/index.ts';
 import { useAuth } from '../context/AuthContext.tsx';
@@ -90,6 +91,9 @@ interface SidebarProps {
   activeProjectName?: string | null;
   isPlus?: boolean;
   onOpenPlusModal?: () => void;
+  hasMoreConversations?: boolean;
+  isLoadingMoreConversations?: boolean;
+  onLoadMoreConversations?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(
@@ -113,6 +117,9 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
     activeProjectName,
     isPlus = false,
     onOpenPlusModal,
+    hasMoreConversations = false,
+    isLoadingMoreConversations = false,
+    onLoadMoreConversations,
   }) => {
     const { user, signIn, signOut, error: authError, clearError } = useAuth();
     const { isEn } = useLanguage();
@@ -687,6 +694,28 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                       </div>
                     );
                   })}
+                  {hasMoreConversations && !searchQuery && onLoadMoreConversations && (
+                    <button
+                      type="button"
+                      disabled={isLoadingMoreConversations}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onLoadMoreConversations();
+                      }}
+                      className="w-full min-h-[36px] mt-1 flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-[#171923] disabled:opacity-50 cursor-pointer"
+                    >
+                      {isLoadingMoreConversations && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>
+                        {isLoadingMoreConversations
+                          ? isEn
+                            ? 'Loading...'
+                            : 'Memuat...'
+                          : isEn
+                          ? 'Load more chats'
+                          : 'Muat chat lainnya'}
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

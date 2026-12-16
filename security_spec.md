@@ -1,11 +1,11 @@
 # Security Specification for Maria AI Firestore Database
 
 ## 1. Data Invariants
-- Users can only read and write their own profile at `/users/{userId}` where `userId == request.auth.uid`.
+- Users can only read and write their own profile at `/users/{userId}` where `userId == request.auth.uid`; collection-wide `list` queries on `/users` and `/users/{userId}/sync` are explicitly denied (`allow list: if false`).
 - User profiles cannot self-assign administrative roles or modify immutable identity fields (`userId`, `email`, `createdAt`).
 - Conversations at `/conversations/{conversationId}` belong strictly to the owner (`resource.data.userId == request.auth.uid`).
 - A user can only create a conversation if `request.resource.data.userId == request.auth.uid`, valid document IDs (`isValidId`) are used, and server timestamps (`request.time`) match.
-- Messages at `/conversations/{conversationId}/messages/{messageId}` enforce a strict Master Gate: the parent conversation document MUST exist (`exists(...)`) and belong to `request.auth.uid` for `list` and `create`, preventing orphaned or hijacked subcollection access on nonexistent/foreign conversation IDs.
+- Messages at `/conversations/{conversationId}/messages/{messageId}` enforce a strict Master Gate: the parent conversation document MUST exist and belong to `request.auth.uid` for `get`, `list`, and `update`, and MUST exist or be atomically created by `request.auth.uid` in the same `writeBatch` (`existsAfter`/`getAfter`) for `create`, preventing orphaned or hijacked subcollection access on nonexistent/foreign conversation IDs.
 - Updates to conversations only allow modifying `title`, `mode`, `model`, `archived`, `archivedAt`, and `updatedAt` (`== request.time`). `userId`, `id`, and `createdAt` are immutable.
 - Updates to messages only allow the owner to update `content`, `imageUri`, `videoUri`, `audioUri`, `attachments`, `groundingLinks`, `thinkingProcess`, and `editedAt` (`== request.time`) while preserving `userId`, `conversationId`, `id`, `createdAt`, and `createdAtIso`.
 - Library items and archived chat snapshots at `/users/{userId}/library/{itemId}` are strictly isolated to `request.auth.uid == userId`, validated by `isValidLibraryItem`, and decoupled from `/conversations/{conversationId}`.

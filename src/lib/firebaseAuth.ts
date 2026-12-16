@@ -11,7 +11,9 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const SHARED_FIREBASE_DATABASE_URL =
+export const SHARED_FIREBASE_DATABASE_URL =
+  ((import.meta as any)?.env?.VITE_FIREBASE_DATABASE_URL as string | undefined)?.trim() ||
+  (firebaseConfig as { databaseURL?: string }).databaseURL ||
   'https://gen-lang-client-0860887544-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 export const app =
@@ -19,7 +21,7 @@ export const app =
     ? getApp()
     : initializeApp({
         ...firebaseConfig,
-        databaseURL: (firebaseConfig as { databaseURL?: string }).databaseURL || SHARED_FIREBASE_DATABASE_URL,
+        databaseURL: SHARED_FIREBASE_DATABASE_URL,
       });
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();

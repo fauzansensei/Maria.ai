@@ -10,6 +10,7 @@ import {
   updateDoc,
   setLogLevel,
 } from 'firebase/firestore';
+import { getDatabase, type Database } from 'firebase/database';
 import type { User } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
@@ -19,6 +20,7 @@ import {
   loginWithGoogle,
   logoutUser,
   resolveRedirectSignIn,
+  SHARED_FIREBASE_DATABASE_URL,
 } from './firebaseAuth.ts';
 
 // Silence verbose internal Firestore offline/retry warnings
@@ -42,7 +44,20 @@ try {
 
 // CRITICAL: The app will break without this line
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export { auth, googleProvider, loginWithGoogle, logoutUser, resolveRedirectSignIn };
+export let rtdb: Database | null = null;
+try {
+  rtdb = getDatabase(app, SHARED_FIREBASE_DATABASE_URL);
+} catch (rtdbInitErr) {
+  console.warn('Realtime Database init notice:', rtdbInitErr);
+}
+export {
+  auth,
+  googleProvider,
+  loginWithGoogle,
+  logoutUser,
+  resolveRedirectSignIn,
+  SHARED_FIREBASE_DATABASE_URL,
+};
 
 // Standard Operation Types for security audit error handling
 export enum OperationType {
@@ -133,6 +148,13 @@ export async function syncUserProfile(user: User): Promise<void> {
     const safePhotoURL = (user.photoURL || '').slice(0, 500);
 
     if (snap.exists()) {
+      const existingData = snap.data() || {};
+      if (
+        existingData.displayName === safeDisplayName &&
+        (existingData.photoURL || '') === safePhotoURL
+      ) {
+        return;
+      }
       await updateDoc(userRef, {
         displayName: safeDisplayName,
         photoURL: safePhotoURL,

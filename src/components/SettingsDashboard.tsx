@@ -1065,11 +1065,11 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
     if (!user?.uid || isScanningCloudMedia || conversations.length === 0) return;
     setIsScanningCloudMedia(true);
     try {
-      const targetConvs = conversations.slice(0, 20);
+      const targetConvs = conversations.slice(0, 10);
       const collected: typeof cloudScannedMedia = [];
 
       for (const conv of targetConvs) {
-        const msgs = await getConversationMessages(conv.id).catch(() => []);
+        const msgs = await getConversationMessages(conv.id, 40).catch(() => []);
         for (const m of msgs) {
           const tsMs =
             m.createdAt?.seconds
