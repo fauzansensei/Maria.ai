@@ -180,6 +180,11 @@ export interface UserMemory {
   category: "personal" | "preferences" | "work" | "goals" | "other";
   timestamp: string;
   confidence?: number;
+  importance?: number;
+  reinforcementCount?: number;
+  tags?: string[];
+  lastMentionedAt?: string;
+  updatedAtIso?: string;
   source?: "manual" | "auto";
 }
 

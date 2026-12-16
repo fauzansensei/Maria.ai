@@ -11,6 +11,7 @@ import {
   uploadMediaFileToGemini,
   generateLiveTurnResponse,
   generateMemorySummarySections,
+  extractDeepUserMemories,
 } from './gemini.ts';
 import { testAndDiscoverConnector } from './connectorsEngine.ts';
 import { fetchProxiedImage, searchInformationalVisual } from './visualSearch.ts';
@@ -32,6 +33,7 @@ import {
   imageRequestSchema,
   liveTurnRequestSchema,
   liveVisualImageSchema,
+  memoryExtractSchema,
   memorySummarySchema,
   syncBridgeSchema,
   syncDeleteSchema,
@@ -669,6 +671,7 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
       activeConnectors,
       autonomousMode,
       networkMode,
+      planTier,
     } = parsed.data;
 
     const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
@@ -709,6 +712,7 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
         activeConnectors: (activeConnectors || []) as any,
         autonomousMode: Boolean(autonomousMode),
         networkMode,
+        planTier,
       });
 
       for await (const chunk of stream) {
@@ -755,6 +759,7 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
             activeConnectors: (activeConnectors || []) as any,
             autonomousMode: Boolean(autonomousMode),
             networkMode,
+            planTier,
           });
 
           if (fallbackRes.text) {
@@ -816,6 +821,7 @@ apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: Authentica
       activeConnectors,
       autonomousMode,
       networkMode,
+      planTier,
     } = parsed.data;
 
     const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
@@ -846,6 +852,7 @@ apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: Authentica
       activeConnectors: (activeConnectors || []) as any,
       autonomousMode: Boolean(autonomousMode),
       networkMode,
+      planTier,
     });
 
     sendJson(res, 200, result);
@@ -1134,6 +1141,24 @@ apiRouter.post('/memory-summary', createSecurityMiddleware('tools'), async (req:
     const cleanErr = redactError(error, 'Gagal menyusun ringkasan memori.');
     safeLog('memory_summary_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
     sendJson(res, 500, { error: cleanErr });
+  }
+});
+
+// Deep AI Memory Extraction from user conversation turns
+apiRouter.post('/memory-extract', createSecurityMiddleware('tools'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = memoryExtractSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: 'Payload ekstraksi memori tidak valid.' });
+      return;
+    }
+
+    const result = await extractDeepUserMemories(parsed.data);
+    sendJson(res, 200, result);
+  } catch (error: any) {
+    const cleanErr = redactError(error, 'Gagal mengekstrak memori pengguna.');
+    safeLog('memory_extract_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
+    sendJson(res, 200, { newMemories: [], reinforceIds: [] });
   }
 });
 

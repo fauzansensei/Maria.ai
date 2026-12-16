@@ -40,6 +40,7 @@ import {
   Copy,
   MoreVertical,
   RotateCw,
+  Pencil,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
@@ -228,6 +229,10 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
   const [showMemoryMenu, setShowMemoryMenu] = useState(false);
   const [isReloadingMemorySummary, setIsReloadingMemorySummary] = useState(false);
   const [memoryNotice, setMemoryNotice] = useState<string | null>(null);
+  const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
+  const [editingMemoryText, setEditingMemoryText] = useState('');
+  const [editingMemoryCategory, setEditingMemoryCategory] =
+    useState<UserMemory['category']>('personal');
   const memoryMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [dictTerm, setDictTerm] = useState('');
@@ -347,9 +352,14 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
   const themeSyncTimeoutRef = useRef<number | null>(null);
   const savedTimeoutRef = useRef<number | null>(null);
 
+  const [bioDraft, setBioDraft] = useState(settings.userBio || '');
+  const [prefDraft, setPrefDraft] = useState(settings.responsePreferences || '');
+
   useEffect(() => {
     setPinDraft(settings.securityPin || '');
-  }, [settings.securityPin, isOpen]);
+    setBioDraft(settings.userBio || '');
+    setPrefDraft(settings.responsePreferences || '');
+  }, [settings.securityPin, settings.userBio, settings.responsePreferences, isOpen]);
 
   useEffect(() => {
     return () => {
@@ -2593,6 +2603,82 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                       </div>
                     )}
 
+                    {/* Cloud Sync & Auto Deep Memory Controls */}
+                    <div
+                      className={`p-3.5 rounded-2xl border space-y-3 ${
+                        isDark
+                          ? 'bg-[#141620] border-[#252838]'
+                          : 'bg-slate-50/80 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Cloud
+                            className={`w-4 h-4 shrink-0 ${
+                              user?.uid ? 'text-emerald-500' : 'text-neutral-400'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <div className={`text-xs font-semibold truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                              {user?.uid
+                                ? isEn
+                                  ? 'Cloud Memory Sync Active'
+                                  : 'Sinkronisasi Memori Cloud Aktif'
+                                : isEn
+                                ? 'Local Memory Only (Sign in to Sync)'
+                                : 'Memori Lokal (Masuk Akun untuk Sinkron Cloud)'}
+                            </div>
+                            <div className={`text-[11px] truncate ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                              {user?.uid
+                                ? isEn
+                                  ? 'Saved notes & profile preferences sync across devices automatically.'
+                                  : 'Catatan ingatan & profil tersimpan otomatis di cloud lintas sesi.'
+                                : isEn
+                                ? 'Sign in with Google so Maria remembers you across all devices.'
+                                : 'Masuk dengan Google agar Maria mengingatmu di semua perangkat.'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className={`pt-2.5 border-t flex items-center justify-between gap-3 ${rowBorder}`}>
+                        <div className="min-w-0">
+                          <div className={`text-xs font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            {isEn ? 'AI Auto-Extract Deep Memories' : 'Ekstraksi Memori Otomatis Berbasis AI'}
+                          </div>
+                          <div className={`text-[11px] ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                            {isEn
+                              ? 'Automatically capture identity, preferences, projects, goals, & updates from chats.'
+                              : 'Otomatis mengenali profil, gaya respon, proyek aktif, target, & pembaruan fakta saat mengobrol.'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={settings.autoMemoryExtraction !== false}
+                          onClick={() => {
+                            const nextVal = settings.autoMemoryExtraction === false;
+                            handleUpdate('autoMemoryExtraction', nextVal);
+                          }}
+                          style={{
+                            backgroundColor:
+                              settings.autoMemoryExtraction !== false
+                                ? activeAccentHex
+                                : isDark
+                                ? '#2c3042'
+                                : '#cbd5e1',
+                          }}
+                          className="w-10 h-5.5 rounded-full relative transition-colors shrink-0 cursor-pointer"
+                        >
+                          <span
+                            className={`absolute top-0.5 w-4.5 h-4.5 rounded-full bg-white shadow transition-transform ${
+                              settings.autoMemoryExtraction !== false ? 'translate-x-5' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
                     {settings.memoryEnabled === false && (
                       <div
                         className={`px-3.5 py-2.5 rounded-2xl border flex items-center justify-between gap-3 ${
@@ -2653,6 +2739,85 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                             ))}
                           </div>
                         )}
+
+                        {/* Permanent Bio & Response Preferences synced to Cloud */}
+                        <div
+                          className={`p-3.5 rounded-2xl border space-y-3 ${
+                            isDark ? 'bg-[#141620] border-[#252838]' : 'bg-slate-50/70 border-slate-200'
+                          }`}
+                        >
+                          <div className="space-y-1.5">
+                            <label className={`block text-xs font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                              {isEn ? 'Core Profile / Bio About You' : 'Profil Singkat Tentang Kamu'}
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={bioDraft}
+                              onChange={(e) => setBioDraft(e.target.value)}
+                              onBlur={() => {
+                                if (bioDraft.trim() !== (settings.userBio || '').trim()) {
+                                  handleUpdate('userBio', bioDraft.trim());
+                                }
+                              }}
+                              placeholder={
+                                isEn
+                                  ? 'e.g. Full-stack developer from Jakarta building AI apps...'
+                                  : 'Misal: Developer web & Android dari Bandung, sedang mengembangkan proyek AI...'
+                              }
+                              className={`w-full px-3 py-2 border rounded-xl text-xs resize-none focus:outline-none ${
+                                isDark
+                                  ? 'bg-[#181a25] border-[#2b2e40] text-white placeholder-neutral-500'
+                                  : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400'
+                              }`}
+                            />
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <label className={`block text-xs font-semibold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                              {isEn ? 'Preferred Response Style' : 'Preferensi Gaya & Format Jawaban'}
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={prefDraft}
+                              onChange={(e) => setPrefDraft(e.target.value)}
+                              onBlur={() => {
+                                if (prefDraft.trim() !== (settings.responsePreferences || '').trim()) {
+                                  handleUpdate('responsePreferences', prefDraft.trim());
+                                }
+                              }}
+                              placeholder={
+                                isEn
+                                  ? 'e.g. Answer concisely, show TypeScript examples directly...'
+                                  : 'Misal: Jawab langsung ke inti, sertakan contoh kode lengkap & langkah praktis...'
+                              }
+                              className={`w-full px-3 py-2 border rounded-xl text-xs resize-none focus:outline-none ${
+                                isDark
+                                  ? 'bg-[#181a25] border-[#2b2e40] text-white placeholder-neutral-500'
+                                  : 'bg-white border-slate-200 text-slate-900 placeholder-slate-400'
+                              }`}
+                            />
+                          </div>
+
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleUpdate({
+                                  userBio: bioDraft.trim(),
+                                  responsePreferences: prefDraft.trim(),
+                                });
+                                setMemoryNotice(
+                                  isEn ? 'Profile preferences saved & synced.' : 'Profil & preferensi tersimpan.'
+                                );
+                                window.setTimeout(() => setMemoryNotice(null), 2400);
+                              }}
+                              style={{ backgroundColor: activeAccentHex }}
+                              className="px-3 py-1.5 rounded-xl text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              {isEn ? 'Save Profile' : 'Simpan Profil'}
+                            </button>
+                          </div>
+                        </div>
 
                         <div
                           className={`pt-4 border-t flex flex-wrap items-center justify-between gap-2 ${rowBorder}`}
@@ -2806,33 +2971,120 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                         </div>
 
                         {memories.length > 0 && (
-                          <div className={`divide-y max-h-60 overflow-y-auto rounded-2xl border ${isDark ? 'border-[#252738] divide-[#212333] bg-[#12141c]' : 'border-slate-200 divide-slate-100 bg-slate-50/70'}`}>
+                          <div className={`divide-y max-h-72 overflow-y-auto rounded-2xl border ${isDark ? 'border-[#252738] divide-[#212333] bg-[#12141c]' : 'border-slate-200 divide-slate-100 bg-slate-50/70'}`}>
                             {memories.map((m) => (
-                              <div key={m.id} className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
-                                <div className="min-w-0 flex items-center gap-2">
-                                  <span
-                                    className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                                      m.category === 'personal'
-                                        ? 'bg-blue-500/15 text-blue-500'
-                                        : m.category === 'preferences'
-                                        ? 'bg-purple-500/15 text-purple-500'
-                                        : m.category === 'work'
-                                        ? 'bg-amber-500/15 text-amber-500'
-                                        : 'bg-emerald-500/15 text-emerald-500'
-                                    }`}
-                                  >
-                                    {m.category}
-                                  </span>
-                                  <span className={`break-words ${isDark ? 'text-neutral-200' : 'text-slate-700'}`}>{m.text}</span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => userMemoryService.removeMemory(m.id)}
-                                  className="p-1 text-neutral-400 hover:text-rose-500 cursor-pointer shrink-0"
-                                  title={isEn ? 'Delete' : 'Hapus'}
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                              <div key={m.id} className="px-3 py-2.5 text-xs space-y-1.5">
+                                {editingMemoryId === m.id ? (
+                                  <div className="space-y-2">
+                                    <input
+                                      type="text"
+                                      value={editingMemoryText}
+                                      onChange={(e) => setEditingMemoryText(e.target.value)}
+                                      className={`w-full px-2.5 py-1.5 border rounded-xl text-xs focus:outline-none ${
+                                        isDark
+                                          ? 'bg-[#181a25] border-[#2b2e40] text-white'
+                                          : 'bg-white border-slate-200 text-slate-900'
+                                      }`}
+                                    />
+                                    <div className="flex items-center justify-between gap-2">
+                                      <select
+                                        value={editingMemoryCategory}
+                                        onChange={(e) => setEditingMemoryCategory(e.target.value as any)}
+                                        className={selectCls}
+                                      >
+                                        <option value="personal">Personal</option>
+                                        <option value="preferences">{isEn ? 'Preferences' : 'Preferensi'}</option>
+                                        <option value="work">{isEn ? 'Work' : 'Pekerjaan'}</option>
+                                        <option value="goals">{isEn ? 'Goals' : 'Target'}</option>
+                                        <option value="other">{isEn ? 'Other' : 'Lainnya'}</option>
+                                      </select>
+                                      <div className="flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => setEditingMemoryId(null)}
+                                          className={actionBtnCls}
+                                        >
+                                          {isEn ? 'Cancel' : 'Batal'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (editingMemoryText.trim()) {
+                                              userMemoryService.updateMemory(
+                                                m.id,
+                                                editingMemoryText,
+                                                editingMemoryCategory
+                                              );
+                                            }
+                                            setEditingMemoryId(null);
+                                          }}
+                                          style={{ backgroundColor: activeAccentHex }}
+                                          className="px-2.5 py-1 rounded-xl text-[11px] font-semibold text-white cursor-pointer"
+                                        >
+                                          {isEn ? 'Save' : 'Simpan'}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0 space-y-1">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <span
+                                          className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                            m.category === 'personal'
+                                              ? 'bg-blue-500/15 text-blue-500'
+                                              : m.category === 'preferences'
+                                              ? 'bg-purple-500/15 text-purple-500'
+                                              : m.category === 'work'
+                                              ? 'bg-amber-500/15 text-amber-500'
+                                              : 'bg-emerald-500/15 text-emerald-500'
+                                          }`}
+                                        >
+                                          {m.category}
+                                        </span>
+                                        {(m.importance ?? 3) >= 4 && (
+                                          <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-500 shrink-0">
+                                            {isEn ? 'Core' : 'Inti'}
+                                          </span>
+                                        )}
+                                        {(m.reinforcementCount ?? 1) >= 2 && (
+                                          <span className={`text-[9px] font-medium px-1.5 py-0.5 rounded shrink-0 ${isDark ? 'bg-white/8 text-neutral-300' : 'bg-slate-200/70 text-slate-600'}`}>
+                                            ×{m.reinforcementCount}
+                                          </span>
+                                        )}
+                                        <span className={`text-[9px] ${isDark ? 'text-neutral-500' : 'text-slate-400'}`}>
+                                          {m.source === 'auto' ? 'Auto AI' : 'Manual'}
+                                        </span>
+                                      </div>
+                                      <div className={`break-words leading-relaxed ${isDark ? 'text-neutral-200' : 'text-slate-700'}`}>
+                                        {m.text}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center gap-0.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingMemoryId(m.id);
+                                          setEditingMemoryText(m.text);
+                                          setEditingMemoryCategory(m.category);
+                                        }}
+                                        className="p-1 text-neutral-400 hover:text-blue-500 cursor-pointer"
+                                        title={isEn ? 'Edit' : 'Edit'}
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => userMemoryService.removeMemory(m.id)}
+                                        className="p-1 text-neutral-400 hover:text-rose-500 cursor-pointer"
+                                        title={isEn ? 'Delete' : 'Hapus'}
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             ))}
                           </div>
@@ -4728,18 +4980,18 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                         {settings.isPlus
                           ? settings.plusPlan === 'ultra' || settings.plusPlan === 'go'
                             ? isEn
-                              ? 'Maria Ultra Active • Peak response quality, zero queue & 1 TB storage.'
-                              : 'Maria Ultra Aktif • Kualitas respon tertinggi, bebas antrean & storage 1 TB.'
+                              ? 'Maria Ultra Active (Rp 899k/mo) • Peak Gemini 4 Hydrogen context, zero queue & 1 TB storage.'
+                              : 'Maria Ultra Aktif (Rp 899 rb/bln) • Konteks puncak Gemini 4 Hydrogen, bebas antrean & storage 1 TB.'
                             : settings.plusPlan === 'pro'
                               ? isEn
-                                ? `Maria Pro ${settings.proMultiplier || 100} Active • High-priority Gemini 4 Hydrogen, Maria Live & up to 500 GB storage.`
-                                : `Maria Pro ${settings.proMultiplier || 100} Aktif • Prioritas tinggi Gemini 4 Hydrogen, Maria Live & storage hingga 500 GB.`
+                                ? `Maria Pro ${settings.proMultiplier || 100} Active • High-priority Gemini 4 Hydrogen, extended token budget & up to 500 GB storage.`
+                                : `Maria Pro ${settings.proMultiplier || 100} Aktif • Prioritas tinggi Gemini 4 Hydrogen, kapasitas token panjang & storage hingga 500 GB.`
                               : isEn
-                                ? 'Maria Plus Active • Gemini 4 Hydrogen, Deep Research, 4K Studio & 50 GB storage.'
-                                : 'Maria Plus Aktif • Gemini 4 Hydrogen, Deep Research, Studio 4K & storage 50 GB.'
+                                ? 'Maria Plus Active (Rp 69k/mo) • Balanced Gemini 4 Hydrogen, Deep Research, 4K Studio & 50 GB storage.'
+                                : 'Maria Plus Aktif (Rp 69 rb/bln) • Gemini 4 Hydrogen seimbang, Deep Research, Studio 4K & storage 50 GB.'
                           : isEn
-                            ? 'Free Tier • Standard response & 512 MB storage. Upgrade to Plus, Pro, or Ultra.'
-                            : 'Paket Gratis • Respon standar & storage 512 MB. Tingkatkan ke Plus, Pro, atau Ultra.'}
+                            ? 'Free Tier (Rp 0) • Gemini 3.1 Flash Lite token-saver & 512 MB storage. Upgrade to Plus, Pro, or Ultra.'
+                            : 'Paket Gratis (Rp 0) • Gemini 3.1 Flash Lite hemat token & storage 512 MB. Tingkatkan ke Plus, Pro, atau Ultra.'}
                       </div>
                     </div>
                     <button

@@ -35,15 +35,15 @@ const PRO_TIER_CONFIG: Record<
   }
 > = {
   100: {
-    priceIdr: 'Rp 1.689.000',
+    priceIdr: 'Rp 179.000',
     storageLabel: '100 GB',
-    responseLabelId: 'Prioritas Tinggi · Jalur Cepat',
-    responseLabelEn: 'High Priority · Fast Lane',
+    responseLabelId: 'Prioritas Tinggi · Konteks Panjang',
+    responseLabelEn: 'High Priority · Extended Context',
     canvasLineId: 'Kuota ekstra Canvas & Code, Gambar 4K, dan Proyek',
     canvasLineEn: 'Extra quota for Canvas & Code, 4K Images, and Projects',
   },
   200: {
-    priceIdr: 'Rp 3.499.000',
+    priceIdr: 'Rp 329.000',
     storageLabel: '250 GB',
     responseLabelId: 'Prioritas Sangat Tinggi · Latensi Rendah',
     responseLabelEn: 'Very High Priority · Low Latency',
@@ -51,12 +51,12 @@ const PRO_TIER_CONFIG: Record<
     canvasLineEn: 'Faster processing for Canvas & Code and deep research',
   },
   500: {
-    priceIdr: 'Rp 8.445.000',
+    priceIdr: 'Rp 599.000',
     storageLabel: '500 GB',
-    responseLabelId: 'Prioritas Tercepat · Kapasitas Penuh',
-    responseLabelEn: 'Fastest Priority · Full Capacity',
-    canvasLineId: 'Kecepatan & kuota maksimal Canvas & Code, Studio 4K, dan Audio',
-    canvasLineEn: 'Maximum speed & quota for Canvas & Code, 4K Studio, and Audio',
+    responseLabelId: 'Prioritas Tercepat · Kapasitas Token Tinggi',
+    responseLabelEn: 'Fastest Priority · High Token Capacity',
+    canvasLineId: 'Kecepatan & kuota tinggi Canvas & Code, Studio 4K, dan Audio',
+    canvasLineEn: 'High speed & quota for Canvas & Code, 4K Studio, and Audio',
   },
 };
 
@@ -183,12 +183,12 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
 
   const overviewRows = [
     {
-      label: isEn ? 'Standard response (Gemini 3.1 Lite)' : 'Respon standar (Gemini 3.1 Lite)',
+      label: isEn ? 'Standard response (Gemini 3.1 Lite · token-saver)' : 'Respon standar (Gemini 3.1 Lite · hemat token)',
       free: true,
       plus: true,
     },
     {
-      label: isEn ? 'Deep response (Gemini 4 Hydrogen)' : 'Respon mendalam (Gemini 4 Hydrogen)',
+      label: isEn ? 'Deep response (Gemini 4 Hydrogen · calibrated context)' : 'Respon mendalam (Gemini 4 Hydrogen · konteks terukur)',
       free: false,
       plus: true,
     },
@@ -480,7 +480,7 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
 
                 <div className="mt-4 mb-4 flex items-baseline gap-1">
                   <span className="text-3xl font-bold tracking-tight tabular-nums text-slate-950 dark:text-white">
-                    Rp 299.000
+                    Rp 69.000
                   </span>
                   <span className="text-xs font-medium text-slate-500 dark:text-neutral-400">
                     /{isEn ? 'month' : 'bulan'}
@@ -736,7 +736,7 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
 
                 <div className="mt-4 mb-4 flex items-baseline gap-1">
                   <span className="text-3xl font-bold tracking-tight tabular-nums text-slate-950 dark:text-white">
-                    Rp 9.499.000
+                    Rp 899.000
                   </span>
                   <span className="text-xs font-medium text-slate-500 dark:text-neutral-400">
                     /{isEn ? 'month' : 'bulan'}
@@ -829,12 +829,12 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
             {showLimitsInfo && (
               <div className="w-full max-w-3xl mb-2 p-4 rounded-2xl bg-slate-100 dark:bg-[#121318] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-600 dark:text-neutral-300 text-left space-y-1.5">
                 <div className="font-semibold text-slate-900 dark:text-white">
-                  {isEn ? 'Plan Quality, Response & Storage Breakdown' : 'Rincian Kualitas Respon, Fitur & Penyimpanan Tiap Paket'}
+                  {isEn ? 'Engine Routing, Token Calibration & Pricing Breakdown' : 'Rincian Engine AI, Kalibrasi Token & Biaya Layanan Tiap Paket'}
                 </div>
                 <p>
                   {isEn
-                    ? 'Free: Gemini 3.1 Flash Lite standard responses, 512 MB storage. Plus: Gemini 4 Hydrogen (3x quota), 50 GB storage, Deep Research, Maria Live, 4K Studio, Music & Canvas. Pro (100/200/500): High-priority fast responses and 100 GB / 250 GB / 500 GB storage. Ultra: Peak zero-queue latency, 1 TB cloud storage, and earliest access to upcoming Plugins & Connectors.'
-                    : 'Gratis: respon standar Gemini 3.1 Flash Lite & penyimpanan 512 MB. Plus: Gemini 4 Hydrogen (kuota 3x), penyimpanan 50 GB, Deep Research, Maria Live, Studio 4K, Music & Canvas. Pro (100/200/500): respon prioritas tinggi dengan penyimpanan 100 GB / 250 GB / 500 GB. Ultra: kualitas respon puncak tanpa antrean, penyimpanan 1 TB, dan akses awal fitur serta Plugins/Konektor.'}
+                    ? 'Free (Rp 0/mo): Gemini 3.1 Flash Lite token-saver context & 512 MB storage. Plus (Rp 69k/mo): Gemini 4 Hydrogen + Lite hybrid (3x quota), Deep Research, Maria Live, 4K Studio & 50 GB storage. Pro (Rp 179k / 329k / 599k/mo): Extended history & token budget with 100 GB / 250 GB / 500 GB storage. Ultra (Rp 899k/mo): Peak zero-queue Gemini 4 Hydrogen context & 1 TB cloud storage. API token & history truncation automatically adapt to the active model engine to prevent rate limits.'
+                    : 'Gratis (Rp 0/bln): Gemini 3.1 Flash Lite hemat token & 512 MB storage. Plus (Rp 69 rb/bln): Gemini 4 Hydrogen + Lite (kuota 3x), Deep Research, Maria Live, Studio 4K & 50 GB. Pro (Rp 179 rb / 329 rb / 599 rb/bln): prioritas tinggi, konteks lebih panjang, & storage 100 GB / 250 GB / 500 GB. Ultra (Rp 899 rb/bln): kapasitas konteks maksimal tanpa antrean & 1 TB storage. Pemakaian token API, panjang riwayat chat, dan memori otomatis dikalibrasi mengikuti model engine AI aktif agar tidak boros kuota & tetap stabil.'}
                 </p>
               </div>
             )}

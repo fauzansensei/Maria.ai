@@ -555,9 +555,10 @@ export function attachLiveWebSocketServer(httpServer: Server) {
       const baseInstruction = buildSystemInstruction(
         setup?.deviceTime,
         setup?.customInstruction,
-        setup?.userMemories,
+        setup?.userMemories ? String(setup.userMemories).slice(0, 1800) : undefined,
         setup?.userName,
-        Boolean(setup?.allowEmojis)
+        Boolean(setup?.allowEmojis),
+        1800
       );
 
       const preferEnglish =
@@ -569,7 +570,7 @@ export function attachLiveWebSocketServer(httpServer: Server) {
         : 'BAHASA WAJIB: Anda WAJIB berbicara, menyapa, dan menjawab dalam Bahasa Indonesia yang natural dan fasih. Jangan kembali ke bahasa Inggris/default Google kecuali pengguna secara eksplisit berbicara dalam Bahasa Inggris atau meminta terjemahan.';
 
       const contextBlock = setup?.recentContext?.trim()
-        ? `\n\nKONTEKS PERCAKAPAN SEBELUMNYA DI ROOM CHAT INI:\n${wrapUntrusted(setup.recentContext.trim().slice(0, 8000), 'live_chat_context')}`
+        ? `\n\nKONTEKS PERCAKAPAN SEBELUMNYA DI ROOM CHAT INI:\n${wrapUntrusted(setup.recentContext.trim().slice(-2000), 'live_chat_context')}`
         : '';
 
       const translationHint = setup?.liveTranslation

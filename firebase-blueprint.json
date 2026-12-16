@@ -361,6 +361,25 @@
         "memoryEnabled": {
           "type": "boolean"
         },
+        "autoMemoryExtraction": {
+          "type": "boolean"
+        },
+        "userBio": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "responsePreferences": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "memorySummary": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "memorySummaryUpdatedAt": {
+          "type": "string",
+          "maxLength": 60
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -407,6 +426,68 @@
         }
       },
       "required": ["id", "userId", "createdAt", "updatedAt"]
+    },
+    "UserMemoryItem": {
+      "title": "UserMemoryItem",
+      "description": "Cloud-synchronized structured long-term user memory note with importance and reinforcement metadata",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "category": {
+          "type": "string",
+          "enum": ["personal", "preferences", "work", "goals", "other"],
+          "maxLength": 30
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "auto"],
+          "maxLength": 20
+        },
+        "importance": {
+          "type": "integer"
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "reinforcementCount": {
+          "type": "integer"
+        },
+        "tags": {
+          "type": "array"
+        },
+        "lastMentionedAt": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "userId", "text", "category", "source", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -417,6 +498,10 @@
     "/users/{userId}/library/{itemId}": {
       "schema": "LibraryItem",
       "description": "Persistent user library assets (saved images and full archived chat snapshots)"
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": "UserMemoryItem",
+      "description": "Cloud-synchronized deep long-term user memories (identity, preferences, projects, goals)"
     },
     "/users/{userId}/sync/{syncDocId}": {
       "schema": "UserSyncSettings",

@@ -81,6 +81,7 @@ export const chatRequestSchema = z.object({
   activeConnectors: z.array(activeConnectorSchema).max(40).optional(),
   autonomousMode: z.boolean().optional(),
   networkMode: z.enum(['fast', 'normal', 'slow', 'very-slow']).optional(),
+  planTier: z.enum(['free', 'plus', 'pro', 'ultra']).optional(),
 });
 
 export const imageRequestSchema = z.object({
@@ -135,6 +136,7 @@ export const liveTurnRequestSchema = z
     voiceLanguage: z.enum(['auto', 'id-ID', 'en-US']).optional(),
     appLanguage: z.enum(['Indonesia', 'English']).optional(),
     liveTranslation: z.boolean().optional(),
+    planTier: z.enum(['free', 'plus', 'pro', 'ultra']).optional(),
   })
   .refine((v) => Boolean(v.audioBase64 || v.imageBase64 || (v.textPrompt && v.textPrompt.trim())), {
     message: 'Input suara, visual, atau teks wajib disertakan.',
@@ -175,6 +177,35 @@ export const memorySummarySchema = z.object({
   userName: z.string().max(120).optional().default(''),
   conversationTitles: z.array(z.string().max(240)).max(50).optional().default([]),
   recentExcerpts: z.array(z.string().max(600)).max(30).optional().default([]),
+  language: z.enum(['Indonesia', 'English']).optional().default('Indonesia'),
+});
+
+export const memoryExtractSchema = z.object({
+  userMessage: z.string().trim().min(1).max(6000),
+  assistantReply: z.string().max(4000).optional().default(''),
+  recentHistory: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant', 'model']),
+        content: z.string().max(1500),
+      })
+    )
+    .max(8)
+    .optional()
+    .default([]),
+  existingMemories: z
+    .array(
+      z.object({
+        id: z.string().max(128),
+        text: z.string().max(1000),
+        category: z.enum(['personal', 'preferences', 'work', 'goals', 'other']).optional(),
+        importance: z.coerce.number().min(1).max(5).optional(),
+      })
+    )
+    .max(100)
+    .optional()
+    .default([]),
+  userName: z.string().max(120).optional().default(''),
   language: z.enum(['Indonesia', 'English']).optional().default('Indonesia'),
 });
 
@@ -262,6 +293,11 @@ export const syncPushSchema = z.object({
       speechSpeed: z.enum(['0.75x', '1x', '1.25x', '1.5x']).optional(),
       saveChatHistory: z.boolean().optional(),
       memoryEnabled: z.boolean().optional(),
+      autoMemoryExtraction: z.boolean().optional(),
+      userBio: z.string().max(2000).optional(),
+      responsePreferences: z.string().max(2000).optional(),
+      memorySummary: z.string().max(8000).optional(),
+      memorySummaryUpdatedAt: z.string().max(60).optional(),
     })
     .optional(),
   conversations: z

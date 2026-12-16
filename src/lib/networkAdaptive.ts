@@ -50,7 +50,7 @@ const CONVS_CACHE_PREFIX = 'maria_cache_convs_v1_';
 const MSGS_CACHE_PREFIX = 'maria_cache_msgs_v1_';
 const MSGS_CACHE_INDEX_KEY = 'maria_cache_msgs_index_v1';
 const OFFLINE_OUTBOX_KEY = 'maria_offline_outbox_v1';
-const MAX_CACHED_MESSAGES_PER_CONV = 40;
+const MAX_CACHED_MESSAGES_PER_CONV = 30;
 const MAX_CACHED_CONVS_WITH_MSGS = 12;
 
 export function readBrowserConnection(): BrowserConnectionInfo {
@@ -139,9 +139,9 @@ export function getAdaptiveProfile(mode: NetworkQualityMode): AdaptiveProfile {
     case 'fast':
       return {
         mode,
-        maxHistoryTurns: 24,
+        maxHistoryTurns: 14,
         maxMediaHistoryTurns: 2,
-        maxHistoryMediaBytes: 8 * 1024 * 1024,
+        maxHistoryMediaBytes: 3 * 1024 * 1024,
         allowAutoExtraSearch: true,
         heavyEffects: true,
         streamRetryDelayMs: 500,
@@ -149,9 +149,9 @@ export function getAdaptiveProfile(mode: NetworkQualityMode): AdaptiveProfile {
     case 'normal':
       return {
         mode,
-        maxHistoryTurns: 14,
-        maxMediaHistoryTurns: 2,
-        maxHistoryMediaBytes: 4 * 1024 * 1024,
+        maxHistoryTurns: 10,
+        maxMediaHistoryTurns: 1,
+        maxHistoryMediaBytes: 1.5 * 1024 * 1024,
         allowAutoExtraSearch: true,
         heavyEffects: true,
         streamRetryDelayMs: 750,
@@ -159,7 +159,7 @@ export function getAdaptiveProfile(mode: NetworkQualityMode): AdaptiveProfile {
     case 'slow':
       return {
         mode,
-        maxHistoryTurns: 8,
+        maxHistoryTurns: 6,
         maxMediaHistoryTurns: 0,
         maxHistoryMediaBytes: 0,
         allowAutoExtraSearch: false,
@@ -169,7 +169,7 @@ export function getAdaptiveProfile(mode: NetworkQualityMode): AdaptiveProfile {
     case 'very-slow':
       return {
         mode,
-        maxHistoryTurns: 5,
+        maxHistoryTurns: 4,
         maxMediaHistoryTurns: 0,
         maxHistoryMediaBytes: 0,
         allowAutoExtraSearch: false,
@@ -279,7 +279,7 @@ export function cacheMessagesLocally(convId: string, messages: Message[]) {
         conversationId: m.conversationId,
         userId: m.userId,
         role: m.role,
-        content: (m.content || '').slice(0, 24000),
+        content: (m.content || '').slice(0, 12000),
         model: m.model,
         mode: m.mode,
         groundingLinks: Array.isArray(m.groundingLinks) ? m.groundingLinks.slice(0, 8) : undefined,

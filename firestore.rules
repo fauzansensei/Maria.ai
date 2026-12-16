@@ -65,6 +65,8 @@ service cloud.firestore {
                'enterToSend', 'webSearchDefault', 'homepageSuggestions',
                'voiceEnabled', 'voicePersona', 'geminiVoice', 'voiceLanguage',
                'speechSpeed', 'saveChatHistory', 'memoryEnabled',
+               'autoMemoryExtraction', 'userBio', 'responsePreferences',
+               'memorySummary', 'memorySummaryUpdatedAt',
                'createdAt', 'updatedAt'
              ]) &&
              data.userId == request.auth.uid &&
@@ -90,7 +92,37 @@ service cloud.firestore {
              (!('voiceLanguage' in data) || data.voiceLanguage == null || (data.voiceLanguage in ['auto', 'id-ID', 'en-US'])) &&
              (!('speechSpeed' in data) || data.speechSpeed == null || (data.speechSpeed in ['0.75x', '1x', '1.25x', '1.5x'])) &&
              (!('saveChatHistory' in data) || data.saveChatHistory == null || data.saveChatHistory is bool) &&
-             (!('memoryEnabled' in data) || data.memoryEnabled == null || data.memoryEnabled is bool);
+             (!('memoryEnabled' in data) || data.memoryEnabled == null || data.memoryEnabled is bool) &&
+             (!('autoMemoryExtraction' in data) || data.autoMemoryExtraction == null || data.autoMemoryExtraction is bool) &&
+             (!('userBio' in data) || data.userBio == null || (data.userBio is string && data.userBio.size() <= 2000)) &&
+             (!('responsePreferences' in data) || data.responsePreferences == null || (data.responsePreferences is string && data.responsePreferences.size() <= 2000)) &&
+             (!('memorySummary' in data) || data.memorySummary == null || (data.memorySummary is string && data.memorySummary.size() <= 8000)) &&
+             (!('memorySummaryUpdatedAt' in data) || data.memorySummaryUpdatedAt == null || (data.memorySummaryUpdatedAt is string && data.memorySummaryUpdatedAt.size() <= 60));
+    }
+
+    // Cloud-Synchronized User Long-Term Memory Validation
+    function isValidUserMemory(data) {
+      return data.keys().hasAll(['id', 'userId', 'text', 'category', 'source', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'text', 'category', 'source',
+               'importance', 'confidence', 'reinforcementCount', 'tags',
+               'lastMentionedAt', 'createdAtIso', 'updatedAtIso',
+               'createdAt', 'updatedAt'
+             ]) &&
+             data.userId == request.auth.uid &&
+             isValidId(data.id) &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 1000 &&
+             data.category in ['personal', 'preferences', 'work', 'goals', 'other'] &&
+             data.source in ['manual', 'auto'] &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             (!('importance' in data) || data.importance == null || (data.importance is int && data.importance >= 1 && data.importance <= 5)) &&
+             (!('confidence' in data) || data.confidence == null || (data.confidence is number && data.confidence >= 0 && data.confidence <= 1)) &&
+             (!('reinforcementCount' in data) || data.reinforcementCount == null || (data.reinforcementCount is int && data.reinforcementCount >= 1 && data.reinforcementCount <= 1000)) &&
+             (!('tags' in data) || data.tags == null || (data.tags is list && data.tags.size() <= 8 && (data.tags.size() == 0 || data.tags[0] is string))) &&
+             (!('lastMentionedAt' in data) || data.lastMentionedAt == null || (data.lastMentionedAt is string && data.lastMentionedAt.size() <= 60)) &&
+             (!('createdAtIso' in data) || data.createdAtIso == null || (data.createdAtIso is string && data.createdAtIso.size() <= 60)) &&
+             (!('updatedAtIso' in data) || data.updatedAtIso == null || (data.updatedAtIso is string && data.updatedAtIso.size() <= 60));
     }
 
     // Bounded Cross-Database Deletion Tombstones Validation
@@ -222,6 +254,36 @@ service cloud.firestore {
                       (resource == null || resource.data.userId == request.auth.uid);
       }
 
+      // 1b-2. Cloud-Synchronized Long-Term User Memories
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(memoryId) &&
+                   (resource == null || resource.data.userId == request.auth.uid);
+        allow list: if isOwner(userId) && isValidId(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(memoryId) &&
+                      isValidUserMemory(incoming()) &&
+                      incoming().id == memoryId &&
+                      incoming().userId == userId &&
+                      incoming().createdAt == request.time &&
+                      incoming().updatedAt == request.time;
+
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(memoryId) &&
+                      resource != null && resource.data.userId == request.auth.uid &&
+                      isValidUserMemory(incoming()) &&
+                      incoming().userId == existing().userId &&
+                      incoming().id == existing().id &&
+                      incoming().createdAt == existing().createdAt &&
+                      (!('createdAtIso' in existing()) || incoming().createdAtIso == existing().createdAtIso) &&
+                      incoming().updatedAt == request.time &&
+                      incoming().diff(existing()).affectedKeys().hasOnly([
+                        'text', 'category', 'source', 'importance', 'confidence',
+                        'reinforcementCount', 'tags', 'lastMentionedAt', 'updatedAtIso', 'updatedAt'
+                      ]);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(memoryId) &&
+                      (resource == null || resource.data.userId == request.auth.uid);
+      }
+
       // 1c. Cross-Platform User Sync Settings & Tombstones (Single-doc owner access; list blocked)
       match /sync/{syncDocId} {
         allow get: if isOwner(userId) && isValidId(userId) && isValidId(syncDocId) &&
@@ -254,7 +316,9 @@ service cloud.firestore {
                             'customPrompt', 'theme', 'accentColor', 'darkMode', 'fontSize',
                             'enterToSend', 'webSearchDefault', 'homepageSuggestions',
                             'voiceEnabled', 'voicePersona', 'geminiVoice', 'voiceLanguage',
-                            'speechSpeed', 'saveChatHistory', 'memoryEnabled', 'updatedAt'
+                            'speechSpeed', 'saveChatHistory', 'memoryEnabled',
+                            'autoMemoryExtraction', 'userBio', 'responsePreferences',
+                            'memorySummary', 'memorySummaryUpdatedAt', 'updatedAt'
                           ])
                         ) ||
                         (

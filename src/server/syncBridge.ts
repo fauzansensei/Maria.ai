@@ -1301,6 +1301,11 @@ export async function pushSnapshotToDatabase(
     copyStr('speechSpeed', 20, ['0.75x', '1x', '1.25x', '1.5x']);
     copyBool('saveChatHistory');
     copyBool('memoryEnabled');
+    copyBool('autoMemoryExtraction');
+    copyStr('userBio', 2000);
+    copyStr('responsePreferences', 2000);
+    copyStr('memorySummary', 8000);
+    copyStr('memorySummaryUpdatedAt', 60);
 
     const keysChanged = Object.keys(allowedSettingsFields).filter(
       (k) => !existing.exists || existing.data?.[k] !== allowedSettingsFields[k]

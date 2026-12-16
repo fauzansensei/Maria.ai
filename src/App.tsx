@@ -337,6 +337,117 @@ function AppContent() {
     }
   };
 
+  const deepExtractInFlightRef = useRef<boolean>(false);
+  const lastDeepExtractAtRef = useRef<number>(0);
+  const newFactsSinceSummaryRef = useRef<number>(0);
+
+  const triggerDeepMemoryExtraction = (
+    userText: string,
+    assistantReply?: string,
+    recentHistoryTurns?: Array<{ role: string; content: string }>
+  ) => {
+    const latestSettings = settingsRef.current;
+    const cleanUserText = (userText || '').trim();
+    if (latestSettings.memoryEnabled === false || latestSettings.autoMemoryExtraction === false) {
+      return;
+    }
+    if (latestSettings.temporaryChat || latestSettings.saveChatHistory === false) {
+      return;
+    }
+
+    const hasExplicitMemoryCue =
+      /(?:tolong\s+ingat|ingat(?:kan)?\s+ya|inget(?:in)?\s+ya|catat\s+bahwa|jangan\s+lupa\s+bahwa|remember\s+that|don'?t\s+forget)/i.test(
+        cleanUserText
+      );
+    const hasPersonalSignal =
+      hasExplicitMemoryCue ||
+      /(?:saya|aku|gue|gw|nama|panggil|tinggal|domisili|asal|kerja|profesi|usaha|kuliah|jurusan|suka|prefer|favorit|proyek|project|aplikasi|website|target|tujuan|hobi|umur|ulang\s*tahun|keluarga|i\s+am|i'm|my\s+name|live\s+in|work\s+as)/i.test(
+        cleanUserText
+      );
+
+    if (!hasPersonalSignal || cleanUserText.length < 10) {
+      return;
+    }
+
+    const nowMs = Date.now();
+    if (!hasExplicitMemoryCue && nowMs - lastDeepExtractAtRef.current < 15_000) {
+      return;
+    }
+    if (deepExtractInFlightRef.current) return;
+
+    lastDeepExtractAtRef.current = nowMs;
+    deepExtractInFlightRef.current = true;
+    const existingSnapshot = userMemoryService
+      .getMemories()
+      .slice(0, 25)
+      .map((m) => ({
+        id: m.id,
+        text: m.text.slice(0, 180),
+        category: m.category,
+        importance: m.importance,
+      }));
+    const activeName = resolveUserAccountName(user, latestSettings);
+
+    authFetch('/api/memory-extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userMessage: cleanUserText.slice(0, 2400),
+        assistantReply: (assistantReply || '').slice(0, 1000),
+        recentHistory: (recentHistoryTurns || []).slice(-4).map((h) => ({
+          role: h.role,
+          content: String(h.content || '').slice(0, 260),
+        })),
+        existingMemories: existingSnapshot,
+        userName: activeName,
+        language: latestSettings.language || 'Indonesia',
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) return;
+        const outcome = userMemoryService.applyDeepExtractionResult({
+          newMemories: Array.isArray(data.newMemories) ? data.newMemories : [],
+          reinforceIds: Array.isArray(data.reinforceIds) ? data.reinforceIds : [],
+        });
+        newFactsSinceSummaryRef.current += outcome.addedCount + outcome.updatedCount;
+        if (newFactsSinceSummaryRef.current >= 3) {
+          newFactsSinceSummaryRef.current = 0;
+          const allMems = userMemoryService.getMemories();
+          authFetch('/api/memory-summary', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              memories: allMems.slice(0, 35).map((m) => ({ text: m.text.slice(0, 180), category: m.category })),
+              userName: activeName,
+              language: latestSettings.language || 'Indonesia',
+            }),
+          })
+            .then((sr) => (sr.ok ? sr.json() : null))
+            .then((sData) => {
+              if (!sData) return;
+              const sections = Array.isArray(sData.sections) ? sData.sections : undefined;
+              const summaryText =
+                typeof sData.summaryText === 'string' && sData.summaryText.trim()
+                  ? sData.summaryText.trim()
+                  : undefined;
+              if (sections || summaryText) {
+                handleUpdateSettings({
+                  ...(sections ? { memorySummarySections: sections } : {}),
+                  ...(summaryText ? { memorySummary: summaryText } : {}),
+                  memorySummaryUpdatedAt: new Date().toISOString(),
+                });
+              }
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        deepExtractInFlightRef.current = false;
+      });
+  };
+
   const resolvedPlanTier: 'free' | 'plus' | 'pro' | 'ultra' = (() => {
     if (!settings.isPlus) return 'free';
     if (settings.plusPlan === 'ultra' || settings.plusPlan === 'go') return 'ultra';
@@ -731,6 +842,67 @@ function AppContent() {
       unsubscribe();
     };
   }, [user]);
+
+  // 2a. Cloud-Synchronized User Long-Term Memories (Firestore <-> Local Memory Service)
+  useEffect(() => {
+    const uid = user?.uid;
+    if (!uid) {
+      userMemoryService.setCloudSyncAdapter(null);
+      return;
+    }
+
+    let active = true;
+    let hasDoneInitialMerge = false;
+    let unsubscribeMemories = () => {};
+
+    userMemoryService.setCloudSyncAdapter({
+      onUpsert: (memory) => {
+        getFirestoreService()
+          .then((fs) => fs.saveUserMemoryToCloud(uid, memory))
+          .catch(() => {});
+      },
+      onDelete: (memoryId) => {
+        getFirestoreService()
+          .then((fs) => fs.deleteUserMemoryFromCloud(uid, memoryId))
+          .catch(() => {});
+      },
+      onClear: () => {
+        getFirestoreService()
+          .then((fs) => fs.clearUserMemoriesFromCloud(uid))
+          .catch(() => {});
+      },
+    });
+
+    getFirestoreService()
+      .then((fs) => {
+        if (!active) return;
+        unsubscribeMemories = fs.subscribeUserMemories(
+          uid,
+          (cloudMemories) => {
+            if (!active) return;
+            const { localOnlyToPush } = userMemoryService.mergeFromCloud(cloudMemories);
+            if (!hasDoneInitialMerge) {
+              hasDoneInitialMerge = true;
+              if (localOnlyToPush.length > 0) {
+                fs.batchSyncUserMemoriesToCloud(uid, localOnlyToPush).catch(() => {});
+              }
+            }
+          },
+          (err) => {
+            console.warn('Cloud memories sync notice:', err);
+          }
+        );
+      })
+      .catch((err) => {
+        console.warn('Cloud memories init warning:', err);
+      });
+
+    return () => {
+      active = false;
+      userMemoryService.setCloudSyncAdapter(null);
+      unsubscribeMemories();
+    };
+  }, [user?.uid]);
 
   const handleLoadMoreConversations = async () => {
     if (!user?.uid || isLoadingMoreConversations || !convCursorRef.current) return;
@@ -1638,8 +1810,9 @@ function AppContent() {
 
     try {
       // Prepare conversation history up to the edited user message, preferring lightweight Gemini fileUris
-      let remainingEditMediaBudget = 8 * 1024 * 1024;
-      const boundedPrunedList = prunedList.slice(-24);
+      const editAdaptiveProfile = getAdaptiveProfile(networkSnapshot.mode);
+      let remainingEditMediaBudget = Math.max(1024 * 1024, editAdaptiveProfile.maxHistoryMediaBytes || 3 * 1024 * 1024);
+      const boundedPrunedList = prunedList.slice(-editAdaptiveProfile.maxHistoryTurns);
       const historyTurns = boundedPrunedList.map((m, idx) => {
         const isCurrentOrRecent = idx >= Math.max(0, boundedPrunedList.length - 3);
         return {
@@ -1762,7 +1935,13 @@ function AppContent() {
       const editDeviceTime = buildClientDeviceTime();
       const editUserName = resolveUserAccountName(user, settings);
       const editUserMemories =
-        settings.memoryEnabled !== false ? userMemoryService.getFormattedMemoryPrompt(editUserName) : '';
+        settings.memoryEnabled !== false
+          ? userMemoryService.getFormattedMemoryPrompt(editUserName, {
+              userBio: settings.userBio,
+              responsePreferences: settings.responsePreferences,
+              memorySummary: settings.memorySummary,
+            })
+          : '';
       const { buildActiveConnectorsPayload } = await getPluginsCatalog();
 
       // Resilient fetch with automatic retry for transient network reconnections
@@ -1788,6 +1967,7 @@ function AppContent() {
               userMemories: editUserMemories,
               userName: editUserName,
               activeConnectors: buildActiveConnectorsPayload(settings.enabledPlugins || []),
+              planTier: resolvedPlanTier,
             }),
           });
           if (response.ok) break;
@@ -2531,14 +2711,24 @@ function AppContent() {
       // Read device real-time clock, UTC offset, and timezone for accurate temporal responses
       const deviceTime = buildClientDeviceTime();
 
-      // Auto-extract personal facts and preferences to Maria's permanent memory (only if memoryEnabled & not temporaryChat)
+      // Auto-extract personal facts and preferences to Maria's permanent memory (only if memoryEnabled & autoMemoryExtraction & not temporaryChat)
       const isEphemeralSession = Boolean(settings.temporaryChat) || settings.saveChatHistory === false;
-      if (settings.memoryEnabled !== false && !isEphemeralSession) {
+      if (
+        settings.memoryEnabled !== false &&
+        settings.autoMemoryExtraction !== false &&
+        !isEphemeralSession
+      ) {
         userMemoryService.extractFromUserText(content);
       }
       const activeUserName = resolveUserAccountName(user, settings);
       const userMemories =
-        settings.memoryEnabled !== false ? userMemoryService.getFormattedMemoryPrompt(activeUserName) : '';
+        settings.memoryEnabled !== false
+          ? userMemoryService.getFormattedMemoryPrompt(activeUserName, {
+              userBio: settings.userBio,
+              responsePreferences: settings.responsePreferences,
+              memorySummary: settings.memorySummary,
+            })
+          : '';
       const effectiveWebSearch =
         webSearchEnabled &&
         (settings.enabledPlugins?.includes('google-search') ?? true) &&
@@ -2573,6 +2763,7 @@ function AppContent() {
             activeConnectors,
             autonomousMode: Boolean(settings.autonomousMode),
             networkMode: effectiveServerNetworkMode,
+            planTier: resolvedPlanTier,
           }),
         });
 
@@ -2752,6 +2943,10 @@ function AppContent() {
               });
             }
 
+            if (!isEphemeralSession) {
+              triggerDeepMemoryExtraction(safeContent, fullText, historyTurns);
+            }
+
             streamedSuccess = true;
             return;
           } else {
@@ -2856,6 +3051,7 @@ function AppContent() {
                 activeConnectors,
                 autonomousMode: Boolean(settings.autonomousMode),
                 networkMode: effectiveServerNetworkMode,
+                planTier: resolvedPlanTier,
               }),
             });
             if (response.ok || (response.status >= 400 && response.status < 500)) break;
@@ -2973,6 +3169,10 @@ function AppContent() {
               ttsModel: settings.ttsModel || 'gemini-3.8-flash-lite-tts',
             });
           }
+        }
+
+        if (!isEphemeralSession) {
+          triggerDeepMemoryExtraction(safeContent, modelMessageObj.content, historyTurns);
         }
       }
     } catch (err: any) {
@@ -3130,8 +3330,14 @@ function AppContent() {
       convId = await liveConvCreatePromiseRef.current;
     }
 
-    if (settings.memoryEnabled !== false && !isEphemeral && role === 'user') {
+    if (
+      settings.memoryEnabled !== false &&
+      settings.autoMemoryExtraction !== false &&
+      !isEphemeral &&
+      role === 'user'
+    ) {
       userMemoryService.extractFromUserText(cleanText);
+      triggerDeepMemoryExtraction(cleanText);
     }
 
     const liveMsgId =
@@ -3185,7 +3391,11 @@ function AppContent() {
   const activeLiveUserName = resolveUserAccountName(user, settings);
   const activeLiveMemories =
     settings.memoryEnabled !== false
-      ? userMemoryService.getFormattedMemoryPrompt(activeLiveUserName)
+      ? userMemoryService.getFormattedMemoryPrompt(activeLiveUserName, {
+          userBio: settings.userBio,
+          responsePreferences: settings.responsePreferences,
+          memorySummary: settings.memorySummary,
+        })
       : '';
 
   const isEnApp = settings.language === 'English';

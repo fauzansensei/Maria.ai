@@ -487,7 +487,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
             imageBase64: frame,
             imageMimeType: frame ? 'image/jpeg' : undefined,
             textPrompt: payload.textPrompt,
-            history: httpHistoryRef.current.slice(-8),
+            history: httpHistoryRef.current.slice(-6),
             voiceName: activeVoiceRef.current || cfg.voiceName || 'Aoede',
             customInstruction: cfg.customInstruction,
             userMemories: cfg.userMemories,

@@ -25,7 +25,7 @@ import {
   serverTimestamp as rtdbServerTimestamp,
 } from 'firebase/database';
 import { db, rtdb, auth, handleFirestoreError, OperationType } from './firebase.ts';
-import { Conversation, Message, AiMode, UserProfile, UserSettings } from '../types/index.ts';
+import { Conversation, Message, AiMode, UserProfile, UserSettings, UserMemory } from '../types/index.ts';
 import { LibraryItem, ArchivedMessageSnapshot } from './libraryStore.ts';
 
 // Truncate string cleanly so UTF-8 byte length never exceeds Firestore security rule .size() limits
@@ -1649,6 +1649,11 @@ export interface UserSyncSettingsPayload {
   speechSpeed?: '0.75x' | '1x' | '1.25x' | '1.5x';
   saveChatHistory?: boolean;
   memoryEnabled?: boolean;
+  autoMemoryExtraction?: boolean;
+  userBio?: string;
+  responsePreferences?: string;
+  memorySummary?: string;
+  memorySummaryUpdatedAt?: string;
   createdAt?: any;
   updatedAt?: any;
 }
@@ -1719,6 +1724,21 @@ function buildSyncSettingsPatch(settings: Partial<UserSettings>): Partial<UserSy
   if (typeof settings.memoryEnabled === 'boolean') {
     patch.memoryEnabled = settings.memoryEnabled;
   }
+  if (typeof settings.autoMemoryExtraction === 'boolean') {
+    patch.autoMemoryExtraction = settings.autoMemoryExtraction;
+  }
+  if (typeof settings.userBio === 'string') {
+    patch.userBio = truncateUtf8Bytes(settings.userBio.trim(), 1950);
+  }
+  if (typeof settings.responsePreferences === 'string') {
+    patch.responsePreferences = truncateUtf8Bytes(settings.responsePreferences.trim(), 1950);
+  }
+  if (typeof settings.memorySummary === 'string') {
+    patch.memorySummary = truncateUtf8Bytes(settings.memorySummary.trim(), 7800);
+  }
+  if (typeof settings.memorySummaryUpdatedAt === 'string' && settings.memorySummaryUpdatedAt.trim()) {
+    patch.memorySummaryUpdatedAt = truncateUtf8Bytes(settings.memorySummaryUpdatedAt.trim(), 58);
+  }
   return patch;
 }
 
@@ -1779,6 +1799,13 @@ export function subscribeUserSettingsSync(
       }
       if (typeof d.saveChatHistory === 'boolean') patch.saveChatHistory = d.saveChatHistory;
       if (typeof d.memoryEnabled === 'boolean') patch.memoryEnabled = d.memoryEnabled;
+      if (typeof d.autoMemoryExtraction === 'boolean') patch.autoMemoryExtraction = d.autoMemoryExtraction;
+      if (typeof d.userBio === 'string') patch.userBio = d.userBio;
+      if (typeof d.responsePreferences === 'string') patch.responsePreferences = d.responsePreferences;
+      if (typeof d.memorySummary === 'string') patch.memorySummary = d.memorySummary;
+      if (typeof d.memorySummaryUpdatedAt === 'string') {
+        patch.memorySummaryUpdatedAt = d.memorySummaryUpdatedAt;
+      }
 
       if (Object.keys(patch).length > 0) {
         onUpdate(patch, typeof d.source === 'string' ? d.source : 'backend');
@@ -1838,6 +1865,330 @@ export async function saveUserSettingsToCloud(
       handleFirestoreError(error, OperationType.UPDATE, docPath);
     } catch (handledErr) {
       console.warn('saveUserSettingsToCloud warning:', handledErr);
+    }
+  }
+}
+
+// ============================================================================
+// Cloud-Synchronized User Long-Term Memories (/users/{userId}/memories/{memoryId})
+// ============================================================================
+
+const VALID_MEMORY_CATEGORIES = new Set<UserMemory['category']>([
+  'personal',
+  'preferences',
+  'work',
+  'goals',
+  'other',
+]);
+
+function mapUserMemoryDoc(docSnap: QueryDocumentSnapshot<DocumentData>): UserMemory {
+  const d = docSnap.data() || {};
+  const rawCat = String(d.category || 'personal').toLowerCase() as UserMemory['category'];
+  const category: UserMemory['category'] = VALID_MEMORY_CATEGORIES.has(rawCat)
+    ? rawCat
+    : 'personal';
+  const updatedAtDate =
+    d.updatedAt && typeof d.updatedAt.toDate === 'function' ? d.updatedAt.toDate() : null;
+  const createdAtDate =
+    d.createdAt && typeof d.createdAt.toDate === 'function' ? d.createdAt.toDate() : null;
+  const timestamp =
+    (typeof d.updatedAtIso === 'string' && d.updatedAtIso) ||
+    (updatedAtDate ? updatedAtDate.toISOString() : '') ||
+    (typeof d.createdAtIso === 'string' && d.createdAtIso) ||
+    (createdAtDate ? createdAtDate.toISOString() : '') ||
+    new Date().toISOString();
+
+  return {
+    id: String(d.id || docSnap.id),
+    text: String(d.text || '').trim(),
+    category,
+    source: d.source === 'manual' ? 'manual' : 'auto',
+    timestamp,
+    updatedAtIso: typeof d.updatedAtIso === 'string' ? d.updatedAtIso : timestamp,
+    lastMentionedAt: typeof d.lastMentionedAt === 'string' ? d.lastMentionedAt : timestamp,
+    importance:
+      typeof d.importance === 'number'
+        ? Math.min(5, Math.max(1, Math.round(d.importance)))
+        : 3,
+    confidence:
+      typeof d.confidence === 'number'
+        ? Math.min(1, Math.max(0.1, d.confidence))
+        : 0.9,
+    reinforcementCount:
+      typeof d.reinforcementCount === 'number'
+        ? Math.min(1000, Math.max(1, Math.round(d.reinforcementCount)))
+        : 1,
+    tags: Array.isArray(d.tags)
+      ? d.tags.filter((t: unknown): t is string => typeof t === 'string' && t.trim().length > 0).slice(0, 8)
+      : undefined,
+  };
+}
+
+function buildUserMemoryPayloads(userId: string, memory: UserMemory) {
+  const safeId =
+    String(memory.id || '')
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 128) || generateId('mem');
+  const cleanText = truncateUtf8Bytes(String(memory.text || '').trim(), 960);
+  const category: UserMemory['category'] = VALID_MEMORY_CATEGORIES.has(memory.category)
+    ? memory.category
+    : 'personal';
+  const source: 'manual' | 'auto' = memory.source === 'manual' ? 'manual' : 'auto';
+  const importance = Math.min(5, Math.max(1, Math.round(Number(memory.importance ?? 3))));
+  const confidence = Math.min(1, Math.max(0.1, Number(memory.confidence ?? 0.9)));
+  const reinforcementCount = Math.min(
+    1000,
+    Math.max(1, Math.round(Number(memory.reinforcementCount ?? 1)))
+  );
+  const tags = Array.isArray(memory.tags)
+    ? memory.tags
+        .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+        .map((t) => truncateUtf8Bytes(t.trim().toLowerCase(), 30))
+        .slice(0, 8)
+    : [];
+  const nowIso = new Date().toISOString().slice(0, 58);
+  const createdAtIso = String(memory.timestamp || nowIso).slice(0, 58);
+  const updatedAtIso = String(memory.updatedAtIso || memory.timestamp || nowIso).slice(0, 58);
+  const lastMentionedAt = String(memory.lastMentionedAt || updatedAtIso).slice(0, 58);
+
+  const createPayload: Record<string, any> = {
+    id: safeId,
+    userId,
+    text: cleanText,
+    category,
+    source,
+    importance,
+    confidence,
+    reinforcementCount,
+    tags,
+    lastMentionedAt,
+    createdAtIso,
+    updatedAtIso,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const updatePayload: Record<string, any> = {
+    text: cleanText,
+    category,
+    source,
+    importance,
+    confidence,
+    reinforcementCount,
+    tags,
+    lastMentionedAt,
+    updatedAtIso,
+    updatedAt: serverTimestamp(),
+  };
+
+  return { safeId, cleanText, createPayload, updatePayload };
+}
+
+export function subscribeUserMemories(
+  userId: string,
+  onUpdate: (memories: UserMemory[]) => void,
+  onError?: (error: any) => void,
+  maxLimit: number = 100
+) {
+  if (!userId || !auth.currentUser?.uid || auth.currentUser.uid !== userId) {
+    return () => {};
+  }
+
+  const collPath = `users/${userId}/memories`;
+  const safeLimit = Math.min(150, Math.max(20, maxLimit));
+  let active = true;
+  let innerUnsub: (() => void) | null = null;
+
+  const attachListener = (ordered: boolean) => {
+    const q = ordered
+      ? query(
+          collection(db, 'users', userId, 'memories'),
+          where('userId', '==', userId),
+          orderBy('updatedAt', 'desc'),
+          limit(safeLimit)
+        )
+      : query(
+          collection(db, 'users', userId, 'memories'),
+          where('userId', '==', userId),
+          limit(safeLimit)
+        );
+
+    innerUnsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (!active) return;
+        const items = snapshot.docs
+          .map((d) => mapUserMemoryDoc(d))
+          .filter((m) => m.text.length > 0);
+        items.sort((a, b) =>
+          String(b.updatedAtIso || b.timestamp).localeCompare(String(a.updatedAtIso || a.timestamp))
+        );
+        onUpdate(items);
+      },
+      (error) => {
+        if (!active) return;
+        const errCode = String((error as any)?.code || '').toLowerCase();
+        if (ordered && errCode === 'failed-precondition') {
+          try {
+            innerUnsub?.();
+          } catch {}
+          attachListener(false);
+          return;
+        }
+        onError?.(error);
+        try {
+          handleFirestoreError(error, OperationType.LIST, collPath);
+        } catch (handledErr) {
+          console.warn('User memories subscription notice:', handledErr);
+        }
+      }
+    );
+  };
+
+  attachListener(true);
+
+  return () => {
+    active = false;
+    try {
+      innerUnsub?.();
+    } catch {}
+  };
+}
+
+export async function saveUserMemoryToCloud(
+  userId: string,
+  memory: UserMemory
+): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || effectiveUid !== userId) return;
+
+  const { safeId, cleanText, createPayload, updatePayload } = buildUserMemoryPayloads(userId, memory);
+  if (!cleanText || !isValidDocId(safeId)) return;
+
+  const docPath = `users/${userId}/memories/${safeId}`;
+  const docRef = doc(db, 'users', userId, 'memories', safeId);
+
+  try {
+    const existing = await getDoc(docRef);
+    if (existing.exists()) {
+      const d = existing.data() || {};
+      const existingTags = Array.isArray(d.tags) ? d.tags.join('|') : '';
+      const nextTags = Array.isArray(updatePayload.tags) ? updatePayload.tags.join('|') : '';
+      const hasChanges =
+        d.text !== updatePayload.text ||
+        d.category !== updatePayload.category ||
+        d.source !== updatePayload.source ||
+        Number(d.importance ?? 3) !== updatePayload.importance ||
+        Number(d.reinforcementCount ?? 1) !== updatePayload.reinforcementCount ||
+        existingTags !== nextTags ||
+        d.lastMentionedAt !== updatePayload.lastMentionedAt;
+      if (!hasChanges) return;
+      await updateDoc(docRef, updatePayload);
+    } else {
+      await setDoc(docRef, createPayload);
+    }
+  } catch (error) {
+    const errMessage = error instanceof Error ? error.message : String(error);
+    if (errMessage.includes('offline') || errMessage.includes('unavailable')) {
+      return;
+    }
+    try {
+      handleFirestoreError(error, OperationType.WRITE, docPath);
+    } catch (handledErr) {
+      console.warn('saveUserMemoryToCloud warning:', handledErr);
+    }
+  }
+}
+
+export async function batchSyncUserMemoriesToCloud(
+  userId: string,
+  memories: UserMemory[]
+): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || effectiveUid !== userId || memories.length === 0) return;
+
+  const collPath = `users/${userId}/memories`;
+  try {
+    const existingSnap = await getDocs(
+      query(collection(db, 'users', userId, 'memories'), where('userId', '==', userId), limit(150))
+    );
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    const toCreate = memories
+      .map((mem) => buildUserMemoryPayloads(userId, mem))
+      .filter((p) => p.cleanText.length > 0 && isValidDocId(p.safeId) && !existingIds.has(p.safeId));
+
+    for (let i = 0; i < toCreate.length; i += 350) {
+      const batch = writeBatch(db);
+      for (const item of toCreate.slice(i, i + 350)) {
+        batch.set(doc(db, 'users', userId, 'memories', item.safeId), item.createPayload);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    const errMessage = error instanceof Error ? error.message : String(error);
+    if (errMessage.includes('offline') || errMessage.includes('unavailable')) {
+      return;
+    }
+    try {
+      handleFirestoreError(error, OperationType.WRITE, collPath);
+    } catch (handledErr) {
+      console.warn('batchSyncUserMemoriesToCloud warning:', handledErr);
+    }
+  }
+}
+
+export async function deleteUserMemoryFromCloud(
+  userId: string,
+  memoryId: string
+): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || effectiveUid !== userId) return;
+
+  const safeId = String(memoryId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  if (!isValidDocId(safeId)) return;
+
+  const docPath = `users/${userId}/memories/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'memories', safeId));
+  } catch (error) {
+    const errMessage = error instanceof Error ? error.message : String(error);
+    if (errMessage.includes('offline') || errMessage.includes('unavailable')) {
+      return;
+    }
+    try {
+      handleFirestoreError(error, OperationType.DELETE, docPath);
+    } catch (handledErr) {
+      console.warn('deleteUserMemoryFromCloud warning:', handledErr);
+    }
+  }
+}
+
+export async function clearUserMemoriesFromCloud(userId: string): Promise<void> {
+  const effectiveUid = auth.currentUser?.uid;
+  if (!effectiveUid || effectiveUid !== userId) return;
+
+  const collPath = `users/${userId}/memories`;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'users', userId, 'memories'), where('userId', '==', userId), limit(200))
+    );
+    if (snap.empty) return;
+    for (let i = 0; i < snap.docs.length; i += 350) {
+      const batch = writeBatch(db);
+      for (const docItem of snap.docs.slice(i, i + 350)) {
+        batch.delete(docItem.ref);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    const errMessage = error instanceof Error ? error.message : String(error);
+    if (errMessage.includes('offline') || errMessage.includes('unavailable')) {
+      return;
+    }
+    try {
+      handleFirestoreError(error, OperationType.DELETE, collPath);
+    } catch (handledErr) {
+      console.warn('clearUserMemoriesFromCloud warning:', handledErr);
     }
   }
 }
