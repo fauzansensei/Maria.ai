@@ -90,6 +90,7 @@ interface SidebarProps {
   onCreateNotebook?: () => void;
   activeProjectName?: string | null;
   isPlus?: boolean;
+  plusPlan?: 'free' | 'plus' | 'pro' | 'ultra';
   onOpenPlusModal?: () => void;
   hasMoreConversations?: boolean;
   isLoadingMoreConversations?: boolean;
@@ -116,6 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
     onCreateNotebook,
     activeProjectName,
     isPlus = false,
+    plusPlan = 'free',
     onOpenPlusModal,
     hasMoreConversations = false,
     isLoadingMoreConversations = false,
@@ -769,7 +771,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                     onClick={onOpenPlusModal}
                     className="px-3 py-1 rounded-full bg-[var(--maria-accent,#2563eb)] [background-image:var(--maria-accent-fill,none)] hover:brightness-110 text-white text-[11px] font-semibold cursor-pointer"
                   >
-                    {isPlus ? 'VIP' : 'Upgrade'}
+                    {isPlus ? (plusPlan === 'ultra' ? 'ULTRA' : plusPlan === 'pro' ? 'PRO' : 'PLUS') : 'Upgrade'}
                   </button>
                 </div>
               </div>
@@ -812,7 +814,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
                   }`}
                 >
                   {isPlus && <Sparkles className="w-3 h-3" />}
-                  <span>{isPlus ? 'VIP' : 'Upgrade'}</span>
+                  <span>{isPlus ? (plusPlan === 'ultra' ? 'ULTRA' : plusPlan === 'pro' ? 'PRO' : 'PLUS') : 'Upgrade'}</span>
                 </button>
 
                 {/* Account Quick Menu Popover */}

@@ -2,33 +2,93 @@ import React, { useState, useEffect } from 'react';
 import {
   X,
   Check,
-  Sparkles,
+  Minus,
+  ArrowLeft,
   CheckCircle2,
-  HelpCircle,
-  Mail,
-  Home,
-  Shield,
-  Layers,
+  Telescope,
+  Info,
 } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext.tsx';
+
+export type MariaPlanTier = 'free' | 'plus' | 'pro' | 'ultra';
+export type ProMultiplier = 100 | 200 | 500;
 
 interface MariaPlusModalProps {
   isOpen: boolean;
   onClose: () => void;
   isPlus: boolean;
-  onTogglePlus: (active: boolean) => void;
+  currentPlan?: MariaPlanTier;
+  proMultiplier?: ProMultiplier;
+  onSelectPlan?: (plan: MariaPlanTier, proMultiplier?: ProMultiplier) => void;
+  onTogglePlus?: (active: boolean) => void;
 }
+
+const PRO_TIER_CONFIG: Record<
+  ProMultiplier,
+  {
+    priceIdr: string;
+    storageLabel: string;
+    responseLabelId: string;
+    responseLabelEn: string;
+    canvasLineId: string;
+    canvasLineEn: string;
+  }
+> = {
+  100: {
+    priceIdr: 'Rp 1.689.000',
+    storageLabel: '100 GB',
+    responseLabelId: 'Prioritas Tinggi · Jalur Cepat',
+    responseLabelEn: 'High Priority · Fast Lane',
+    canvasLineId: 'Kuota ekstra Canvas & Code, Gambar 4K, dan Proyek',
+    canvasLineEn: 'Extra quota for Canvas & Code, 4K Images, and Projects',
+  },
+  200: {
+    priceIdr: 'Rp 3.499.000',
+    storageLabel: '250 GB',
+    responseLabelId: 'Prioritas Sangat Tinggi · Latensi Rendah',
+    responseLabelEn: 'Very High Priority · Low Latency',
+    canvasLineId: 'Pemrosesan lebih cepat untuk Canvas & Code dan riset panjang',
+    canvasLineEn: 'Faster processing for Canvas & Code and deep research',
+  },
+  500: {
+    priceIdr: 'Rp 8.445.000',
+    storageLabel: '500 GB',
+    responseLabelId: 'Prioritas Tercepat · Kapasitas Penuh',
+    responseLabelEn: 'Fastest Priority · Full Capacity',
+    canvasLineId: 'Kecepatan & kuota maksimal Canvas & Code, Studio 4K, dan Audio',
+    canvasLineEn: 'Maximum speed & quota for Canvas & Code, 4K Studio, and Audio',
+  },
+};
 
 export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
   isOpen,
   onClose,
   isPlus,
+  currentPlan,
+  proMultiplier = 100,
+  onSelectPlan,
   onTogglePlus,
 }) => {
-  const [billedYearly, setBilledYearly] = useState(true);
-  const [activeNavTab, setActiveNavTab] = useState<'pricing' | 'faq' | 'contact'>('pricing');
-  const [justActivated, setJustActivated] = useState(false);
+  const { isEn } = useLanguage();
+  const [view, setView] = useState<'overview' | 'compare'>('overview');
+  const [selectedProTier, setSelectedProTier] = useState<ProMultiplier>(proMultiplier);
+  const [showLimitsInfo, setShowLimitsInfo] = useState(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<{
+    type: 'success' | 'info';
+    text: string;
+  } | null>(null);
 
-  // Close on ESC
+  const activeTier: MariaPlanTier = currentPlan || (isPlus ? 'plus' : 'free');
+
+  useEffect(() => {
+    if (isOpen) {
+      setView('overview');
+      setSelectedProTier(proMultiplier);
+      setShowLimitsInfo(false);
+      setFeedbackMsg(null);
+    }
+  }, [isOpen, proMultiplier]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) {
@@ -41,453 +101,774 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleActivatePlus = () => {
-    onTogglePlus(true);
-    setJustActivated(true);
-    setTimeout(() => {
-      setJustActivated(false);
-      onClose();
-    }, 1400);
+  const planDisplayName = (tier: MariaPlanTier, mult?: ProMultiplier) => {
+    if (tier === 'ultra') return 'Maria Ultra';
+    if (tier === 'plus') return 'Maria Plus';
+    if (tier === 'pro') return `Maria Pro ${mult || selectedProTier}`;
+    return isEn ? 'Free Plan' : 'Paket Gratis';
   };
 
-  const handleDeactivate = () => {
-    onTogglePlus(false);
-    onClose();
+  const applyPlan = (tier: MariaPlanTier, mult?: ProMultiplier) => {
+    if (onSelectPlan) {
+      onSelectPlan(tier, mult);
+    } else if (onTogglePlus) {
+      onTogglePlus(tier !== 'free');
+    }
+
+    const label = planDisplayName(tier, mult);
+    setFeedbackMsg({
+      type: 'success',
+      text:
+        tier === 'free'
+          ? isEn
+            ? 'Switched back to Free Plan.'
+            : 'Berhasil beralih ke Paket Gratis.'
+          : isEn
+            ? `${label} is now active on your account.`
+            : `${label} berhasil diaktifkan pada akun Anda.`,
+    });
+
+    setTimeout(() => {
+      setFeedbackMsg(null);
+      onClose();
+    }, 1150);
   };
+
+  const handleRestoreSubscription = () => {
+    try {
+      const raw = localStorage.getItem('maria_subscription_backup');
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          plan?: MariaPlanTier | 'go';
+          proMultiplier?: ProMultiplier;
+        };
+        if (parsed.plan && parsed.plan !== 'free') {
+          const normalizedPlan: MariaPlanTier = parsed.plan === 'go' ? 'ultra' : parsed.plan;
+          const restoredMult = parsed.proMultiplier || 100;
+          if (normalizedPlan === 'pro') {
+            setSelectedProTier(restoredMult);
+          }
+          if (onSelectPlan) {
+            onSelectPlan(normalizedPlan, restoredMult);
+          } else {
+            onTogglePlus?.(true);
+          }
+          setFeedbackMsg({
+            type: 'success',
+            text: isEn
+              ? `Restored subscription: ${planDisplayName(normalizedPlan, restoredMult)}.`
+              : `Langganan dipulihkan: ${planDisplayName(normalizedPlan, restoredMult)}.`,
+          });
+          return;
+        }
+      }
+    } catch {}
+
+    if (activeTier !== 'free') {
+      setFeedbackMsg({
+        type: 'success',
+        text: isEn
+          ? `Your ${planDisplayName(activeTier, proMultiplier)} subscription is already active.`
+          : `Langganan ${planDisplayName(activeTier, proMultiplier)} Anda sudah aktif.`,
+      });
+    } else {
+      setFeedbackMsg({
+        type: 'info',
+        text: isEn
+          ? 'No previous active subscription found on this device.'
+          : 'Tidak ditemukan langganan aktif sebelumnya di perangkat ini.',
+      });
+    }
+  };
+
+  const overviewRows = [
+    {
+      label: isEn ? 'Standard response (Gemini 3.1 Lite)' : 'Respon standar (Gemini 3.1 Lite)',
+      free: true,
+      plus: true,
+    },
+    {
+      label: isEn ? 'Deep response (Gemini 4 Hydrogen)' : 'Respon mendalam (Gemini 4 Hydrogen)',
+      free: false,
+      plus: true,
+    },
+    {
+      label: isEn ? 'Maria Live (Real-time Voice & Video)' : 'Maria Live (Suara & Video Real-time)',
+      free: false,
+      plus: true,
+    },
+    {
+      label: isEn ? 'Deep Research & Science Scout' : 'Deep Research & Science Scout',
+      free: false,
+      plus: true,
+    },
+    {
+      label: isEn ? '4K Image Studio & Music/Voice' : 'Studio Gambar 4K & Music/Voice',
+      free: false,
+      plus: true,
+    },
+    {
+      label: isEn ? 'Canvas & Code + Projects' : 'Canvas & Code + Proyek',
+      free: false,
+      plus: true,
+    },
+    {
+      label: isEn ? 'Auto Memory & Cloud Sync' : 'Memori Otomatis & Sinkronisasi Cloud',
+      free: false,
+      plus: true,
+    },
+    {
+      label: isEn ? '50 GB Storage & Exclusive Themes' : 'Penyimpanan 50 GB & Tema Eksklusif',
+      free: false,
+      plus: true,
+    },
+  ];
+
+  const activeProData = PRO_TIER_CONFIG[selectedProTier];
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Maria Pricing"
-      className="fixed inset-0 z-50 bg-slate-50/95 dark:bg-black/90 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto overflow-x-hidden p-3 sm:p-6 text-slate-900 dark:text-white select-none animate-in fade-in duration-100"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
+      aria-label={isEn ? 'Maria Plans' : 'Paket Maria AI'}
+      className="fixed inset-0 z-50 bg-white dark:bg-[#050507] text-slate-900 dark:text-white flex flex-col overflow-y-auto overflow-x-hidden select-none animate-in fade-in duration-150"
     >
-      {/* Top Floating Pill Navigation */}
-      <div className="sticky top-2 sm:top-4 z-30 mb-4 sm:mb-8 flex items-center justify-between w-auto max-w-full px-3 py-1.5 rounded-full bg-white/95 dark:bg-[#121318] border border-slate-200 dark:border-white/10 shadow-xl dark:shadow-2xl">
-        {/* Left Close Pill Button */}
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Tutup"
-          className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#1e2029] dark:hover:bg-[#2b2d3a] text-slate-600 hover:text-slate-900 dark:text-neutral-300 dark:hover:text-white flex items-center justify-center transition cursor-pointer"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-
-        {/* Center Nav Links */}
-        <div className="flex items-center gap-3 sm:gap-6 px-3 sm:px-5 text-xs font-medium text-slate-500 dark:text-neutral-400">
+      {/* Top Bar */}
+      {view === 'overview' ? (
+        <div className="sticky top-0 z-20 flex items-center justify-between px-4 sm:px-6 pt-3 pb-2 bg-white/85 dark:bg-[#050507]/85 backdrop-blur-md">
+          <div className="min-w-[44px]">
+            {activeTier !== 'free' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-500/15 border border-blue-200 dark:border-blue-500/30 text-blue-700 dark:text-blue-300 text-xs font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+                {planDisplayName(activeTier, proMultiplier)}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+            aria-label={isEn ? 'Close' : 'Tutup'}
+            className="min-h-[44px] min-w-[44px] rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#1a1b20] dark:hover:bg-[#262830] text-slate-700 dark:text-neutral-200 flex items-center justify-center transition cursor-pointer"
           >
-            Home
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveNavTab('pricing')}
-            className={`cursor-pointer transition ${
-              activeNavTab === 'pricing'
-                ? 'text-slate-950 dark:text-white font-semibold'
-                : 'hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Pricing
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveNavTab('faq')}
-            className={`cursor-pointer transition ${
-              activeNavTab === 'faq'
-                ? 'text-slate-950 dark:text-white font-semibold'
-                : 'hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            FAQ
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveNavTab('contact')}
-            className={`cursor-pointer transition ${
-              activeNavTab === 'contact'
-                ? 'text-slate-950 dark:text-white font-semibold'
-                : 'hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            Contact
+            <X className="w-5 h-5" />
           </button>
         </div>
+      ) : (
+        <div className="sticky top-0 z-20 flex items-center justify-between px-3 sm:px-6 py-2.5 bg-white/90 dark:bg-[#050507]/90 backdrop-blur-md border-b border-slate-200/80 dark:border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => {
+              setFeedbackMsg(null);
+              setView('overview');
+            }}
+            aria-label={isEn ? 'Back' : 'Kembali'}
+            className="min-h-[44px] min-w-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-neutral-200 flex items-center justify-center transition cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
 
-        {/* Right Download / Action Pill Button */}
-        <button
-          type="button"
-          onClick={handleActivatePlus}
-          className="px-3.5 sm:px-4 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-neutral-200 dark:text-black text-xs font-bold tracking-tight shadow-sm transition active:scale-95 cursor-pointer"
-        >
-          {isPlus ? 'PLUS Aktif' : 'Download'}
-        </button>
-      </div>
+          <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900 dark:text-white">
+            {isEn ? 'Compare Maria Plans' : 'Bandingkan Paket Maria'}
+          </h2>
 
-      {/* Main Container */}
-      <div className="relative w-full max-w-5xl flex flex-col items-center justify-center py-2 sm:py-6">
-        {/* Giant Watermark Typography: "Pricing" (Frosted behind cards) */}
-        <div className="pointer-events-none select-none absolute top-0 sm:top-2 left-1/2 -translate-x-1/2 flex items-center justify-center w-full z-0">
-          <h1 className="text-[72px] sm:text-[140px] md:text-[180px] font-black tracking-tight text-slate-900/15 dark:text-white/90 text-center leading-none">
-            Pricing
-          </h1>
-          {/* Frosted Blur Vignette over watermark */}
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-slate-50/40 to-slate-50 dark:via-black/40 dark:to-black pointer-events-none" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={isEn ? 'Close' : 'Tutup'}
+            className="min-h-[44px] min-w-[44px] rounded-full hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-neutral-200 flex items-center justify-center transition cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
+      )}
 
-        {/* Notification Alert if just activated */}
-        {justActivated && (
-          <div className="relative z-20 mb-6 p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-500/50 text-emerald-800 dark:text-emerald-200 flex items-center gap-3 shadow-2xl animate-in zoom-in-95">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <div className="text-xs sm:text-sm">
-              <span className="font-bold">Selamat! Maria PLUS Berhasil Diaktifkan.</span> Lencana PLUS kini aktif dan seluruh fitur premium telah terbuka.
-            </div>
+      {/* Feedback Banner */}
+      {feedbackMsg && (
+        <div className="w-full max-w-xl mx-auto px-4 pt-2 z-20">
+          <div
+            className={`px-4 py-3 rounded-2xl border flex items-center gap-2.5 text-xs sm:text-sm shadow-sm ${
+              feedbackMsg.type === 'success'
+                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+                : 'bg-slate-100 dark:bg-[#15171e] border-slate-200 dark:border-white/10 text-slate-700 dark:text-neutral-200'
+            }`}
+          >
+            {feedbackMsg.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            ) : (
+              <Info className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+            )}
+            <span className="font-medium">{feedbackMsg.text}</span>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* TAB CONTENT: FAQ VIEW */}
-        {activeNavTab === 'faq' && (
-          <div className="relative z-10 w-full max-w-2xl bg-white dark:bg-[#0f1015] border border-slate-200 dark:border-white/10 rounded-[28px] p-6 shadow-2xl space-y-4 my-6">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-                Pertanyaan Umum (FAQ)
-              </h2>
-              <button
-                onClick={() => setActiveNavTab('pricing')}
-                className="text-xs text-slate-500 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white underline cursor-pointer"
-              >
-                Kembali ke Pricing
-              </button>
-            </div>
-            <div className="space-y-3 text-xs sm:text-sm text-slate-600 dark:text-neutral-300">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/5">
-                <div className="font-semibold text-slate-900 dark:text-white">Apa itu Maria PLUS?</div>
-                <p className="text-slate-600 dark:text-neutral-400 text-xs mt-1">
-                  Maria PLUS adalah opsi berbayar yang membuka fitur mutakhir seperti Deep Research, Studio Musik & Suara AI, Studio Gambar 4K Gemini Nano, Canvas & Code Pro, serta respons server prioritas VIP.
-                </p>
+      {/* SCREEN 1: OVERVIEW ("Dapatkan Maria Plus") */}
+      {view === 'overview' && (
+        <div className="flex-1 w-full max-w-lg mx-auto px-4 sm:px-6 pt-2 pb-6 flex flex-col justify-between gap-6">
+          <div className="space-y-5">
+            {/* Sparkle Icon + Title */}
+            <div className="text-center space-y-2 pt-1">
+              <div className="flex items-center justify-center mb-3">
+                <svg
+                  className="w-11 h-11 text-[#2b7fff]"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path d="M10.5 2.25c.3-.85 1.5-.85 1.8 0l1.45 4.18a4.5 4.5 0 0 0 2.82 2.82l4.18 1.45c.85.3.85 1.5 0 1.8l-4.18 1.45a4.5 4.5 0 0 0-2.82 2.82l-1.45 4.18c-.3.85-1.5.85-1.8 0l-1.45-4.18a4.5 4.5 0 0 0-2.82-2.82L2.05 12.5c-.85-.3-.85-1.5 0-1.8l4.18-1.45a4.5 4.5 0 0 0 2.82-2.82L10.5 2.25Zm8.25 1.5c.2-.55.98-.55 1.18 0l.42 1.19c.2.55.63.98 1.18 1.18l1.19.42c.55.2.55.98 0 1.18l-1.19.42c-.55.2-.98.63-1.18 1.18l-.42 1.19c-.2.55-.98.55-1.18 0l-.42-1.19a1.8 1.8 0 0 0-1.18-1.18l-1.19-.42c-.55-.2-.55-.98 0-1.18l1.19-.42c.55-.2.98-.63 1.18-1.18l.42-1.19Z" />
+                </svg>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/5">
-                <div className="font-semibold text-slate-900 dark:text-white">Apakah saya bisa membatalkan kapan saja?</div>
-                <p className="text-slate-600 dark:text-neutral-400 text-xs mt-1">
-                  Ya, Anda dapat beralih kembali ke versi gratis kapan saja tanpa biaya penalti.
-                </p>
+              <h1 className="text-2xl sm:text-[28px] font-bold tracking-tight text-slate-950 dark:text-white">
+                {isEn ? 'Get Maria Plus' : 'Dapatkan Maria Plus'}
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-neutral-400 leading-relaxed">
+                {isEn
+                  ? 'Higher response quality, 50 GB storage, and full Maria AI creative studios'
+                  : 'Kualitas respon lebih tinggi, penyimpanan 50 GB, dan studio kreatif Maria AI'}
+              </p>
+            </div>
+
+            {/* Feature Comparison Card */}
+            <div className="rounded-2xl border border-slate-200 dark:border-white/[0.1] bg-slate-50/70 dark:bg-[#121318] overflow-hidden shadow-sm">
+              {/* Top Blue Promo Banner */}
+              <div className="bg-[#0b4784] dark:bg-[#0d4a88] px-4 py-2.5 flex items-center gap-2.5 text-[11.5px] sm:text-xs font-medium text-blue-50">
+                <Telescope className="w-4 h-4 text-blue-200 shrink-0" />
+                <span className="leading-snug">
+                  {isEn
+                    ? '3x higher Gemini 4 Hydrogen quota vs Free (512 MB → 50 GB storage)'
+                    : 'Kuota Gemini 4 Hydrogen 3x lebih besar & storage naik dari 512 MB ke 50 GB'}
+                </span>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.03] border border-slate-200 dark:border-white/5">
-                <div className="font-semibold text-slate-900 dark:text-white">Bagaimana metode pembayarannya?</div>
-                <p className="text-slate-600 dark:text-neutral-400 text-xs mt-1">
-                  Mendukung kartu kredit/debit, Google Play Billing, QRIS, GoPay, OVO, dan transfer bank lokal.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
 
-        {/* TAB CONTENT: CONTACT VIEW */}
-        {activeNavTab === 'contact' && (
-          <div className="relative z-10 w-full max-w-md bg-white dark:bg-[#0f1015] border border-slate-200 dark:border-white/10 rounded-[28px] p-6 shadow-2xl space-y-4 my-6 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-white/10 flex items-center justify-center mx-auto text-slate-800 dark:text-white">
-              <Mail className="w-6 h-6" />
-            </div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">Hubungi Tim Maria AI</h2>
-            <p className="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
-              Punya pertanyaan mengenai paket enterprise, lisensi institusi, atau integrasi kustom? Tim kami siap membantu Anda 24/7.
-            </p>
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-xs text-indigo-600 dark:text-indigo-300 font-mono">
-              support@maria-ai.studio
-            </div>
-            <button
-              onClick={() => setActiveNavTab('pricing')}
-              className="w-full py-2.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-black font-semibold text-xs dark:hover:bg-neutral-200 transition cursor-pointer"
-            >
-              Kembali ke Pilihan Paket
-            </button>
-          </div>
-        )}
-
-        {/* TAB CONTENT: PRICING 3 CARDS VIEW */}
-        {activeNavTab === 'pricing' && (
-          <>
-            {/* 3 Pricing Cards Grid */}
-            <div className="relative z-10 w-full grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 mt-16 sm:mt-24 px-1">
-              {/* CARD 1: Free Plan */}
-              <div className="flex flex-col justify-between p-6 sm:p-7 rounded-[28px] bg-white dark:bg-[#0c0d12] border border-slate-200 dark:border-white/10 shadow-xl dark:shadow-2xl hover:border-slate-300 dark:hover:border-white/20 transition-colors group">
-                <div>
-                  <div className="text-xs font-semibold text-slate-500 dark:text-neutral-400 tracking-tight">
-                    Free Plan
-                  </div>
-                  <div className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight mt-3 mb-6">
-                    Free
-                  </div>
-
-                  {/* Feature Check List */}
-                  <div className="space-y-3.5 text-xs text-slate-600 dark:text-neutral-300">
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">Chat</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">Memory standar terbatas</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">Upload gambar, video, doc, pdf, dll</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">Kapasitas storage 512 MB</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">Generate gambar</span>
-                    </div>
-                  </div>
+              {/* Comparison Table */}
+              <div className="px-4 sm:px-5 pt-4 pb-2">
+                <div className="grid grid-cols-[1fr_52px_52px] items-center pb-3 text-xs font-medium">
+                  <span className="text-slate-500 dark:text-neutral-400">
+                    {isEn ? 'Features' : 'Fitur'}
+                  </span>
+                  <span className="text-center text-slate-500 dark:text-neutral-400">
+                    {isEn ? 'Free' : 'Gratis'}
+                  </span>
+                  <span className="text-center font-semibold text-[#2b7fff]">
+                    Plus
+                  </span>
                 </div>
 
-                {/* CTA Button */}
-                <div className="mt-8 pt-4">
-                  {isPlus ? (
-                    <button
-                      type="button"
-                      onClick={handleDeactivate}
-                      className="w-full py-3 px-4 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#16171f] dark:hover:bg-[#222432] text-slate-700 hover:text-slate-950 dark:text-neutral-300 dark:hover:text-white border border-slate-200 dark:border-white/10 text-xs font-semibold tracking-tight transition active:scale-98 cursor-pointer"
+                <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                  {overviewRows.map((row) => (
+                    <div
+                      key={row.label}
+                      className="grid grid-cols-[1fr_52px_52px] items-center py-2.5 text-[13px]"
                     >
-                      Beralih ke Versi Gratis
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="w-full py-3 px-4 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#16171f] dark:hover:bg-[#222432] text-slate-700 hover:text-slate-950 dark:text-neutral-300 dark:hover:text-white border border-slate-200 dark:border-white/10 text-xs font-semibold tracking-tight transition active:scale-98 cursor-pointer"
-                    >
-                      Get Started
-                    </button>
+                      <span className="text-slate-800 dark:text-neutral-100 pr-2 leading-snug">
+                        {row.label}
+                      </span>
+                      <div className="flex items-center justify-center">
+                        {row.free ? (
+                          <Check className="w-4 h-4 text-slate-500 dark:text-neutral-400" strokeWidth={2.3} />
+                        ) : (
+                          <Minus className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-500" strokeWidth={2} />
+                        )}
+                      </div>
+                      <div className="flex items-center justify-center">
+                        <Check className="w-4 h-4 text-[#2b7fff]" strokeWidth={2.5} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Compare Plans Trigger */}
+                <div className="pt-2 pb-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFeedbackMsg(null);
+                      setView('compare');
+                    }}
+                    className="min-h-[44px] inline-flex items-center text-[13px] font-medium text-slate-800 hover:text-blue-600 dark:text-neutral-200 dark:hover:text-white underline underline-offset-4 decoration-slate-400 dark:decoration-neutral-500 cursor-pointer transition-colors"
+                  >
+                    {isEn ? 'Compare Plus, Pro & Ultra' : 'Bandingkan paket (Plus, Pro & Ultra)'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-center text-xs text-slate-500 dark:text-neutral-400 px-2">
+              {isEn
+                ? 'Need faster responses or up to 1 TB storage? Compare Pro and Ultra tiers.'
+                : 'Butuh respon prioritas lebih cepat atau penyimpanan hingga 1 TB? Cek paket Pro & Ultra.'}
+            </p>
+          </div>
+
+          {/* Bottom CTA Zone */}
+          <div className="pt-2 space-y-2.5 text-center">
+            {activeTier === 'plus' ? (
+              <button
+                type="button"
+                onClick={() => setView('compare')}
+                className="w-full h-12 rounded-full bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-neutral-200 dark:text-black font-semibold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] cursor-pointer shadow-sm"
+              >
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-600" />
+                <span>{isEn ? 'Maria Plus Active · Compare Tiers' : 'Maria Plus Aktif · Lihat Semua Paket'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => applyPlan('plus')}
+                className="w-full h-12 rounded-full bg-slate-950 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-neutral-200 dark:text-black font-semibold text-sm flex items-center justify-center transition active:scale-[0.98] cursor-pointer shadow-sm"
+              >
+                {isEn ? 'Upgrade to Plus' : 'Tingkatkan ke Plus'}
+              </button>
+            )}
+
+            <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+              {isEn
+                ? 'Auto-renews monthly. Cancel anytime.'
+                : 'Diperpanjang otomatis setiap bulan. Batalkan kapan saja.'}
+            </p>
+
+            <div className="flex items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={handleRestoreSubscription}
+                className="min-h-[44px] px-3 text-xs font-semibold text-slate-700 hover:text-slate-950 dark:text-neutral-200 dark:hover:text-white cursor-pointer transition-colors"
+              >
+                {isEn ? 'Restore subscription' : 'Pulihkan langganan'}
+              </button>
+              {activeTier !== 'free' && (
+                <button
+                  type="button"
+                  onClick={() => applyPlan('free')}
+                  className="min-h-[44px] px-3 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-neutral-400 dark:hover:text-neutral-200 cursor-pointer transition-colors"
+                >
+                  {isEn ? 'Switch to Free' : 'Beralih ke Gratis'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SCREEN 2: MULTI-TIER COMPARISON (Plus, Pro [100/200/500], Ultra) */}
+      {view === 'compare' && (
+        <div className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-col justify-between gap-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-5 items-stretch">
+            {/* PLAN 1: Maria Plus */}
+            <div
+              className={`rounded-2xl border p-5 sm:p-6 flex flex-col justify-between transition-colors ${
+                activeTier === 'plus'
+                  ? 'border-blue-500/70 bg-blue-50/40 dark:bg-[#131722] dark:border-blue-500/60'
+                  : 'border-slate-200 dark:border-white/[0.1] bg-slate-50/60 dark:bg-[#121317]'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
+                    Maria Plus
+                  </h3>
+                  {activeTier === 'plus' && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold uppercase tracking-wide">
+                      {isEn ? 'Active' : 'Aktif'}
+                    </span>
                   )}
                 </div>
-              </div>
+                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-neutral-400 mt-1 leading-relaxed">
+                  {isEn
+                    ? 'Balanced high-quality AI responses, 50 GB storage, and full creative studios'
+                    : 'Respon AI mendalam, penyimpanan 50 GB, dan seluruh studio kreatif'}
+                </p>
 
-              {/* CARD 2: Standard Plan (Middle Featured / Maria PLUS) */}
-              <div className="relative flex flex-col justify-between p-6 sm:p-7 rounded-[28px] bg-white dark:bg-[#0c0d12] border border-indigo-300 dark:border-white/20 shadow-2xl hover:border-indigo-400 dark:hover:border-white/40 transition-colors scale-[1.02] sm:scale-105 z-10 group">
-                {/* Popular Glow Indicator */}
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 text-white text-[10px] font-extrabold uppercase tracking-widest shadow-md">
-                  Most Popular
+                <div className="mt-4 mb-4 flex items-baseline gap-1">
+                  <span className="text-3xl font-bold tracking-tight tabular-nums text-slate-950 dark:text-white">
+                    Rp 299.000
+                  </span>
+                  <span className="text-xs font-medium text-slate-500 dark:text-neutral-400">
+                    /{isEn ? 'month' : 'bulan'}
+                  </span>
                 </div>
 
-                <div>
-                  <div className="text-xs font-semibold text-slate-500 dark:text-neutral-400 tracking-tight flex items-center justify-between">
-                    <span>Standard Plan</span>
-                    <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">Maria PLUS</span>
+                {/* Tier Quality Specs */}
+                <div className="mb-4 grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-[#191b22] border border-slate-200/80 dark:border-white/[0.06] text-[11.5px]">
+                  <div>
+                    <div className="text-slate-400 dark:text-neutral-500 font-medium">
+                      {isEn ? 'Response' : 'Kualitas Respon'}
+                    </div>
+                    <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {isEn ? 'Deep · 3x Quota' : 'Cerdas · Kuota 3x'}
+                    </div>
                   </div>
-                  <div className="flex items-baseline gap-1 mt-3 mb-6">
-                    <span className="text-3xl sm:text-4xl font-extrabold text-slate-950 dark:text-white tracking-tight">
-                      {billedYearly ? '$7.99' : '$9.99'}
-                    </span>
-                    <span className="text-sm font-medium text-slate-500 dark:text-neutral-400">/m</span>
-                  </div>
-
-                  {/* Feature Check List */}
-                  <div className="space-y-3.5 text-xs text-slate-700 dark:text-neutral-200">
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-indigo-50 dark:bg-[#1c1d25] border border-indigo-200 dark:border-white/20 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-indigo-600 dark:text-white" />
-                      </div>
-                      <span className="text-slate-900 dark:text-white font-medium">Unlimited transfers & queries</span>
+                  <div>
+                    <div className="text-slate-400 dark:text-neutral-500 font-medium">
+                      {isEn ? 'Storage' : 'Penyimpanan'}
                     </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-indigo-50 dark:bg-[#1c1d25] border border-indigo-200 dark:border-white/20 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-indigo-600 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-200">Deep Research & AI report export</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-indigo-50 dark:bg-[#1c1d25] border border-indigo-200 dark:border-white/20 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-indigo-600 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-200">Studio Gambar AI 4K & Audio Studio</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-indigo-50 dark:bg-[#1c1d25] border border-indigo-200 dark:border-white/20 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-indigo-600 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-200">Koleksi Warna Aksen Eksklusif (Aurora, Royal Gold, Jade)</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-indigo-50 dark:bg-[#1c1d25] border border-indigo-200 dark:border-white/20 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-indigo-600 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-200">Priority cloud sync &amp; advanced privacy controls</span>
+                    <div className="font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                      50 GB Cloud
                     </div>
                   </div>
                 </div>
 
-                {/* Featured Solid Pill Button */}
-                <div className="mt-8 pt-4">
-                  <button
-                    type="button"
-                    onClick={handleActivatePlus}
-                    className="w-full py-3 px-4 rounded-full bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-neutral-100 dark:text-black text-xs font-bold tracking-tight shadow-xl shadow-slate-900/15 dark:shadow-white/10 transition active:scale-98 cursor-pointer flex items-center justify-center gap-2"
-                  >
-                    {isPlus ? (
-                      <>
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-600" />
-                        <span>PLUS Sedang Aktif (VIP)</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5 text-white dark:text-black" />
-                        <span>Get Started</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {/* CARD 3: Pro Plan */}
-              <div className="flex flex-col justify-between p-6 sm:p-7 rounded-[28px] bg-white dark:bg-[#0c0d12] border border-slate-200 dark:border-white/10 shadow-xl dark:shadow-2xl hover:border-slate-300 dark:hover:border-white/20 transition-colors group">
-                <div>
-                  <div className="text-xs font-semibold text-slate-500 dark:text-neutral-400 tracking-tight">
-                    Pro Plan
-                  </div>
-                  <div className="flex items-baseline gap-1 mt-3 mb-6">
-                    <span className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                      {billedYearly ? '$15.99' : '$19.99'}
-                    </span>
-                    <span className="text-sm font-medium text-slate-500 dark:text-neutral-400">/m</span>
-                  </div>
-
-                  {/* Feature Check List */}
-                  <div className="space-y-3.5 text-xs text-slate-600 dark:text-neutral-300">
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">Unlimited transfers with priority processing</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">Comprehensive transaction analytics</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">24/7 priority support</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">Seluruh Warna Aksen Eksklusif &amp; Tema Flagship</span>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <div className="w-5 h-5 rounded-full bg-slate-100 dark:bg-[#1c1d25] border border-slate-200 dark:border-white/10 flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 text-slate-700 dark:text-white" />
-                      </div>
-                      <span className="text-slate-700 dark:text-neutral-300">Enhanced security features</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* CTA Button */}
-                <div className="mt-8 pt-4">
-                  <button
-                    type="button"
-                    onClick={handleActivatePlus}
-                    className="w-full py-3 px-4 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-[#16171f] dark:hover:bg-[#222432] text-slate-700 hover:text-slate-950 dark:text-neutral-300 dark:hover:text-white border border-slate-200 dark:border-white/10 text-xs font-semibold tracking-tight transition active:scale-98 cursor-pointer"
-                  >
-                    Get Started
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Controls */}
-            <div className="relative z-10 w-full flex flex-col sm:flex-row items-center justify-between gap-4 mt-8 pt-4 px-2">
-              {/* Billed Yearly Toggle */}
-              <div
-                onClick={() => setBilledYearly((prev) => !prev)}
-                className="flex items-center gap-3 cursor-pointer select-none group"
-              >
-                <div
-                  className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 ease-in-out ${
-                    billedYearly
-                      ? 'bg-slate-900 dark:bg-white'
-                      : 'bg-slate-300 dark:bg-neutral-800 border border-slate-300 dark:border-neutral-700'
+                <button
+                  type="button"
+                  onClick={() => applyPlan('plus')}
+                  className={`w-full h-11 rounded-full font-semibold text-xs sm:text-sm flex items-center justify-center transition active:scale-[0.98] cursor-pointer ${
+                    activeTier === 'plus'
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'bg-slate-950 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-neutral-200 dark:text-black'
                   }`}
                 >
-                  <div
-                    className={`w-5 h-5 rounded-full transition-transform duration-200 ease-in-out ${
-                      billedYearly
-                        ? 'translate-x-5 bg-white dark:bg-black'
-                        : 'translate-x-0 bg-white dark:bg-neutral-400'
-                    }`}
-                  />
-                </div>
-                <span className="text-xs font-medium text-slate-600 group-hover:text-slate-900 dark:text-neutral-300 dark:group-hover:text-white transition">
-                  Billed Yearly
-                </span>
-                {billedYearly && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                    Hemat 20%
-                  </span>
-                )}
-              </div>
+                  {activeTier === 'plus'
+                    ? isEn
+                      ? 'Current Plan (Plus)'
+                      : 'Paket Aktif (Plus)'
+                    : isEn
+                      ? 'Upgrade to Plus'
+                      : 'Upgrade ke Plus'}
+                </button>
 
-              {/* Center Plans Tab Pill with subtle connector lines */}
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-[1px] bg-slate-300 dark:bg-white/10" />
-                <div className="px-3 py-1 rounded-full bg-white dark:bg-[#14151b] border border-slate-200 dark:border-white/10 text-[10px] font-medium text-slate-500 dark:text-neutral-400">
-                  Plans
+                <div className="mt-5 pt-4 border-t border-slate-200/80 dark:border-white/[0.07]">
+                  <p className="text-xs font-medium text-slate-500 dark:text-neutral-400 mb-3">
+                    {isEn ? 'Everything in Free, plus:' : 'Semua manfaat paket Gratis, ditambah:'}
+                  </p>
+                  <ul className="space-y-2.5 text-[13px] text-slate-800 dark:text-neutral-200">
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? 'Gemini 4 Hydrogen & Auto Long-Term Memory'
+                          : 'Respon Gemini 4 Hydrogen & Memori Otomatis'}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? 'Deep Research, Science Scout, Music & Canvas Code'
+                          : 'Deep Research, Science Scout, Music & Canvas Code'}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? '4K Image Studio, Maria Live & Exclusive Themes'
+                          : 'Studio Gambar 4K, Maria Live & Tema Aksen Eksklusif'}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? '50 GB Web-Android Library & Media Sync'
+                          : 'Penyimpanan Pustaka & Sinkronisasi Cloud 50 GB'}
+                      </span>
+                    </li>
+                  </ul>
                 </div>
-                <div className="w-8 h-[1px] bg-slate-300 dark:bg-white/10" />
-              </div>
-
-              {/* Status info */}
-              <div className="text-[11px] text-slate-500 dark:text-neutral-400">
-                {isPlus ? (
-                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold">● Maria PLUS Aktif</span>
-                ) : (
-                  <span>Status: Paket Gratis</span>
-                )}
               </div>
             </div>
-          </>
-        )}
-      </div>
+
+            {/* PLAN 2: Maria Pro (with 100 | 200 | 500 segmented selector) */}
+            <div
+              className={`rounded-2xl border p-5 sm:p-6 flex flex-col justify-between transition-colors ${
+                activeTier === 'pro'
+                  ? 'border-blue-500/70 bg-blue-50/40 dark:bg-[#131722] dark:border-blue-500/60'
+                  : 'border-slate-200 dark:border-white/[0.1] bg-slate-50/60 dark:bg-[#121317]'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white truncate">
+                      Maria Pro
+                    </h3>
+                    {activeTier === 'pro' && proMultiplier === selectedProTier && (
+                      <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold uppercase tracking-wide shrink-0">
+                        {isEn ? 'Active' : 'Aktif'}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Interactive 100 | 200 | 500 Segmented Selector */}
+                  <div
+                    role="tablist"
+                    aria-label={isEn ? 'Pro Capacity Tier' : 'Tingkat Kapasitas Pro'}
+                    className="inline-flex items-center p-1 rounded-xl bg-slate-200/80 dark:bg-[#1b1d24] border border-slate-300/70 dark:border-white/[0.08] shrink-0"
+                  >
+                    {([100, 200, 500] as ProMultiplier[]).map((tierVal) => {
+                      const selected = selectedProTier === tierVal;
+                      return (
+                        <button
+                          key={tierVal}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          onClick={() => setSelectedProTier(tierVal)}
+                          className={`min-h-[32px] px-2.5 rounded-lg text-xs font-semibold tabular-nums transition-all cursor-pointer ${
+                            selected
+                              ? 'bg-white dark:bg-[#2c2f3a] text-slate-950 dark:text-white shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white'
+                          }`}
+                        >
+                          {tierVal}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-neutral-400 mt-1 leading-relaxed">
+                  {isEn
+                    ? 'High-priority reasoning, larger storage, and accelerated coding & research'
+                    : 'Prioritas respon tinggi, penyimpanan besar, dan akselerasi coding & riset'}
+                </p>
+
+                <div className="mt-4 mb-4 flex items-baseline gap-1">
+                  <span className="text-3xl font-bold tracking-tight tabular-nums text-slate-950 dark:text-white">
+                    {activeProData.priceIdr}
+                  </span>
+                  <span className="text-xs font-medium text-slate-500 dark:text-neutral-400">
+                    /{isEn ? 'month' : 'bulan'}
+                  </span>
+                </div>
+
+                {/* Tier Quality Specs (dynamic with 100 | 200 | 500) */}
+                <div className="mb-4 grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-[#191b22] border border-slate-200/80 dark:border-white/[0.06] text-[11.5px]">
+                  <div>
+                    <div className="text-slate-400 dark:text-neutral-500 font-medium">
+                      {isEn ? 'Response' : 'Kualitas Respon'}
+                    </div>
+                    <div className="font-semibold text-slate-900 dark:text-white mt-0.5 truncate">
+                      {isEn ? activeProData.responseLabelEn : activeProData.responseLabelId}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 dark:text-neutral-500 font-medium">
+                      {isEn ? 'Storage' : 'Penyimpanan'}
+                    </div>
+                    <div className="font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                      {activeProData.storageLabel} Cloud
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => applyPlan('pro', selectedProTier)}
+                  className={`w-full h-11 rounded-full font-semibold text-xs sm:text-sm flex items-center justify-center transition active:scale-[0.98] cursor-pointer ${
+                    activeTier === 'pro' && proMultiplier === selectedProTier
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'bg-slate-950 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-neutral-200 dark:text-black'
+                  }`}
+                >
+                  {activeTier === 'pro' && proMultiplier === selectedProTier
+                    ? isEn
+                      ? `Current Plan (Pro ${selectedProTier})`
+                      : `Paket Aktif (Pro ${selectedProTier})`
+                    : isEn
+                      ? `Upgrade to Pro ${selectedProTier}`
+                      : 'Tingkatkan ke Pro'}
+                </button>
+
+                <div className="mt-5 pt-4 border-t border-slate-200/80 dark:border-white/[0.07]">
+                  <p className="text-xs font-medium text-slate-500 dark:text-neutral-400 mb-3">
+                    {isEn ? 'Everything in Plus, as well as:' : 'Semua yang ada di Plus, ditambah:'}
+                  </p>
+                  <ul className="space-y-2.5 text-[13px] text-slate-800 dark:text-neutral-200">
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? 'Full-reasoning Gemini 4 Hydrogen & Science Scout priority'
+                          : 'Prioritas penuh Gemini 4 Hydrogen & Science Scout'}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? 'Uninterrupted Maria Live voice & video call sessions'
+                          : 'Sesi Maria Live (Suara & Video) prioritas bebas antrean'}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn ? activeProData.canvasLineEn : activeProData.canvasLineId}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? `${activeProData.storageLabel} Library, Video & File Cloud storage`
+                          : `Penyimpanan Pustaka, Video & Berkas ${activeProData.storageLabel}`}
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            {/* PLAN 3: Maria Ultra (Top Flagship Tier) */}
+            <div
+              className={`rounded-2xl border p-5 sm:p-6 flex flex-col justify-between transition-colors ${
+                activeTier === 'ultra'
+                  ? 'border-blue-500/70 bg-blue-50/40 dark:bg-[#131722] dark:border-blue-500/60'
+                  : 'border-slate-200 dark:border-white/[0.1] bg-slate-50/60 dark:bg-[#121317]'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
+                    Maria Ultra
+                  </h3>
+                  {activeTier === 'ultra' && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-blue-600 text-white text-[10px] font-bold uppercase tracking-wide">
+                      {isEn ? 'Active' : 'Aktif'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-neutral-400 mt-1 leading-relaxed">
+                  {isEn
+                    ? 'Peak response quality, dedicated zero-queue lane, and 1 TB cloud storage'
+                    : 'Kualitas respon puncak, jalur khusus tanpa antrean, dan storage 1 TB'}
+                </p>
+
+                <div className="mt-4 mb-4 flex items-baseline gap-1">
+                  <span className="text-3xl font-bold tracking-tight tabular-nums text-slate-950 dark:text-white">
+                    Rp 9.499.000
+                  </span>
+                  <span className="text-xs font-medium text-slate-500 dark:text-neutral-400">
+                    /{isEn ? 'month' : 'bulan'}
+                  </span>
+                </div>
+
+                {/* Tier Quality Specs */}
+                <div className="mb-4 grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-[#191b22] border border-slate-200/80 dark:border-white/[0.06] text-[11.5px]">
+                  <div>
+                    <div className="text-slate-400 dark:text-neutral-500 font-medium">
+                      {isEn ? 'Response' : 'Kualitas Respon'}
+                    </div>
+                    <div className="font-semibold text-slate-900 dark:text-white mt-0.5">
+                      {isEn ? 'Peak · Zero Queue' : 'Puncak · Tanpa Antrean'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-slate-400 dark:text-neutral-500 font-medium">
+                      {isEn ? 'Storage' : 'Penyimpanan'}
+                    </div>
+                    <div className="font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
+                      1 TB Cloud
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => applyPlan('ultra')}
+                  className={`w-full h-11 rounded-full font-semibold text-xs sm:text-sm flex items-center justify-center transition active:scale-[0.98] cursor-pointer ${
+                    activeTier === 'ultra'
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      : 'bg-slate-950 hover:bg-slate-800 text-white dark:bg-white dark:hover:bg-neutral-200 dark:text-black'
+                  }`}
+                >
+                  {activeTier === 'ultra'
+                    ? isEn
+                      ? 'Current Plan (Ultra)'
+                      : 'Paket Aktif (Ultra)'
+                    : isEn
+                      ? 'Upgrade to Ultra'
+                      : 'Upgrade ke Ultra'}
+                </button>
+
+                <div className="mt-5 pt-4 border-t border-slate-200/80 dark:border-white/[0.07]">
+                  <p className="text-xs font-medium text-slate-500 dark:text-neutral-400 mb-3">
+                    {isEn ? 'Everything in Pro, plus:' : 'Semua yang ada di Pro, ditambah:'}
+                  </p>
+                  <ul className="space-y-2.5 text-[13px] text-slate-800 dark:text-neutral-200">
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? 'Dedicated ultra-low latency Gemini 4 Hydrogen & maximum context'
+                          : 'Jalur khusus Gemini 4 Hydrogen latensi terendah & konteks maksimal'}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? 'Unlimited Maria Live HD, 4K Studio, Music & Deep Research'
+                          : 'Akses tertinggi Maria Live HD, Studio 4K, Music & Deep Research'}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? '1 TB Cloud storage, cross-device history & priority backup'
+                          : 'Penyimpanan Cloud 1 TB, riwayat penuh & backup prioritas'}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <Check className="w-4 h-4 text-[#2b7fff] shrink-0 mt-0.5" strokeWidth={2.5} />
+                      <span>
+                        {isEn
+                          ? 'Early access to upcoming Plugins, Connectors & security suite'
+                          : 'Akses awal Plugins/Konektor mendatang & perlindungan privasi penuh'}
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Footer Links & Limits Disclosure */}
+          <div className="pt-2 pb-4 flex flex-col items-center gap-2 text-center">
+            {showLimitsInfo && (
+              <div className="w-full max-w-3xl mb-2 p-4 rounded-2xl bg-slate-100 dark:bg-[#121318] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-600 dark:text-neutral-300 text-left space-y-1.5">
+                <div className="font-semibold text-slate-900 dark:text-white">
+                  {isEn ? 'Plan Quality, Response & Storage Breakdown' : 'Rincian Kualitas Respon, Fitur & Penyimpanan Tiap Paket'}
+                </div>
+                <p>
+                  {isEn
+                    ? 'Free: Gemini 3.1 Flash Lite standard responses, 512 MB storage. Plus: Gemini 4 Hydrogen (3x quota), 50 GB storage, Deep Research, Maria Live, 4K Studio, Music & Canvas. Pro (100/200/500): High-priority fast responses and 100 GB / 250 GB / 500 GB storage. Ultra: Peak zero-queue latency, 1 TB cloud storage, and earliest access to upcoming Plugins & Connectors.'
+                    : 'Gratis: respon standar Gemini 3.1 Flash Lite & penyimpanan 512 MB. Plus: Gemini 4 Hydrogen (kuota 3x), penyimpanan 50 GB, Deep Research, Maria Live, Studio 4K, Music & Canvas. Pro (100/200/500): respon prioritas tinggi dengan penyimpanan 100 GB / 250 GB / 500 GB. Ultra: kualitas respon puncak tanpa antrean, penyimpanan 1 TB, dan akses awal fitur serta Plugins/Konektor.'}
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={handleRestoreSubscription}
+                className="min-h-[44px] px-3 text-sm font-semibold text-slate-800 hover:text-slate-950 dark:text-neutral-100 dark:hover:text-white cursor-pointer transition-colors"
+              >
+                {isEn ? 'Restore subscription' : 'Pulihkan langganan'}
+              </button>
+
+              {activeTier !== 'free' && (
+                <button
+                  type="button"
+                  onClick={() => applyPlan('free')}
+                  className="min-h-[44px] px-3 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-neutral-400 dark:hover:text-white cursor-pointer transition-colors"
+                >
+                  {isEn ? 'Downgrade to Free' : 'Kembali ke Paket Gratis'}
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowLimitsInfo((prev) => !prev)}
+              className="min-h-[40px] px-3 text-xs text-slate-500 hover:text-slate-800 dark:text-neutral-400 dark:hover:text-neutral-200 underline underline-offset-4 cursor-pointer transition-colors"
+            >
+              {isEn ? 'Limits apply' : 'Batasan berlaku'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -4722,16 +4722,24 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                   <div className="py-3.5 flex items-center justify-between gap-4">
                     <div className="min-w-0">
                       <div className={titleCls}>
-                        {isEn ? 'Maria Subscription' : 'Langganan Maria PLUS'}
+                        {isEn ? 'Maria Subscription' : 'Langganan Paket Maria'}
                       </div>
                       <div className={descCls}>
                         {settings.isPlus
-                          ? isEn
-                            ? 'PLUS Active • Full access to Deep Research & Studio.'
-                            : 'PLUS Aktif • Akses penuh Deep Research, Musik & Gambar.'
+                          ? settings.plusPlan === 'ultra' || settings.plusPlan === 'go'
+                            ? isEn
+                              ? 'Maria Ultra Active • Peak response quality, zero queue & 1 TB storage.'
+                              : 'Maria Ultra Aktif • Kualitas respon tertinggi, bebas antrean & storage 1 TB.'
+                            : settings.plusPlan === 'pro'
+                              ? isEn
+                                ? `Maria Pro ${settings.proMultiplier || 100} Active • High-priority Gemini 4 Hydrogen, Maria Live & up to 500 GB storage.`
+                                : `Maria Pro ${settings.proMultiplier || 100} Aktif • Prioritas tinggi Gemini 4 Hydrogen, Maria Live & storage hingga 500 GB.`
+                              : isEn
+                                ? 'Maria Plus Active • Gemini 4 Hydrogen, Deep Research, 4K Studio & 50 GB storage.'
+                                : 'Maria Plus Aktif • Gemini 4 Hydrogen, Deep Research, Studio 4K & storage 50 GB.'
                           : isEn
-                            ? 'Free Tier • Upgrade for Deep Research & priority speed.'
-                            : 'Versi Gratis • Upgrade untuk Deep Research & prioritas.'}
+                            ? 'Free Tier • Standard response & 512 MB storage. Upgrade to Plus, Pro, or Ultra.'
+                            : 'Paket Gratis • Respon standar & storage 512 MB. Tingkatkan ke Plus, Pro, atau Ultra.'}
                       </div>
                     </div>
                     <button
@@ -4745,7 +4753,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                         settings.isPlus ? actionBtnCls : 'text-white'
                       }`}
                     >
-                      {settings.isPlus ? (isEn ? 'Manage' : 'Kelola') : isEn ? 'Upgrade PLUS' : 'Upgrade PLUS'}
+                      {settings.isPlus ? (isEn ? 'Manage' : 'Kelola') : isEn ? 'Upgrade' : 'Tingkatkan'}
                     </button>
                   </div>
                 </div>

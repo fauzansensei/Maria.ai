@@ -112,7 +112,8 @@ export interface UserSettings {
   dlpEnabled?: boolean;
   deepSearch?: boolean;
   isPlus?: boolean;
-  plusPlan?: "free" | "monthly" | "yearly";
+  plusPlan?: "free" | "plus" | "pro" | "ultra" | "go" | "monthly" | "yearly";
+  proMultiplier?: 100 | 200 | 500;
 }
 
 export interface MessageFile {

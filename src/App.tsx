@@ -337,11 +337,38 @@ function AppContent() {
     }
   };
 
-  const handleTogglePlus = (active: boolean) => {
+  const resolvedPlanTier: 'free' | 'plus' | 'pro' | 'ultra' = (() => {
+    if (!settings.isPlus) return 'free';
+    if (settings.plusPlan === 'ultra' || settings.plusPlan === 'go') return 'ultra';
+    if (settings.plusPlan === 'plus' || settings.plusPlan === 'pro') {
+      return settings.plusPlan;
+    }
+    return 'plus';
+  })();
+
+  const handleSelectPlan = (
+    plan: 'free' | 'plus' | 'pro' | 'ultra',
+    proMultiplier?: 100 | 200 | 500
+  ) => {
+    const active = plan !== 'free';
+    const nextMultiplier = proMultiplier || settingsRef.current.proMultiplier || 100;
+    if (active) {
+      try {
+        localStorage.setItem(
+          'maria_subscription_backup',
+          JSON.stringify({ plan, proMultiplier: nextMultiplier, updatedAt: Date.now() })
+        );
+      } catch {}
+    }
     handleUpdateSettings({
       isPlus: active,
-      plusPlan: active ? 'yearly' : 'free',
+      plusPlan: plan,
+      proMultiplier: nextMultiplier,
     });
+  };
+
+  const handleTogglePlus = (active: boolean) => {
+    handleSelectPlan(active ? 'plus' : 'free');
   };
 
   // Apply Accent Color & Speech Dictionary dynamically whenever settings change
@@ -3213,6 +3240,7 @@ function AppContent() {
             onCreateNotebook={handleCreateNotebookFromSidebar}
             activeProjectName={activeProject?.name || null}
             isPlus={Boolean(settings.isPlus)}
+            plusPlan={resolvedPlanTier}
             onOpenPlusModal={() => setIsPlusModalOpen(true)}
             hasMoreConversations={hasMoreConversations}
             isLoadingMoreConversations={isLoadingMoreConversations}
@@ -3258,6 +3286,7 @@ function AppContent() {
             onOpenMusicVoice={() => setIsMusicVoiceOpen(true)}
             onOpenCanvasCode={() => setIsCanvasCodeOpen(true)}
             isPlus={Boolean(settings.isPlus)}
+            plusPlan={resolvedPlanTier}
             onOpenPlusModal={() => setIsPlusModalOpen(true)}
             enterToSend={Boolean(settings.enterToSend)}
             voiceLanguage={settings.voiceLanguage || 'auto'}
@@ -3690,6 +3719,9 @@ function AppContent() {
             isOpen={isPlusModalOpen}
             onClose={() => setIsPlusModalOpen(false)}
             isPlus={Boolean(settings.isPlus)}
+            currentPlan={resolvedPlanTier}
+            proMultiplier={settings.proMultiplier || 100}
+            onSelectPlan={handleSelectPlan}
             onTogglePlus={handleTogglePlus}
           />
         </Suspense>

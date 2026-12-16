@@ -203,6 +203,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   sessionLockEnabled: false,
   isPlus: false,
   plusPlan: "free",
+  proMultiplier: 100,
 };
 
 export interface VoicePersonaOption {

@@ -72,6 +72,7 @@ interface ChatAreaProps {
   onOpenMusicVoice?: () => void;
   onOpenCanvasCode?: () => void;
   isPlus?: boolean;
+  plusPlan?: 'free' | 'plus' | 'pro' | 'ultra';
   onOpenPlusModal?: () => void;
   enterToSend?: boolean;
   voiceLanguage?: 'auto' | 'id-ID' | 'en-US';
@@ -128,6 +129,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   onOpenMusicVoice,
   onOpenCanvasCode,
   isPlus = false,
+  plusPlan = 'free',
   onOpenPlusModal,
   enterToSend = false,
   voiceLanguage = 'auto',
@@ -433,15 +435,20 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
                 Maria AI
               </span>
               {isPlus ? (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#6366f1] text-white text-[9px] font-extrabold tracking-wide uppercase shrink-0">
+                <button
+                  type="button"
+                  onClick={onOpenPlusModal}
+                  title={isEn ? 'Manage Maria Plan' : 'Kelola Paket Maria'}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#6366f1] hover:brightness-110 text-white text-[9px] font-extrabold tracking-wide uppercase shrink-0 cursor-pointer transition"
+                >
                   <Sparkles className="w-2.5 h-2.5 fill-white" />
-                  <span>PLUS</span>
-                </span>
+                  <span>{plusPlan === 'ultra' ? 'ULTRA' : plusPlan === 'pro' ? 'PRO' : 'PLUS'}</span>
+                </button>
               ) : (
                 <button
                   type="button"
                   onClick={onOpenPlusModal}
-                  title={isEn ? 'Upgrade to Maria PLUS' : 'Tingkatkan ke Maria PLUS'}
+                  title={isEn ? 'Upgrade Maria Plan' : 'Tingkatkan Paket Maria'}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50/80 dark:bg-indigo-500/15 hover:bg-indigo-100/90 dark:hover:bg-indigo-500/25 border border-indigo-200 dark:border-indigo-500/30 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold tracking-tight cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Sparkles className="w-2.5 h-2.5 text-indigo-600 dark:text-indigo-400 fill-current" />
