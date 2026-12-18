@@ -3,7 +3,7 @@ import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ThemeProvider, useThemeActions } from './context/ThemeContext.tsx';
 import { LanguageProvider } from './context/LanguageContext.tsx';
-import type { SidebarView } from './components/Sidebar.tsx';
+import { Sidebar, type SidebarView } from './components/Sidebar.tsx';
 import { ChatArea } from './components/ChatArea.tsx';
 import { registerMariaWebMcpTools } from './lib/webMcp.ts';
 import { analyzeMariaContext } from './lib/mariaContextAnalyzer.ts';
@@ -11,10 +11,6 @@ import type { GalleryImageRecord } from './components/ImagesArea.tsx';
 import { authFetch } from './lib/security.ts';
 
 import { lazyWithRetry } from './lib/lazyRetry.ts';
-
-const Sidebar = lazyWithRetry(() =>
-  import('./components/Sidebar.tsx').then((m) => ({ default: m.Sidebar }))
-);
 
 const LibraryArea = lazyWithRetry(() =>
   import('./components/LibraryArea.tsx').then((m) => ({ default: m.LibraryArea }))

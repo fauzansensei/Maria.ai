@@ -1,4 +1,5 @@
 import React from 'react';
+import { reloadFreshShell } from '../lib/lazyRetry.ts';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -27,17 +28,17 @@ export class ErrorBoundary extends React.Component<
   componentDidCatch(error: unknown, errorInfo: React.ErrorInfo) {
     console.error('Maria AI UI ErrorBoundary caught:', error, errorInfo);
     const msg = error instanceof Error ? error.message : String(error || '');
-    const isStaleHookBundle =
-      /Invalid hook call|Cannot read properties of null \(reading '(?:useState|useEffect|useMemo|useRef|useContext|useCallback)'\)/i.test(
+    const isStaleBundleError =
+      /Invalid hook call|Cannot read properties of null \(reading '(?:useState|useEffect|useMemo|useRef|useContext|useCallback)'\)|Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk \d+ failed/i.test(
         msg
       );
-    if (isStaleHookBundle && typeof window !== 'undefined') {
+    if (isStaleBundleError && typeof window !== 'undefined') {
       try {
         const key = 'maria_hook_reload_at';
         const lastReload = Number(sessionStorage.getItem(key) || '0');
         if (Date.now() - lastReload > 12000) {
           sessionStorage.setItem(key, String(Date.now()));
-          window.location.reload();
+          void reloadFreshShell();
         }
       } catch {}
     }
@@ -46,12 +47,15 @@ export class ErrorBoundary extends React.Component<
   private handleReload = () => {
     try {
       sessionStorage.removeItem('maria_chunk_reload_at');
+      sessionStorage.removeItem('maria_hook_reload_at');
     } catch {}
-    window.location.reload();
+    void reloadFreshShell();
   };
 
   private handleResetLocalCaches = () => {
     try {
+      sessionStorage.removeItem('maria_chunk_reload_at');
+      sessionStorage.removeItem('maria_hook_reload_at');
       const keysToRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -61,7 +65,7 @@ export class ErrorBoundary extends React.Component<
       }
       keysToRemove.forEach((k) => localStorage.removeItem(k));
     } catch {}
-    window.location.reload();
+    void reloadFreshShell();
   };
 
   render() {

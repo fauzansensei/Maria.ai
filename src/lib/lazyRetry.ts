@@ -1,9 +1,23 @@
 import React from 'react';
 
+export async function reloadFreshShell(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch {}
+  try {
+    await fetch(window.location.pathname || '/', { cache: 'reload' });
+  } catch {}
+  window.location.reload();
+}
+
 /**
  * Resilient React.lazy wrapper that retries transient dynamic import failures
  * (such as flaky mobile connections or dev-server restarts) and performs a
- * guarded single reload if a stale chunk hash fails after deployment.
+ * guarded cache-revalidating reload if a stale chunk hash fails after deployment.
  */
 export function lazyWithRetry<T extends React.ComponentType<any>>(
   importer: () => Promise<{ default: T }>,
@@ -28,7 +42,7 @@ export function lazyWithRetry<T extends React.ComponentType<any>>(
         const lastReload = Number(sessionStorage.getItem(key) || '0');
         if (Date.now() - lastReload > 12000) {
           sessionStorage.setItem(key, String(Date.now()));
-          window.location.reload();
+          await reloadFreshShell();
           return new Promise<{ default: T }>(() => {});
         }
       } catch {}
