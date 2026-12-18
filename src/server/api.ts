@@ -18,8 +18,11 @@ import { fetchProxiedImage, searchInformationalVisual } from './visualSearch.ts'
 import { parseSkillDocument } from '../lib/skillParser.ts';
 import {
   type AuthenticatedRequest,
+  createCyberShieldMiddleware,
   createSecurityMiddleware,
+  cyberDefense,
   evaluatePromptInjectionGuard,
+  extractClientIp,
   getServerGeminiApiKey,
   hashId,
   redactError,
@@ -91,6 +94,7 @@ apiApp.use((req, res, next) => {
 });
 apiApp.use(express.json({ limit: '35mb' }));
 apiApp.use(express.urlencoded({ extended: true, limit: '35mb' }));
+apiApp.use(createCyberShieldMiddleware());
 
 function readPublicFirebaseBridgeConfig() {
   const webCandidatePaths = [
@@ -298,6 +302,14 @@ apiRouter.get('/sdk/bridge-config', async (req: Request, res: Response) => {
   sendJson(res, 200, {
     ...readPublicFirebaseBridgeConfig(),
     ...(verified ? { caller: { verified: true, uid: verified.uid } } : {}),
+  });
+});
+
+// Anonymized Adaptive Cyber Defense Status Telemetry (Read-Only)
+apiRouter.get('/security/defense-status', createSecurityMiddleware('read'), (_req: AuthenticatedRequest, res: Response) => {
+  sendJson(res, 200, {
+    ok: true,
+    ...cyberDefense.getStatusSnapshot(),
   });
 });
 
@@ -541,13 +553,25 @@ apiRouter.post('/connectors/test', createSecurityMiddleware('tools'), async (req
     safeLog('connector_test', req.caller?.actorKey || 'anon', { ok: result.ok, mode: result.mode });
     sendJson(res, result.ok ? 200 : 400, result);
   } catch (err: any) {
-    safeLog('connector_test_error', req.caller?.actorKey || 'anon', { err: redactError(err) }, 'warn');
+    const cleanMsg = redactError(err, 'Gagal menguji koneksi endpoint.');
+    if (/privat|lokal|diblokir|protokol|kredensial/i.test(cleanMsg)) {
+      cyberDefense.recordIncident({
+        ip: extractClientIp(req),
+        actorKey: req.caller?.actorKey,
+        category: 'ssrf_probe',
+        severity: 22,
+        blocked: true,
+        path: req.path,
+        evidenceToken: 'connector_ssrf_probe',
+      });
+    }
+    safeLog('connector_test_error', req.caller?.actorKey || 'anon', { err: cleanMsg }, 'warn');
     sendJson(res, 400, {
       ok: false,
       mode: 'rest',
       latencyMs: 0,
       tools: [],
-      message: redactError(err, 'Gagal menguji koneksi endpoint.'),
+      message: cleanMsg,
     });
   }
 });
@@ -603,6 +627,15 @@ apiRouter.post('/upload-media/finalize', createSecurityMiddleware('media'), asyn
     safeBaseName
   );
   if (isBlockedExt) {
+    cyberDefense.recordIncident({
+      ip: extractClientIp(req),
+      actorKey: req.caller?.actorKey,
+      category: 'scanner_probe',
+      severity: 25,
+      blocked: true,
+      path: req.path,
+      evidenceToken: `blocked_ext:${path.extname(safeBaseName).toLowerCase()}`,
+    });
     sendJson(res, 403, { error: 'Jenis berkas ini tidak didukung untuk diunggah.' });
     return;
   }

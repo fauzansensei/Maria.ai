@@ -16,12 +16,11 @@ import {
 import { resolveAuthoritativeDeviceTime } from '../lib/timeUtils.ts';
 import {
   checkTierRateLimit,
-  flagInjection,
+  cyberDefense,
   redactError,
   safeHashId,
   safeLog,
   scrubModelOutput,
-  shouldBlockOnInjection,
   verifyFirebaseIdTokenString,
   wrapUntrusted,
 } from './security/index.ts';
@@ -455,11 +454,30 @@ export function attachLiveWebSocketServer(httpServer: Server) {
         ? fwd.split(',')[0].trim()
         : request?.socket?.remoteAddress || 'unknown';
     const ipHash = safeHashId(rawIp);
+
+    const qCheck = cyberDefense.isQuarantined(rawIp);
+    if (qCheck.quarantined) {
+      sendJson(clientWs, {
+        type: 'error',
+        error: `Koneksi ditangguhkan sementara oleh sistem keamanan. Coba lagi dalam ${qCheck.retryAfterSec} detik.`,
+      });
+      try {
+        clientWs.close(4003, 'Quarantined');
+      } catch {}
+      return;
+    }
+
     let sessionPromise: Promise<Session> | null = null;
     let activeSession: Session | null = null;
     let isClosing = false;
     let setupTimer: ReturnType<typeof setTimeout> | null = null;
     let latestDeviceTime: DeviceTimeInfo | undefined;
+    let latestCallerContext: { authenticated: boolean; uid: string | null; actorKey: string; ipHash: string } = {
+      authenticated: false,
+      uid: null,
+      actorKey: `g:${ipHash}`,
+      ipHash,
+    };
 
     const cleanup = () => {
       if (isClosing) return;
@@ -500,12 +518,22 @@ export function attachLiveWebSocketServer(httpServer: Server) {
 
       let actorKey = `g:${ipHash}`;
       let authenticated = false;
+      let verifiedUid: string | null = null;
       if (setup?.authToken && typeof setup.authToken === 'string') {
         try {
           const verified = await verifyFirebaseIdTokenString(setup.authToken);
           authenticated = true;
+          verifiedUid = verified.uid;
           actorKey = `u:${safeHashId(verified.uid)}`;
         } catch {
+          cyberDefense.recordIncident({
+            ip: rawIp,
+            category: 'auth_bruteforce',
+            severity: 14,
+            blocked: true,
+            path: '/api/live',
+            evidenceToken: 'ws_live_bad_token',
+          });
           sendJson(clientWs, { type: 'error', error: 'Sesi login tidak valid untuk Maria Live.' });
           cleanup();
           try {
@@ -515,11 +543,19 @@ export function attachLiveWebSocketServer(httpServer: Server) {
         }
       }
 
-      const rl = await checkTierRateLimit(
-        { authenticated, uid: authenticated ? actorKey : null, actorKey, ipHash },
-        'chat'
-      );
+      latestCallerContext = { authenticated, uid: verifiedUid, actorKey, ipHash };
+      const tierMult = cyberDefense.getRateLimitMultiplier(rawIp);
+      const rl = await checkTierRateLimit(latestCallerContext, 'chat', tierMult);
       if (!rl.allowed) {
+        cyberDefense.recordIncident({
+          ip: rawIp,
+          actorKey,
+          category: 'flood_anomaly',
+          severity: 12,
+          blocked: true,
+          path: '/api/live',
+          evidenceToken: 'ws_live_flood',
+        });
         safeLog('live_ws_rate_limited', actorKey, { retryAfterSec: rl.retryAfterSec }, 'warn');
         sendJson(clientWs, {
           type: 'error',
@@ -850,10 +886,26 @@ export function attachLiveWebSocketServer(httpServer: Server) {
     clientWs.on('message', (raw) => {
       if (isClosing) return;
 
+      const rawStr = raw.toString();
       let parsed: any;
       try {
-        parsed = JSON.parse(raw.toString());
+        parsed = JSON.parse(rawStr);
       } catch {
+        return;
+      }
+
+      const wsCheck = cyberDefense.inspectWsMessage({
+        ip: rawIp,
+        actorKey: latestCallerContext.actorKey,
+        rawText: rawStr,
+        payloadObj: parsed,
+        isConversational: parsed?.type === 'text' || parsed?.type === 'setup',
+      });
+      if (wsCheck.blocked) {
+        sendJson(clientWs, {
+          type: 'error',
+          error: wsCheck.reason || 'Permintaan ditolak oleh perlindungan keamanan Maria Live.',
+        });
         return;
       }
 
@@ -900,21 +952,17 @@ export function attachLiveWebSocketServer(httpServer: Server) {
             });
           } else if (parsed?.type === 'text' && typeof parsed.text === 'string' && parsed.text.trim()) {
             const trimmed = parsed.text.trim().slice(0, 6000);
-            const inj = flagInjection(trimmed);
-            if (inj.flagged) {
-              safeLog(
-                shouldBlockOnInjection() ? 'injection_blocked' : 'injection_flagged',
-                ipHash,
-                { rules: inj.matches.join(','), transport: 'live_ws' },
-                'warn'
-              );
-              if (shouldBlockOnInjection()) {
-                sendJson(clientWs, {
-                  type: 'error',
-                  error: 'Permintaan ditolak oleh filter keamanan.',
-                });
-                return;
-              }
+            const inj = cyberDefense.evaluateAdaptivePromptInjection({
+              ip: rawIp,
+              caller: latestCallerContext,
+              text: trimmed,
+            });
+            if (inj.blocked) {
+              sendJson(clientWs, {
+                type: 'error',
+                error: 'Permintaan ditolak oleh filter keamanan.',
+              });
+              return;
             }
             session.sendRealtimeInput({
               text: trimmed,

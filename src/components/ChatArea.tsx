@@ -94,6 +94,7 @@ interface ChatAreaProps {
   hasOlderMessages?: boolean;
   isLoadingOlderMessages?: boolean;
   onLoadOlderMessages?: () => void;
+  onOpenCookiePreferences?: () => void;
 }
 
 interface NotificationItem {
@@ -151,6 +152,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   hasOlderMessages = false,
   isLoadingOlderMessages = false,
   onLoadOlderMessages,
+  onOpenCookiePreferences,
 }) => {
   const { language, isEn } = useLanguage();
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -1002,6 +1004,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
             voiceLanguage={voiceLanguage}
             webSearchDefault={webSearchDefault}
             onStartLive={() => setIsLiveActive(true)}
+            onOpenCookiePreferences={onOpenCookiePreferences}
           />
         )}
       </div>

@@ -67,6 +67,7 @@ const MariaPlusModal = lazyWithRetry(() =>
 const MariaCompanionDock = lazyWithRetry(() =>
   import('./components/MariaCompanionDock.tsx').then((m) => ({ default: m.MariaCompanionDock }))
 );
+import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
 import { Conversation, Message, AiMode, UserSettings, MediaAttachment } from './types/index.ts';
 import { DEFAULT_SETTINGS, VOICE_PERSONAS, resolveEffectiveAccent } from './constants.ts';
 import { speechService } from './lib/speechService.ts';
@@ -218,6 +219,7 @@ function AppContent() {
   const [isScienceScoutOpen, setIsScienceScoutOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [is2FAOpen, setIs2FAOpen] = useState(false);
+  const [isCookiePrefsOpen, setIsCookiePrefsOpen] = useState(false);
   const [isImageStudioOpen, setIsImageStudioOpen] = useState(false);
   const [isMusicVoiceOpen, setIsMusicVoiceOpen] = useState(false);
   const [isCanvasCodeOpen, setIsCanvasCodeOpen] = useState(false);
@@ -3553,6 +3555,7 @@ function AppContent() {
             hasOlderMessages={hasOlderMessages}
             isLoadingOlderMessages={isLoadingOlderMessages}
             onLoadOlderMessages={handleLoadOlderMessages}
+            onOpenCookiePreferences={() => setIsCookiePrefsOpen(true)}
           />
         )}
 
@@ -3743,6 +3746,7 @@ function AppContent() {
             messages={messages}
             libraryItems={libraryItems}
             onDeleteLibraryItem={handleDeleteLibraryItem}
+            onOpenCookiePreferences={() => setIsCookiePrefsOpen(true)}
             onSendStorageItemsToChat={async (payload) => {
               setIsSettingsOpen(false);
               setActiveView('chat');
@@ -3970,6 +3974,13 @@ function AppContent() {
           )}
         </div>
       )}
+
+      {/* Cookie Consent Notice & Preferences Modal */}
+      <CookieConsentBanner
+        isPreferencesOpen={isCookiePrefsOpen}
+        onOpenPreferences={() => setIsCookiePrefsOpen(true)}
+        onClosePreferences={() => setIsCookiePrefsOpen(false)}
+      />
     </div>
     </LanguageProvider>
   );

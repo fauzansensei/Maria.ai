@@ -7,6 +7,16 @@ export const MICRO_COOKIE_KEYS = {
   AUDIO_READY: 'a', // '1' (1 byte)
 } as const;
 
+export function clearOptionalMicroCookies(): void {
+  if (typeof document === 'undefined') return;
+  try {
+    const keysToClear = [MICRO_COOKIE_KEYS.VERSION, MICRO_COOKIE_KEYS.THEME_FLAG, MICRO_COOKIE_KEYS.AUDIO_READY, 'c'];
+    for (const k of keysToClear) {
+      document.cookie = `${k}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax`;
+    }
+  } catch {}
+}
+
 /**
  * Clean up bloated cookies and enforce 1-byte micro cookies
  */
@@ -14,6 +24,17 @@ export function optimizeCookies(): void {
   if (typeof document === 'undefined') return;
 
   try {
+    try {
+      const consentRaw = localStorage.getItem('maria_cookie_consent_v1');
+      if (consentRaw) {
+        const parsed = JSON.parse(consentRaw);
+        if (parsed && parsed.performance === false) {
+          clearOptionalMicroCookies();
+          return;
+        }
+      }
+    } catch {}
+
     const rawCookies = document.cookie;
     if (!rawCookies) {
       // Set initial 1-byte marker cookie

@@ -2436,12 +2436,28 @@ export interface RtdbSyncPulse {
   updatedAt: number;
 }
 
+const rtdbDeniedUids = new Set<string>();
+
+function isRtdbPermissionDeniedError(err: unknown): boolean {
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  const code = String((err as any)?.code || '').toLowerCase();
+  return (
+    code.includes('permission_denied') ||
+    code.includes('permission-denied') ||
+    msg.includes('permission_denied') ||
+    msg.includes('permission denied') ||
+    msg.includes('izin ditolak') ||
+    msg.includes('client doesn\'t have permission') ||
+    msg.includes('tidak memiliki izin')
+  );
+}
+
 export async function publishRtdbSyncPulse(
   userId: string,
   params: { scopes: string[]; conversationId?: string }
 ): Promise<void> {
   const effectiveUid = auth.currentUser?.uid;
-  if (!rtdb || !effectiveUid || effectiveUid !== userId) return;
+  if (!rtdb || !effectiveUid || effectiveUid !== userId || rtdbDeniedUids.has(userId)) return;
 
   const cleanScopes = Array.isArray(params.scopes)
     ? params.scopes.filter((s) => typeof s === 'string' && s.length > 0).slice(0, 10)
@@ -2455,8 +2471,12 @@ export async function publishRtdbSyncPulse(
       updatedAt: rtdbServerTimestamp(),
     });
   } catch (err) {
-    // Non-fatal if RTDB security rules restrict client writes or offline
-    console.warn('RTDB sync pulse write notice:', err);
+    if (isRtdbPermissionDeniedError(err)) {
+      rtdbDeniedUids.add(userId);
+      return;
+    }
+    // Non-fatal if RTDB is offline or unavailable
+    console.info('RTDB sync pulse skipped:', (err as any)?.message || 'unavailable');
   }
 }
 
@@ -2465,18 +2485,21 @@ export function subscribeRtdbSyncPulse(
   onRemotePulse: (pulse: RtdbSyncPulse) => void
 ): () => void {
   const effectiveUid = auth.currentUser?.uid;
-  if (!rtdb || !effectiveUid || effectiveUid !== userId) {
+  if (!rtdb || !effectiveUid || effectiveUid !== userId || rtdbDeniedUids.has(userId)) {
     return () => {};
   }
 
   let initialized = false;
   let lastSeenUpdatedAt = 0;
+  let detached = false;
+  let unsub: (() => void) | null = null;
 
   try {
     const pulseRef = rtdbRef(rtdb, `maria_sync/${userId}/pulse`);
-    return onValue(
+    unsub = onValue(
       pulseRef,
       (snapshot) => {
+        if (detached) return;
         const val = snapshot.val();
         if (!val || typeof val !== 'object') {
           initialized = true;
@@ -2506,9 +2529,34 @@ export function subscribeRtdbSyncPulse(
         });
       },
       (err) => {
-        console.warn('RTDB sync pulse listener notice:', err);
+        if (isRtdbPermissionDeniedError(err)) {
+          rtdbDeniedUids.add(userId);
+          detached = true;
+          try {
+            unsub?.();
+          } catch {}
+          console.info(
+            'RTDB sync pulse menunggu aturan izin di Firebase Console; menggunakan WebSocket & Firestore real-time sync.'
+          );
+          return;
+        }
+        console.info('RTDB sync pulse notice:', (err as any)?.message || 'unavailable');
       }
     );
+
+    if (detached) {
+      try {
+        unsub?.();
+      } catch {}
+      return () => {};
+    }
+
+    return () => {
+      detached = true;
+      try {
+        unsub?.();
+      } catch {}
+    };
   } catch {
     return () => {};
   }

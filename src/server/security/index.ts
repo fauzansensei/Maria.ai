@@ -8,6 +8,7 @@ export * from './injection.ts';
 export * from './output.ts';
 export * from './ratelimit.ts';
 export * from './auth.ts';
+export * from './cyberDefense.ts';
 
 import {
   extractClientIp,
@@ -15,7 +16,7 @@ import {
   resolveCallerContext,
   type VerifiedCallerContext,
 } from './auth.ts';
-import { scanInput, shouldBlockOnInjection } from './injection.ts';
+import { cyberDefense } from './cyberDefense.ts';
 import { safeLog, securityLog } from './logger.ts';
 import { checkRateLimit, checkTierRateLimit, type RateLimitTier } from './ratelimit.ts';
 import { redactError } from './redact.ts';
@@ -23,11 +24,35 @@ import { redactError } from './redact.ts';
 export type AuthenticatedRequest = Request & { caller?: VerifiedCallerContext };
 
 /**
- * Dual-layer Express security middleware:
+ * Global pre-route cyber shield inspecting scanner traps, SQLi/NoSQLi, XSS,
+ * prototype pollution, path traversal, RCE, and active attacker quarantines.
+ */
+export function createCyberShieldMiddleware() {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const inspection = cyberDefense.inspectHttpRequest(req);
+    res.setHeader('X-Maria-Shield-Posture', inspection.posture);
+    if (inspection.blocked) {
+      if (inspection.retryAfterSec) {
+        res.setHeader('Retry-After', String(inspection.retryAfterSec));
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(inspection.statusCode || 403).json({
+        error: inspection.reason || 'Permintaan ditolak oleh sistem perlindungan siber Maria AI.',
+      });
+      return;
+    }
+    next();
+  };
+}
+
+/**
+ * Multi-layer Express security middleware:
  * 1) Strict response caching/sniffing headers
- * 2) Pre-auth IP flood rate limit
- * 3) Cryptographic Firebase ID token verification (UID strictly from token)
- * 4) Per-caller tiered rate limit
+ * 2) Adaptive cyber defense inspection & quarantine check
+ * 3) Adaptive IP flood rate limit (tightens under elevated/lockdown posture)
+ * 4) Cryptographic Firebase ID token verification (UID strictly from token)
+ * 5) Per-caller adaptive tiered rate limit + brute-force / flood strike learning
  */
 export function createSecurityMiddleware(tier: RateLimitTier, options?: { requireAuth?: boolean }) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -36,9 +61,31 @@ export function createSecurityMiddleware(tier: RateLimitTier, options?: { requir
 
     const rawIp = extractClientIp(req);
     try {
-      // Layer 1: IP flood protection prior to auth/payload work
-      const ipFlood = await checkRateLimit(rawIp, 'ip');
+      // Layer 0: Adaptive Cyber Attack & Quarantine Shield
+      const shield = cyberDefense.inspectHttpRequest(req);
+      res.setHeader('X-Maria-Shield-Posture', shield.posture);
+      if (shield.blocked) {
+        if (shield.retryAfterSec) {
+          res.setHeader('Retry-After', String(shield.retryAfterSec));
+        }
+        res.status(shield.statusCode || 403).json({
+          error: shield.reason || 'Permintaan ditolak oleh sistem perlindungan siber Maria AI.',
+        });
+        return;
+      }
+
+      // Layer 1: Adaptive IP flood protection prior to auth/payload work
+      const ipFlood = await checkRateLimit(rawIp, 'ip', shield.rateLimitMultiplier);
       if (!ipFlood.ok) {
+        cyberDefense.recordIncident({
+          ip: rawIp,
+          category: 'flood_anomaly',
+          severity: 12,
+          blocked: true,
+          path: req.path,
+          userAgent: String(req.headers['user-agent'] || ''),
+          evidenceToken: `ip_flood:${req.path}`,
+        });
         res.setHeader('Retry-After', String(ipFlood.retryAfter));
         securityLog('rate_limited', { ip: rawIp, detail: `ip:${req.path}` });
         res.status(429).json({
@@ -52,17 +99,37 @@ export function createSecurityMiddleware(tier: RateLimitTier, options?: { requir
       req.caller = caller;
 
       if (options?.requireAuth && !caller.authenticated) {
+        cyberDefense.recordIncident({
+          ip: rawIp,
+          actorKey: caller.actorKey,
+          category: 'auth_bruteforce',
+          severity: 8,
+          blocked: true,
+          path: req.path,
+          evidenceToken: `unauth:${req.path}`,
+        });
         securityLog('auth_failed', { ip: rawIp, detail: `auth_required:${req.path}` });
         res.status(401).json({ error: 'Silakan masuk dengan akun Google terlebih dahulu.' });
         return;
       }
 
-      // Layer 3: Per-caller tiered rate limit
-      const rl = await checkTierRateLimit(caller, tier);
+      // Layer 3: Adaptive per-caller tiered rate limit
+      const tierMult = cyberDefense.getRateLimitMultiplier(rawIp);
+      const rl = await checkTierRateLimit(caller, tier, tierMult);
       res.setHeader('X-RateLimit-Limit', String(rl.limit));
       res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
 
       if (!rl.allowed) {
+        cyberDefense.recordIncident({
+          ip: rawIp,
+          actorKey: caller.actorKey,
+          category: 'flood_anomaly',
+          severity: 10,
+          blocked: true,
+          path: req.path,
+          userAgent: String(req.headers['user-agent'] || ''),
+          evidenceToken: `tier_flood:${tier}:${req.path}`,
+        });
         res.setHeader('Retry-After', String(rl.retryAfterSec));
         securityLog('rate_limited', {
           uid: caller.uid || undefined,
@@ -78,6 +145,15 @@ export function createSecurityMiddleware(tier: RateLimitTier, options?: { requir
       next();
     } catch (err) {
       if (err instanceof InvalidAuthTokenError) {
+        cyberDefense.recordIncident({
+          ip: rawIp,
+          category: 'auth_bruteforce',
+          severity: 14,
+          blocked: true,
+          path: req.path,
+          userAgent: String(req.headers['user-agent'] || ''),
+          evidenceToken: `invalid_token:${req.path}`,
+        });
         securityLog('auth_failed', { ip: rawIp, detail: req.path });
         res.status(401).json({ error: err.message });
         return;
@@ -94,24 +170,24 @@ export function createSecurityMiddleware(tier: RateLimitTier, options?: { requir
 }
 
 /**
- * Evaluates chat input against NFKC + zero-width normalized injection rules.
- * Logs telemetry and enforces BLOCK_ON_INJECTION=true when enabled.
+ * Evaluates chat input against NFKC + zero-width normalized injection rules
+ * and adaptive learned payload signatures / attacker risk scores.
  */
 export function evaluatePromptInjectionGuard(
   req: AuthenticatedRequest,
   text: string
 ): { blocked: boolean; flagged: boolean; matches: string[] } {
-  const scan = scanInput(text);
-  if (!scan.flagged) {
-    return { blocked: false, flagged: false, matches: [] };
-  }
-  const block = shouldBlockOnInjection();
-  securityLog(block ? 'injection_blocked' : 'injection_flagged', {
-    uid: req.caller?.uid || undefined,
-    ip: extractClientIp(req),
-    detail: scan.matches.join(','),
+  const rawIp = extractClientIp(req);
+  const adaptive = cyberDefense.evaluateAdaptivePromptInjection({
+    ip: rawIp,
+    caller: req.caller,
+    text,
   });
-  return { blocked: block, flagged: true, matches: scan.matches };
+  return {
+    blocked: adaptive.blocked,
+    flagged: adaptive.flagged,
+    matches: adaptive.matches,
+  };
 }
 
 // ============================================================================

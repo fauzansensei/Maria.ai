@@ -104,6 +104,7 @@ interface SettingsDashboardProps {
     }>;
     memoryTexts: string[];
   }) => Promise<void> | void;
+  onOpenCookiePreferences?: () => void;
 }
 
 type TabType =
@@ -144,6 +145,7 @@ const getSearchIndex = (isEn: boolean): SettingSearchItem[] => [
   { id: 'memory-auto', title: isEn ? 'Automatic Context Memory' : 'Memori Konteks Otomatis', description: isEn ? 'Remember preferences across chats' : 'Ingat preferensi lintas percakapan', tab: 'memory', tabLabel: 'Memory', keywords: 'memory memori otomatis konteks' },
   { id: 'memory-notes', title: isEn ? 'Saved Personal Memories' : 'Catatan Memori Personal', description: isEn ? 'Add, inspect, or remove saved facts' : 'Kelola fakta dan catatan pribadi tersimpan', tab: 'memory', tabLabel: 'Memory', keywords: 'memory notes fakta catatan ringkasan' },
   { id: 'plugins', title: isEn ? 'Plugins & Connectors (Coming soon)' : 'Plugins & Konektor (Coming soon)', description: isEn ? 'AI engine connections & upcoming external connectors' : 'Koneksi mesin AI & konektor eksternal (segera hadir)', tab: 'connectors', tabLabel: 'Connectors', keywords: 'plugins konektor integrations coming soon' },
+  { id: 'cyber-shield', title: isEn ? 'Adaptive Cyber Shield (Self-Learning)' : 'Perisai Siber Adaptif (Belajar Otomatis)', description: isEn ? 'Live threat defense, auto-learned attack rules & quarantine' : 'Pertahanan serangan siber yang belajar & memperbarui aturan otomatis', tab: 'security', tabLabel: 'Security', keywords: 'cyber attack shield defense firewall belajar otomatis blokir' },
   { id: 'safety', title: isEn ? 'DLP & Content Safety' : 'Keamanan Konten & DLP Shield', description: isEn ? 'Mask credentials & reduce sensitive content' : 'Samarkan token sensitif & saring konten', tab: 'security', tabLabel: 'Security', keywords: 'dlp safety filter sensitif security' },
   { id: 'security-pin', title: isEn ? '2FA Security PIN & Session Lock' : 'PIN Keamanan 2FA & Kunci Sesi', description: isEn ? '6-digit PIN for destructive actions' : 'PIN 6-digit untuk tindakan sensitif', tab: 'security', tabLabel: 'Security', keywords: 'pin 2fa password lock keamanan' },
   { id: 'notifications', title: isEn ? 'Notification Preferences' : 'Preferensi Notifikasi', description: isEn ? 'Status, reminders, sound & in-app alerts' : 'Status chat, pengingat, suara & notifikasi', tab: 'notifications', tabLabel: 'Notifications', keywords: 'notifications notifikasi pengingat sound' },
@@ -151,6 +153,7 @@ const getSearchIndex = (isEn: boolean): SettingSearchItem[] => [
   { id: 'voice-dict', title: isEn ? 'Pronunciation Dictionary' : 'Kamus Pengucapan', description: isEn ? 'Custom pronunciation for acronyms/terms' : 'Atur pelafalan istilah khusus', tab: 'voice', tabLabel: 'Voice', keywords: 'dictionary kamus pengucapan' },
   { id: 'temp-chat', title: isEn ? 'Temporary Chat & History' : 'Riwayat & Obrolan Sementara', description: isEn ? 'Control saving or ephemeral chat mode' : 'Kontrol penyimpanan riwayat & mode sementara', tab: 'privacy', tabLabel: 'Data & Privacy', keywords: 'temporary chat sementara history riwayat' },
   { id: 'storage-export', title: isEn ? 'Storage Cache & Export JSON' : 'Cache Penyimpanan & Ekspor JSON', description: isEn ? 'Clear local cache or download data backup' : 'Bersihkan cache lokal atau ekspor backup JSON', tab: 'privacy', tabLabel: 'Data & Privacy', keywords: 'cache export json delete hapus' },
+  { id: 'cookie-prefs', title: isEn ? 'Cookie & Privacy Choices' : 'Preferensi Cookie & Privasi', description: isEn ? 'Accept, reject, or customize optional cookie categories' : 'Terima, tolak, atau atur kategori cookie opsional', tab: 'privacy', tabLabel: 'Data & Privacy', keywords: 'cookie cookies policy privasi preferensi pilihan' },
   { id: 'storage-files', title: isEn ? 'Memory Files & Documents (PDF, DOC)' : 'File Memory & Dokumen (PDF, DOC, dll)', description: isEn ? 'Inspect, download, upload, or delete memory & document files' : 'Kelola file dokumen (PDF, DOC, TXT) dan file memori tersimpan', tab: 'storage', tabLabel: 'Storage', keywords: 'storage memory file dokumen pdf doc docx xls ppt txt csv json backup impor ekspor penyimpanan' },
   { id: 'storage-media', title: isEn ? 'Uploaded Images & Videos Storage' : 'Data Upload Image & Video', description: isEn ? 'Browse, preview, download, or free space from uploaded media' : 'Kelola berkas gambar dan video yang pernah diunggah', tab: 'storage', tabLabel: 'Storage', keywords: 'storage upload image video foto media cache indexeddb penyimpanan' },
   { id: 'account', title: isEn ? 'Account, Usage & Maria PLUS' : 'Akun, Kuota & Maria PLUS', description: isEn ? 'Profile, model routing, and subscription' : 'Profil Google, status model, dan langganan', tab: 'account', tabLabel: 'Account', keywords: 'account akun usage kuota plus upgrade google' },
@@ -213,6 +216,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
   libraryItems = [],
   onDeleteLibraryItem,
   onSendStorageItemsToChat,
+  onOpenCookiePreferences,
 }) => {
   const { user, signIn, signOut } = useAuth();
   const { theme, isDark, setTheme, toggleTheme } = useTheme();
@@ -242,6 +246,52 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
   const [pinDraft, setPinDraft] = useState('');
   const [pinFeedback, setPinFeedback] = useState<string | null>(null);
   const [showPinEditor, setShowPinEditor] = useState(false);
+
+  const [cyberDefenseStatus, setCyberDefenseStatus] = useState<{
+    autoUpdateEnabled: boolean;
+    posture: 'normal' | 'elevated' | 'lockdown';
+    rateLimitMultiplier: number;
+    policyVersion: number;
+    totalThreatsBlocked: number;
+    totalIncidentsLearned: number;
+    activeQuarantines: number;
+    learnedRulesCount: number;
+    lastEvolvedAt: number | null;
+    categoryCounts: Record<string, number>;
+    recentLearnedRules: Array<{
+      id: string;
+      kind: string;
+      pattern: string;
+      category: string;
+      hits: number;
+      autoBlock: boolean;
+      lastMatchedAt: number;
+    }>;
+  } | null>(null);
+  const [isLoadingCyberStatus, setIsLoadingCyberStatus] = useState(false);
+
+  const fetchCyberDefenseStatus = async () => {
+    setIsLoadingCyberStatus(true);
+    try {
+      const res = await authFetch('/api/security/defense-status');
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.ok) {
+          setCyberDefenseStatus(data);
+        }
+      }
+    } catch {
+      // Non-fatal UI telemetry fetch
+    } finally {
+      setIsLoadingCyberStatus(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen && activeTab === 'security') {
+      void fetchCyberDefenseStatus();
+    }
+  }, [isOpen, activeTab]);
 
   const [storageRefreshTick, setStorageRefreshTick] = useState(0);
   const [cacheNotice, setCacheNotice] = useState<string | null>(null);
@@ -3127,6 +3177,140 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
               {/* TAB 5: SECURITY */}
               {activeTab === 'security' && (
                 <div className={`divide-y ${isDark ? 'divide-[#212333]' : 'divide-slate-100'}`}>
+                  <div className="pb-4 pt-1">
+                    <div
+                      className={`rounded-2xl border p-4 space-y-3 ${
+                        isDark ? 'bg-[#151722] border-[#25283a]' : 'bg-slate-50/80 border-slate-200'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div
+                            className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5"
+                            style={{ backgroundColor: `${activeAccentHex}20`, color: activeAccentHex }}
+                          >
+                            <Shield className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={titleCls}>
+                                {isEn ? 'Maria Adaptive Cyber Shield' : 'Perisai Siber Adaptif Maria'}
+                              </span>
+                              <span
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                                  cyberDefenseStatus?.posture === 'lockdown'
+                                    ? 'bg-red-500/15 text-red-400 border-red-500/30'
+                                    : cyberDefenseStatus?.posture === 'elevated'
+                                      ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                                      : 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+                                }`}
+                              >
+                                {cyberDefenseStatus?.posture === 'lockdown'
+                                  ? isEn ? 'Strict Defense' : 'Pertahanan Ketat'
+                                  : cyberDefenseStatus?.posture === 'elevated'
+                                    ? isEn ? 'Elevated Alert' : 'Siaga Tinggi'
+                                    : isEn ? 'Active & Learning' : 'Aktif & Belajar Otomatis'}
+                              </span>
+                            </div>
+                            <p className={`${descCls} mt-0.5`}>
+                              {isEn
+                                ? 'Continuously analyzes attack patterns, updates defense rules automatically, and isolates repeat threats.'
+                                : 'Menganalisis pola serangan siber secara real-time, memperbarui aturan keamanan otomatis, dan mengisolasi pengganggu berulang.'}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void fetchCyberDefenseStatus()}
+                          disabled={isLoadingCyberStatus}
+                          className={`${actionBtnCls} shrink-0 flex items-center gap-1.5`}
+                        >
+                          {isLoadingCyberStatus ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3 h-3" />
+                          )}
+                          <span>{isEn ? 'Refresh' : 'Perbarui'}</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className={`rounded-xl p-2.5 border ${isDark ? 'bg-[#10121b] border-[#222536]' : 'bg-white border-slate-200'}`}>
+                          <div className={`text-[10px] ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                            {isEn ? 'Threats Blocked' : 'Serangan Diblokir'}
+                          </div>
+                          <div className={`text-sm font-bold mt-0.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            {cyberDefenseStatus ? cyberDefenseStatus.totalThreatsBlocked : '—'}
+                          </div>
+                        </div>
+                        <div className={`rounded-xl p-2.5 border ${isDark ? 'bg-[#10121b] border-[#222536]' : 'bg-white border-slate-200'}`}>
+                          <div className={`text-[10px] ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                            {isEn ? 'Auto-Learned Rules' : 'Aturan Dipelajari'}
+                          </div>
+                          <div className={`text-sm font-bold mt-0.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            {cyberDefenseStatus ? cyberDefenseStatus.learnedRulesCount : '—'}
+                          </div>
+                        </div>
+                        <div className={`rounded-xl p-2.5 border ${isDark ? 'bg-[#10121b] border-[#222536]' : 'bg-white border-slate-200'}`}>
+                          <div className={`text-[10px] ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                            {isEn ? 'Active Isolations' : 'Karantina Aktif'}
+                          </div>
+                          <div className={`text-sm font-bold mt-0.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            {cyberDefenseStatus ? cyberDefenseStatus.activeQuarantines : '—'}
+                          </div>
+                        </div>
+                        <div className={`rounded-xl p-2.5 border ${isDark ? 'bg-[#10121b] border-[#222536]' : 'bg-white border-slate-200'}`}>
+                          <div className={`text-[10px] ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                            {isEn ? 'Defense Version' : 'Versi Kebijakan'}
+                          </div>
+                          <div className={`text-sm font-bold mt-0.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            {cyberDefenseStatus ? `v${cyberDefenseStatus.policyVersion}` : '—'}
+                          </div>
+                        </div>
+                      </div>
+
+                      {cyberDefenseStatus && (
+                        <div className={`text-[11px] flex flex-wrap items-center justify-between gap-2 pt-0.5 ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                          <span>
+                            {isEn ? 'Protected vectors:' : 'Lapisan aktif:'}{' '}
+                            {isEn
+                              ? 'Query & data injection, script tampering, automated scanners, brute-force & traffic floods'
+                              : 'Injeksi kueri & skrip berbahaya, pemindai otomatis, brute-force token, & lonjakan trafik'}
+                          </span>
+                          {cyberDefenseStatus.lastEvolvedAt && (
+                            <span>
+                              {isEn ? 'Last updated:' : 'Pembaruan terakhir:'}{' '}
+                              {new Date(cyberDefenseStatus.lastEvolvedAt).toLocaleTimeString()}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {cyberDefenseStatus && cyberDefenseStatus.recentLearnedRules.length > 0 && (
+                        <div className={`pt-2 border-t space-y-1.5 ${isDark ? 'border-[#232638]' : 'border-slate-200'}`}>
+                          <div className={`text-[10px] font-semibold uppercase tracking-wide ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                            {isEn ? 'Recently Auto-Updated Signatures' : 'Aturan Terbaru Hasil Pembelajaran Otomatis'}
+                          </div>
+                          <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
+                            {cyberDefenseStatus.recentLearnedRules.slice(0, 4).map((rule) => (
+                              <div
+                                key={rule.id}
+                                className={`flex items-center justify-between gap-2 text-[11px] px-2.5 py-1.5 rounded-lg ${
+                                  isDark ? 'bg-[#10121b] text-neutral-300' : 'bg-white text-slate-700 border border-slate-200/80'
+                                }`}
+                              >
+                                <span className="truncate font-mono text-[10px]">{rule.pattern}</span>
+                                <span className={`shrink-0 text-[10px] ${isDark ? 'text-neutral-400' : 'text-slate-500'}`}>
+                                  {rule.hits}x {isEn ? 'blocked' : 'tertangkap'}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
                   <div className="py-3.5 flex items-center justify-between gap-4">
                     <div className="min-w-0">
                       <div className={titleCls}>{isEn ? 'DLP Shield' : 'Pelindung Kebocoran Data (DLP)'}</div>
@@ -3581,6 +3765,29 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                       <span>{isEn ? 'Export' : 'Ekspor'}</span>
                     </button>
                   </div>
+
+                  {onOpenCookiePreferences && (
+                    <div className="py-3.5 flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className={titleCls}>{isEn ? 'Cookie & Privacy Choices' : 'Preferensi Cookie & Privasi'}</div>
+                        <div className={descCls}>
+                          {isEn
+                            ? 'Manage functional and audio-performance cookie categories anytime.'
+                            : 'Kelola kategori cookie fungsional dan kinerja audio kapan saja.'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenCookiePreferences();
+                        }}
+                        className={actionBtnCls}
+                      >
+                        {isEn ? 'Manage Cookies' : 'Atur Cookie'}
+                      </button>
+                    </div>
+                  )}
 
                   <div className="py-3.5 flex items-center justify-between gap-4">
                     <div className="min-w-0">

@@ -3,7 +3,7 @@ import path from 'path';
 import type { Server } from 'http';
 import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
-import { safeHashId, safeLog, verifyFirebaseIdTokenString } from './security/index.ts';
+import { cyberDefense, safeHashId, safeLog, verifyFirebaseIdTokenString } from './security/index.ts';
 
 export const DEFAULT_PROJECT_ID = 'gen-lang-client-0860887544';
 export const DEFAULT_WEB_DATABASE_ID = 'ai-studio-a423a3c8-ecfe-4009-8c4d-fb5b0fa54d32';
@@ -127,7 +127,26 @@ export function attachSyncWebSocketServer(httpServer: Server) {
     }
   });
 
-  wss.on('connection', (ws: WebSocket) => {
+  wss.on('connection', (ws: WebSocket, request: any) => {
+    const fwd = request?.headers?.['x-forwarded-for'];
+    const rawIp =
+      typeof fwd === 'string' && fwd.trim()
+        ? fwd.split(',')[0].trim()
+        : request?.socket?.remoteAddress || 'unknown';
+    const qCheck = cyberDefense.isQuarantined(rawIp);
+    if (qCheck.quarantined) {
+      try {
+        ws.send(
+          JSON.stringify({
+            type: 'error',
+            error: `Koneksi sync ditangguhkan sementara (${qCheck.retryAfterSec} detik).`,
+          })
+        );
+        ws.close(4003, 'Quarantined');
+      } catch {}
+      return;
+    }
+
     let registered: SyncWsClient | null = null;
     let authTimeout: ReturnType<typeof setTimeout> | null = setTimeout(() => {
       if (!registered) {
@@ -153,10 +172,26 @@ export function attachSyncWebSocketServer(httpServer: Server) {
     };
 
     ws.on('message', async (raw) => {
+      const rawStr = raw.toString();
       let msg: any;
       try {
-        msg = JSON.parse(raw.toString());
+        msg = JSON.parse(rawStr);
       } catch {
+        return;
+      }
+
+      const wsCheck = cyberDefense.inspectWsMessage({
+        ip: rawIp,
+        actorKey: registered ? `u:${safeHashId(registered.uid)}` : `g:${safeHashId(rawIp)}`,
+        rawText: rawStr,
+        payloadObj: msg,
+        isConversational: false,
+      });
+      if (wsCheck.blocked) {
+        try {
+          ws.send(JSON.stringify({ type: 'error', error: wsCheck.reason || 'Koneksi diblokir.' }));
+          ws.close(4003, 'Blocked');
+        } catch {}
         return;
       }
 
@@ -189,6 +224,14 @@ export function attachSyncWebSocketServer(httpServer: Server) {
             );
           }
         } catch {
+          cyberDefense.recordIncident({
+            ip: rawIp,
+            category: 'auth_bruteforce',
+            severity: 14,
+            blocked: true,
+            path: '/api/sync-ws',
+            evidenceToken: 'ws_sync_bad_token',
+          });
           try {
             ws.send(JSON.stringify({ type: 'error', error: 'Token autentikasi sync tidak valid.' }));
             ws.close(4003, 'Unauthorized');

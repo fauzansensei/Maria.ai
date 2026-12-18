@@ -10,6 +10,10 @@ export type SecurityEvent =
   | 'injection_blocked'
   | 'canary_leak'
   | 'output_sanitized'
+  | 'cyber_attack_blocked'
+  | 'cyber_rule_learned'
+  | 'quarantine_applied'
+  | 'posture_changed'
   | 'handler_error'
   | 'request_ok';
 

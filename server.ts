@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { apiApp } from './src/server/api.ts';
 import { attachLiveWebSocketServer } from './src/server/liveBridge.ts';
 import { attachSyncWebSocketServer } from './src/server/syncBridge.ts';
+import { createCyberShieldMiddleware } from './src/server/security/index.ts';
 
 dotenv.config();
 
@@ -25,6 +26,9 @@ async function startServer() {
     res.setHeader('Permissions-Policy', 'display-capture=*, camera=*, microphone=*');
     next();
   });
+
+  // Global adaptive cyber shield for exploit/scanner probes across all HTTP paths
+  app.use(createCyberShieldMiddleware());
 
   // Mount API app
   app.use(apiApp);

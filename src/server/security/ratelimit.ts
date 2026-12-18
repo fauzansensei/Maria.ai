@@ -111,8 +111,13 @@ async function checkUpstashSlidingWindow(
   }
 }
 
-export async function checkRateLimit(key: string, kind: LimitKey = 'free'): Promise<RateResult> {
-  const max = LIMITS[kind];
+export async function checkRateLimit(
+  key: string,
+  kind: LimitKey = 'free',
+  multiplier = 1
+): Promise<RateResult> {
+  const safeMult = Number.isFinite(multiplier) ? Math.min(1, Math.max(0.2, multiplier)) : 1;
+  const max = Math.max(2, Math.floor(LIMITS[kind] * safeMult));
   const bucketKey = `${kind}:${key}`;
   const upstash = await checkUpstashSlidingWindow(bucketKey, max, 60);
   if (upstash) {
@@ -124,10 +129,13 @@ export async function checkRateLimit(key: string, kind: LimitKey = 'free'): Prom
 
 export async function checkTierRateLimit(
   caller: VerifiedCallerContext,
-  tier: RateLimitTier
+  tier: RateLimitTier,
+  multiplier = 1
 ): Promise<{ allowed: boolean; limit: number; remaining: number; retryAfterSec: number }> {
   const policy = TIER_POLICIES[tier];
-  const limit = caller.authenticated ? policy.authLimit : policy.guestLimit;
+  const safeMult = Number.isFinite(multiplier) ? Math.min(1, Math.max(0.2, multiplier)) : 1;
+  const baseLimit = caller.authenticated ? policy.authLimit : policy.guestLimit;
+  const limit = Math.max(2, Math.floor(baseLimit * safeMult));
   const bucketKey = `${tier}:${caller.actorKey}`;
 
   const upstash = await checkUpstashSlidingWindow(bucketKey, limit, policy.windowSec);
