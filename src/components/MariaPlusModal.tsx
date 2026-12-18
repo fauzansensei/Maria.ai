@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import {
   X,
   Check,
-  Minus,
   CheckCircle2,
   Telescope,
   Info,
@@ -58,16 +57,6 @@ const PRO_TIER_CONFIG: Record<
     canvasLineEn: 'High speed & quota for Canvas & Code, 4K Studio, and Audio',
   },
 };
-
-type MatrixCellValue = boolean | string;
-
-interface MatrixRow {
-  label: string;
-  free: MatrixCellValue;
-  plus: MatrixCellValue;
-  pro: MatrixCellValue;
-  ultra: MatrixCellValue;
-}
 
 export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
   isOpen,
@@ -190,112 +179,6 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
 
   const activeProData = PRO_TIER_CONFIG[selectedProTier];
 
-  const comparisonMatrixRows: MatrixRow[] = [
-    {
-      label: isEn
-        ? 'Standard response (Gemini 3.1 Lite · token-saver)'
-        : 'Respon standar (Gemini 3.1 Lite · hemat token)',
-      free: true,
-      plus: true,
-      pro: true,
-      ultra: true,
-    },
-    {
-      label: isEn
-        ? 'Deep response (Gemini 4 Hydrogen · calibrated context)'
-        : 'Respon mendalam (Gemini 4 Hydrogen · konteks terukur)',
-      free: false,
-      plus: isEn ? '3x Quota' : 'Kuota 3x',
-      pro: isEn ? 'Priority' : 'Prioritas',
-      ultra: isEn ? 'Max Peak' : 'Maksimal',
-    },
-    {
-      label: isEn
-        ? 'Maria Live (Real-time Voice & Video)'
-        : 'Maria Live (Suara & Video Real-time)',
-      free: false,
-      plus: true,
-      pro: isEn ? 'Priority' : 'Prioritas',
-      ultra: isEn ? 'HD · 0 Queue' : 'HD · 0 Antre',
-    },
-    {
-      label: 'Deep Research & Science Scout',
-      free: false,
-      plus: true,
-      pro: isEn ? 'Extended' : 'Ekstra',
-      ultra: isEn ? 'Unlimited' : 'Tertinggi',
-    },
-    {
-      label: isEn
-        ? '4K Image Studio & Music/Voice'
-        : 'Studio Gambar 4K & Music/Voice',
-      free: false,
-      plus: true,
-      pro: isEn ? 'Fast' : 'Cepat',
-      ultra: isEn ? 'Priority' : 'Prioritas',
-    },
-    {
-      label: isEn ? 'Canvas & Code + Projects' : 'Canvas & Code + Proyek',
-      free: false,
-      plus: true,
-      pro: isEn ? 'Extended' : 'Ekstra',
-      ultra: isEn ? 'Full' : 'Penuh',
-    },
-    {
-      label: isEn
-        ? 'Auto Memory & Cloud Sync'
-        : 'Memori Otomatis & Sinkronisasi Cloud',
-      free: false,
-      plus: true,
-      pro: isEn ? 'Deep' : 'Mendalam',
-      ultra: isEn ? 'Full Sync' : 'Penuh',
-    },
-    {
-      label: isEn
-        ? 'Cloud Storage & Exclusive Themes'
-        : 'Penyimpanan Cloud & Tema Eksklusif',
-      free: '512 MB',
-      plus: '50 GB',
-      pro: activeProData.storageLabel,
-      ultra: '1 TB',
-    },
-  ];
-
-  const renderMatrixCell = (
-    value: MatrixCellValue,
-    tier: MariaPlanTier
-  ) => {
-    if (typeof value === 'string') {
-      const colorClass =
-        tier === 'ultra'
-          ? 'text-indigo-600 dark:text-indigo-300 font-semibold'
-          : tier === 'pro'
-            ? 'text-slate-900 dark:text-white font-semibold'
-            : tier === 'plus'
-              ? 'text-[#2b7fff] font-semibold'
-              : 'text-slate-600 dark:text-neutral-300 font-medium';
-      return (
-        <span className={`text-[11px] sm:text-xs tabular-nums whitespace-nowrap ${colorClass}`}>
-          {value}
-        </span>
-      );
-    }
-
-    if (value) {
-      const iconColor =
-        tier === 'free'
-          ? 'text-slate-500 dark:text-neutral-400'
-          : tier === 'plus'
-            ? 'text-[#2b7fff]'
-            : tier === 'pro'
-              ? 'text-blue-600 dark:text-blue-400'
-              : 'text-indigo-600 dark:text-indigo-400';
-      return <Check className={`w-4 h-4 ${iconColor}`} strokeWidth={2.5} />;
-    }
-
-    return <Minus className="w-3.5 h-3.5 text-slate-300 dark:text-neutral-600" strokeWidth={2} />;
-  };
-
   return (
     <div
       role="dialog"
@@ -367,15 +250,29 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
         </div>
 
         {/* SECTION 2: 4 Plan Cards Side-by-Side (Gratis, Plus, Pro, Ultra) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5 items-stretch">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-x-4 sm:gap-x-5 gap-y-6 items-stretch pt-1">
           {/* PLAN 1: Maria Gratis */}
-          <div
-            className={`rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
-              activeTier === 'free'
-                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
-                : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
-            }`}
-          >
+          <div className="group flex flex-col">
+            <div className="px-3 overflow-hidden">
+              <div
+                style={{ animationDelay: '60ms' }}
+                className="maria-plan-banner-emerge min-h-[38px] bg-[#0b4784] dark:bg-[#0d4a88] text-blue-50 rounded-t-xl px-3.5 py-2 pb-2.5 -mb-[2px] flex items-center gap-2 text-[11.5px] font-medium transition-transform duration-200 ease-out group-hover:-translate-y-0.5"
+              >
+                <Telescope className="w-3.5 h-3.5 text-blue-200 shrink-0" />
+                <span className="leading-snug">
+                  {isEn
+                    ? 'Token-saver Gemini 3.1 Lite · 512 MB'
+                    : 'Gemini 3.1 Lite hemat token · 512 MB'}
+                </span>
+              </div>
+            </div>
+            <div
+              className={`relative z-10 flex-1 rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
+                activeTier === 'free'
+                  ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
+                  : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
+              }`}
+            >
             <div>
               <div className="flex items-center justify-between gap-2 min-h-[34px]">
                 <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
@@ -481,15 +378,30 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
               </div>
             </div>
           </div>
+          </div>
 
           {/* PLAN 2: Maria Plus */}
-          <div
-            className={`rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
-              activeTier === 'plus'
-                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
-                : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
-            }`}
-          >
+          <div className="group flex flex-col">
+            <div className="px-3 overflow-hidden">
+              <div
+                style={{ animationDelay: '130ms' }}
+                className="maria-plan-banner-emerge min-h-[38px] bg-[#0b4784] dark:bg-[#0d4a88] text-blue-50 rounded-t-xl px-3.5 py-2 pb-2.5 -mb-[2px] flex items-center gap-2 text-[11.5px] font-medium transition-transform duration-200 ease-out group-hover:-translate-y-0.5"
+              >
+                <Telescope className="w-3.5 h-3.5 text-blue-200 shrink-0" />
+                <span className="leading-snug">
+                  {isEn
+                    ? '3x Gemini 4 Hydrogen quota · 50 GB Cloud'
+                    : 'Kuota Gemini 4 Hydrogen 3x · Storage 50 GB'}
+                </span>
+              </div>
+            </div>
+            <div
+              className={`relative z-10 flex-1 rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
+                activeTier === 'plus'
+                  ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
+                  : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
+              }`}
+            >
             <div>
               <div className="flex items-center justify-between gap-2 min-h-[34px]">
                 <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
@@ -594,15 +506,30 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
               </div>
             </div>
           </div>
+          </div>
 
           {/* PLAN 3: Maria Pro (with 100 | 200 | 500 segmented selector) */}
-          <div
-            className={`rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
-              activeTier === 'pro'
-                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
-                : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
-            }`}
-          >
+          <div className="group flex flex-col">
+            <div className="px-3 overflow-hidden">
+              <div
+                style={{ animationDelay: '200ms' }}
+                className="maria-plan-banner-emerge min-h-[38px] bg-[#0b4784] dark:bg-[#0d4a88] text-blue-50 rounded-t-xl px-3.5 py-2 pb-2.5 -mb-[2px] flex items-center gap-2 text-[11.5px] font-medium transition-transform duration-200 ease-out group-hover:-translate-y-0.5"
+              >
+                <Telescope className="w-3.5 h-3.5 text-blue-200 shrink-0" />
+                <span className="leading-snug">
+                  {isEn
+                    ? `Priority Gemini 4 Hydrogen · ${activeProData.storageLabel} Cloud`
+                    : `Prioritas Gemini 4 Hydrogen · ${activeProData.storageLabel} Cloud`}
+                </span>
+              </div>
+            </div>
+            <div
+              className={`relative z-10 flex-1 rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
+                activeTier === 'pro'
+                  ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
+                  : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
+              }`}
+            >
             <div>
               <div className="flex items-center justify-between gap-1.5 min-h-[34px]">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -735,15 +662,30 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
               </div>
             </div>
           </div>
+          </div>
 
           {/* PLAN 4: Maria Ultra */}
-          <div
-            className={`rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
-              activeTier === 'ultra'
-                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
-                : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
-            }`}
-          >
+          <div className="group flex flex-col">
+            <div className="px-3 overflow-hidden">
+              <div
+                style={{ animationDelay: '270ms' }}
+                className="maria-plan-banner-emerge min-h-[38px] bg-[#0b4784] dark:bg-[#0d4a88] text-blue-50 rounded-t-xl px-3.5 py-2 pb-2.5 -mb-[2px] flex items-center gap-2 text-[11.5px] font-medium transition-transform duration-200 ease-out group-hover:-translate-y-0.5"
+              >
+                <Telescope className="w-3.5 h-3.5 text-blue-200 shrink-0" />
+                <span className="leading-snug">
+                  {isEn
+                    ? 'Dedicated zero-queue lane · 1 TB Cloud'
+                    : 'Jalur khusus tanpa antrean · 1 TB Cloud'}
+                </span>
+              </div>
+            </div>
+            <div
+              className={`relative z-10 flex-1 rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
+                activeTier === 'ultra'
+                  ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
+                  : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
+              }`}
+            >
             <div>
               <div className="flex items-center justify-between gap-2 min-h-[34px]">
                 <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white">
@@ -848,68 +790,10 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
               </div>
             </div>
           </div>
-        </div>
-
-        {/* SECTION 3: 4-Tier Feature Comparison Matrix (Preserved & Expanded to 4 Columns) */}
-        <div className="max-w-4xl mx-auto rounded-2xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-[#121318] overflow-hidden shadow-xs">
-          {/* Top Blue Promo Banner */}
-          <div className="bg-[#0b4784] dark:bg-[#0d4a88] px-4 sm:px-6 py-3 flex items-center gap-2.5 text-xs font-medium text-blue-50">
-            <Telescope className="w-4 h-4 text-blue-200 shrink-0" />
-            <span className="leading-snug">
-              {isEn
-                ? 'Scale smoothly across 4 tiers: Gemini 4 Hydrogen quota starts at 3x in Plus up to zero-queue 1 TB in Ultra'
-                : 'Skalakan dari kuota Gemini 4 Hydrogen 3x di Plus hingga jalur khusus tanpa antrean & storage 1 TB di Ultra'}
-            </span>
-          </div>
-
-          {/* 4-Column Comparison Table */}
-          <div className="overflow-x-auto">
-            <div className="min-w-[540px] px-4 sm:px-6 pt-4 pb-3">
-              <div className="grid grid-cols-[1.6fr_repeat(4,minmax(68px,1fr))] items-center pb-3 text-xs font-semibold border-b border-slate-200/80 dark:border-white/[0.08]">
-                <span className="text-slate-500 dark:text-neutral-400">
-                  {isEn ? 'Features' : 'Fitur'}
-                </span>
-                <span className="text-center text-slate-600 dark:text-neutral-300">
-                  {isEn ? 'Free' : 'Gratis'}
-                </span>
-                <span className="text-center text-[#2b7fff]">Plus</span>
-                <span className="text-center text-blue-600 dark:text-blue-400">
-                  Pro {selectedProTier}
-                </span>
-                <span className="text-center text-indigo-600 dark:text-indigo-400">
-                  Ultra
-                </span>
-              </div>
-
-              <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
-                {comparisonMatrixRows.map((row) => (
-                  <div
-                    key={row.label}
-                    className="grid grid-cols-[1.6fr_repeat(4,minmax(68px,1fr))] items-center py-3 text-[13px] hover:bg-slate-100/60 dark:hover:bg-white/[0.02] transition-colors"
-                  >
-                    <span className="text-slate-800 dark:text-neutral-100 pr-3 leading-snug">
-                      {row.label}
-                    </span>
-                    <div className="flex items-center justify-center">
-                      {renderMatrixCell(row.free, 'free')}
-                    </div>
-                    <div className="flex items-center justify-center">
-                      {renderMatrixCell(row.plus, 'plus')}
-                    </div>
-                    <div className="flex items-center justify-center">
-                      {renderMatrixCell(row.pro, 'pro')}
-                    </div>
-                    <div className="flex items-center justify-center">
-                      {renderMatrixCell(row.ultra, 'ultra')}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
         </div>
 
-        {/* SECTION 4: Footer Actions & Token/Engine Disclosure */}
+        {/* SECTION 3: Footer Actions & Token/Engine Disclosure */}
         <div className="pt-1 pb-6 flex flex-col items-center gap-2 text-center">
           {showLimitsInfo && (
             <div className="w-full max-w-3xl mb-2 p-4 rounded-2xl bg-slate-100 dark:bg-[#121318] border border-slate-200 dark:border-white/[0.08] text-xs text-slate-600 dark:text-neutral-300 text-left space-y-1.5">
