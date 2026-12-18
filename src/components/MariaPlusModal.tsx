@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Check,
@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Telescope,
   Info,
-  ArrowDown,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext.tsx';
 
@@ -86,7 +85,6 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
     type: 'success' | 'info';
     text: string;
   } | null>(null);
-  const matrixSectionRef = useRef<HTMLDivElement | null>(null);
 
   const activeTier: MariaPlanTier = currentPlan || (isPlus ? 'plus' : 'free');
 
@@ -298,15 +296,11 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
     return <Minus className="w-3.5 h-3.5 text-slate-300 dark:text-neutral-600" strokeWidth={2} />;
   };
 
-  const scrollToMatrix = () => {
-    matrixSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isEn ? 'Compare Maria Plans' : 'Bandingkan Paket Maria'}
+      aria-label={isEn ? 'Maria Plans' : 'Paket Maria AI'}
       className="fixed inset-0 z-50 bg-white dark:bg-[#050507] text-slate-900 dark:text-white flex flex-col overflow-y-auto overflow-x-hidden select-none animate-in fade-in duration-150"
     >
       {/* Top Bar */}
@@ -317,10 +311,6 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
             {planDisplayName(activeTier, proMultiplier)}
           </span>
         </div>
-
-        <h2 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-          {isEn ? 'Compare Maria Plans' : 'Bandingkan Paket Maria'}
-        </h2>
 
         <button
           type="button"
@@ -374,26 +364,16 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
               ? 'Higher response quality, automatic memory sync, creative studios, and up to 1 TB cloud storage across 4 plan tiers'
               : 'Kualitas respon lebih tinggi, memori otomatis, studio kreatif Maria AI, dan penyimpanan hingga 1 TB dalam 4 pilihan paket'}
           </p>
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={scrollToMatrix}
-              className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-medium text-[#2b7fff] hover:text-blue-700 dark:hover:text-blue-300 underline underline-offset-4 cursor-pointer whitespace-nowrap"
-            >
-              <span>{isEn ? 'Jump to full 4-plan comparison table' : 'Lihat tabel perbandingan 4 paket'}</span>
-              <ArrowDown className="w-3.5 h-3.5" />
-            </button>
-          </div>
         </div>
 
         {/* SECTION 2: 4 Plan Cards Side-by-Side (Gratis, Plus, Pro, Ultra) */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5 items-stretch">
           {/* PLAN 1: Maria Gratis */}
           <div
-            className={`rounded-2xl border p-5 flex flex-col justify-between transition-colors ${
+            className={`rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
               activeTier === 'free'
-                ? 'border-blue-500/70 bg-blue-50/35 dark:bg-[#131722] dark:border-blue-500/60'
-                : 'border-slate-200 dark:border-white/[0.1] bg-slate-50/60 dark:bg-[#121317]'
+                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
+                : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
             }`}
           >
             <div>
@@ -504,10 +484,10 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
 
           {/* PLAN 2: Maria Plus */}
           <div
-            className={`rounded-2xl border p-5 flex flex-col justify-between transition-colors ${
+            className={`rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
               activeTier === 'plus'
-                ? 'border-blue-500/70 bg-blue-50/35 dark:bg-[#131722] dark:border-blue-500/60'
-                : 'border-slate-200 dark:border-white/[0.1] bg-slate-50/60 dark:bg-[#121317]'
+                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
+                : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
             }`}
           >
             <div>
@@ -617,16 +597,16 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
 
           {/* PLAN 3: Maria Pro (with 100 | 200 | 500 segmented selector) */}
           <div
-            className={`rounded-2xl border p-5 flex flex-col justify-between transition-colors ${
+            className={`rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
               activeTier === 'pro'
-                ? 'border-blue-500/70 bg-blue-50/35 dark:bg-[#131722] dark:border-blue-500/60'
-                : 'border-slate-200 dark:border-white/[0.1] bg-slate-50/60 dark:bg-[#121317]'
+                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
+                : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
             }`}
           >
             <div>
-              <div className="flex items-center justify-between gap-2 min-h-[34px]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white truncate">
+              <div className="flex items-center justify-between gap-1.5 min-h-[34px]">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-lg font-bold tracking-tight text-slate-950 dark:text-white whitespace-nowrap shrink-0">
                     Maria Pro
                   </h3>
                   {activeTier === 'pro' && proMultiplier === selectedProTier && (
@@ -640,7 +620,7 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
                 <div
                   role="tablist"
                   aria-label={isEn ? 'Pro Capacity Tier' : 'Tingkat Kapasitas Pro'}
-                  className="inline-flex items-center p-1 rounded-xl bg-slate-200/80 dark:bg-[#1b1d24] shrink-0"
+                  className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/80 dark:bg-[#1b1d24] shrink-0"
                 >
                   {([100, 200, 500] as ProMultiplier[]).map((tierVal) => {
                     const selected = selectedProTier === tierVal;
@@ -651,7 +631,7 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
                         role="tab"
                         aria-selected={selected}
                         onClick={() => setSelectedProTier(tierVal)}
-                        className={`min-h-[28px] px-2 rounded-lg text-xs font-semibold tabular-nums transition-all cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[28px] px-1.5 rounded-lg text-xs font-semibold tabular-nums transition-all cursor-pointer whitespace-nowrap ${
                           selected
                             ? 'bg-white dark:bg-[#2c2f3a] text-slate-950 dark:text-white shadow-xs'
                             : 'text-slate-600 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white'
@@ -758,10 +738,10 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
 
           {/* PLAN 4: Maria Ultra */}
           <div
-            className={`rounded-2xl border p-5 flex flex-col justify-between transition-colors ${
+            className={`rounded-2xl border-2 p-5 flex flex-col justify-between transition-colors ${
               activeTier === 'ultra'
-                ? 'border-blue-500/70 bg-blue-50/35 dark:bg-[#131722] dark:border-blue-500/60'
-                : 'border-slate-200 dark:border-white/[0.1] bg-slate-50/60 dark:bg-[#121317]'
+                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/30 dark:bg-[#131722] shadow-sm'
+                : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-500 bg-white dark:bg-[#121317] shadow-xs'
             }`}
           >
             <div>
@@ -871,10 +851,7 @@ export const MariaPlusModal: React.FC<MariaPlusModalProps> = ({
         </div>
 
         {/* SECTION 3: 4-Tier Feature Comparison Matrix (Preserved & Expanded to 4 Columns) */}
-        <div
-          ref={matrixSectionRef}
-          className="max-w-4xl mx-auto rounded-2xl border border-slate-200 dark:border-white/[0.1] bg-slate-50/70 dark:bg-[#121318] overflow-hidden"
-        >
+        <div className="max-w-4xl mx-auto rounded-2xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-[#121318] overflow-hidden shadow-xs">
           {/* Top Blue Promo Banner */}
           <div className="bg-[#0b4784] dark:bg-[#0d4a88] px-4 sm:px-6 py-3 flex items-center gap-2.5 text-xs font-medium text-blue-50">
             <Telescope className="w-4 h-4 text-blue-200 shrink-0" />
