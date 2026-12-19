@@ -153,8 +153,8 @@ export const MARIA_PLUGINS: Array<{
 export const DEFAULT_SETTINGS: UserSettings = {
   username: "User",
   language: "Indonesia",
-  tone: "Professional",
-  languageStyle: "Baku",
+  tone: "Default",
+  languageStyle: "Default",
   regionalLanguage: "",
   customPrompt: "",
   userBio: "",
@@ -234,7 +234,7 @@ export const VOICE_PERSONAS: VoicePersonaOption[] = [
   },
   {
     id: "pria",
-    name: "Mario",
+    name: "Raka",
     label: "Pria Dewasa",
     category: "Dewasa",
     gender: "Pria",
@@ -242,11 +242,11 @@ export const VOICE_PERSONAS: VoicePersonaOption[] = [
     pitch: 0.95,
     speed: 1.0,
     description: "Berwibawa, tenang, mantap, dan terpercaya",
-    sampleText: "Halo, saya Mario. Siap membantu analisis dan tugas Anda.",
+    sampleText: "Halo, saya Raka. Siap membantu analisis dan tugas Anda.",
   },
   {
     id: "remaja-perempuan",
-    name: "Maya",
+    name: "Sarah",
     label: "Remaja Perempuan",
     category: "Remaja",
     gender: "Wanita",
@@ -254,11 +254,11 @@ export const VOICE_PERSONAS: VoicePersonaOption[] = [
     pitch: 1.08,
     speed: 1.03,
     description: "Ceria, santai, lincah, dan bersahabat",
-    sampleText: "Hai! Aku Maya. Yuk bahas hal seru bareng hari ini!",
+    sampleText: "Hai! Aku Sarah. Yuk bahas hal seru bareng hari ini!",
   },
   {
     id: "remaja-laki",
-    name: "Max",
+    name: "Bima",
     label: "Remaja Laki-laki",
     category: "Remaja",
     gender: "Pria",
@@ -266,11 +266,11 @@ export const VOICE_PERSONAS: VoicePersonaOption[] = [
     pitch: 1.03,
     speed: 1.03,
     description: "Enerjik, dinamis, kasual, dan asyik",
-    sampleText: "Halo! Saya Max. Ada topik menarik apa yang mau kita diskusikan?",
+    sampleText: "Halo! Saya Bima. Ada topik menarik apa yang mau kita diskusikan?",
   },
   {
     id: "anak-perempuan",
-    name: "Mia",
+    name: "Nadia",
     label: "Anak Perempuan",
     category: "Anak-anak",
     gender: "Wanita",
@@ -278,11 +278,11 @@ export const VOICE_PERSONAS: VoicePersonaOption[] = [
     pitch: 1.25,
     speed: 1.08,
     description: "Manis, riang, polos, dan ceria",
-    sampleText: "Halo kakak! Aku Mia, yuk kita belajar dan cerita bersama!",
+    sampleText: "Halo kakak! Aku Nadia, yuk kita belajar dan cerita bersama!",
   },
   {
     id: "anak-laki",
-    name: "Milo",
+    name: "Arka",
     label: "Anak Laki-laki",
     category: "Anak-anak",
     gender: "Pria",
@@ -290,7 +290,7 @@ export const VOICE_PERSONAS: VoicePersonaOption[] = [
     pitch: 1.22,
     speed: 1.08,
     description: "Ceria, lincah, ingin tahu, penuh rasa penasaran",
-    sampleText: "Halo! Aku Milo! Aku punya banyak pertanyaan seru buat kakak!",
+    sampleText: "Halo! Aku Arka! Aku punya banyak pertanyaan seru buat kakak!",
   },
 ];
 
@@ -330,6 +330,13 @@ export interface ToneOption {
 }
 
 export const TONE_OPTIONS: ToneOption[] = [
+  {
+    value: "Default",
+    label: "Default",
+    description: "Gaya adaptif alami yang menyesuaikan konteks obrolan secara seimbang.",
+    emoji: "",
+    badgeColor: "bg-sky-50 text-sky-700 border-sky-200",
+  },
   {
     value: "Professional",
     label: "Profesional & Formal",

@@ -137,8 +137,8 @@ const getSearchIndex = (isEn: boolean): SettingSearchItem[] => [
   { id: 'fast-answers', title: isEn ? 'Fast Answers' : 'Jawaban Cepat', description: isEn ? 'Concise low-latency responses' : 'Prioritaskan jawaban lebih ringkas', tab: 'general', tabLabel: 'General', keywords: 'fast answers cepat' },
   { id: 'web-search', title: isEn ? 'Automatic Web Search' : 'Pencarian Web Otomatis', description: isEn ? 'Enable live Google Search by default' : 'Aktifkan penelusuran Google otomatis', tab: 'general', tabLabel: 'General', keywords: 'web search pencarian google' },
   { id: 'homepage-suggestions', title: isEn ? 'Home Topic Suggestions' : 'Saran Topik Beranda', description: isEn ? 'Starter prompts on empty chat screen' : 'Kartu ide cepat di halaman awal', tab: 'general', tabLabel: 'General', keywords: 'saran homepage suggestions beranda' },
-  { id: 'tone', title: isEn ? 'Response Style' : 'Gaya Respon', description: isEn ? 'Professional, Warm, Creative, Technical, Minimalist' : 'Profesional, Ramah, Kreatif, Teknis, Minimalis', tab: 'ai', tabLabel: 'AI Behavior', keywords: 'tone gaya respon persona' },
-  { id: 'language-style', title: isEn ? 'Language Style' : 'Gaya Bahasa & Sapaan', description: isEn ? 'Formal, Casual, Slang, Poetic, Technical' : 'Baku, Santai, Gaul, Puitis, Teknis', tab: 'ai', tabLabel: 'AI Behavior', keywords: 'gaya bahasa baku santai gaul puitis teknis' },
+  { id: 'tone', title: isEn ? 'Response Style' : 'Gaya Respon', description: isEn ? 'Default, Professional, Warm, Creative, Technical, Minimalist' : 'Default, Profesional, Ramah, Kreatif, Teknis, Minimalis', tab: 'ai', tabLabel: 'AI Behavior', keywords: 'tone gaya respon persona default' },
+  { id: 'language-style', title: isEn ? 'Language Style' : 'Gaya Bahasa & Sapaan', description: isEn ? 'Default, Formal, Casual, Slang, Poetic, Technical' : 'Default, Baku, Santai, Gaul, Puitis, Teknis', tab: 'ai', tabLabel: 'AI Behavior', keywords: 'gaya bahasa default baku santai gaul puitis teknis' },
   { id: 'traits', title: isEn ? 'Personality Traits' : 'Sifat Kepribadian Respon', description: isEn ? 'Warmth, Enthusiasm, Structured formatting' : 'Kehangatan, Antusiasme, Terstruktur', tab: 'ai', tabLabel: 'AI Behavior', keywords: 'traits kepribadian warmth enthusiasm structured' },
   { id: 'custom-prompt', title: isEn ? 'Custom Instructions' : 'Instruksi Kustom (Custom Prompt)', description: isEn ? 'Custom rules & personality prompt' : 'Aturan dan kepribadian khusus Maria', tab: 'ai', tabLabel: 'AI Behavior', keywords: 'custom prompt instruksi khusus' },
   { id: 'enter-send', title: isEn ? 'Enter to Send' : 'Tekan Enter untuk Mengirim', description: isEn ? 'Shift + Enter for new line' : 'Shift + Enter untuk baris baru', tab: 'ai', tabLabel: 'AI Behavior', keywords: 'enter send kirim chat' },
@@ -149,7 +149,7 @@ const getSearchIndex = (isEn: boolean): SettingSearchItem[] => [
   { id: 'safety', title: isEn ? 'DLP & Content Safety' : 'Keamanan Konten & DLP Shield', description: isEn ? 'Mask credentials & reduce sensitive content' : 'Samarkan token sensitif & saring konten', tab: 'security', tabLabel: 'Security', keywords: 'dlp safety filter sensitif security' },
   { id: 'security-pin', title: isEn ? '2FA Security PIN & Session Lock' : 'PIN Keamanan 2FA & Kunci Sesi', description: isEn ? '6-digit PIN for destructive actions' : 'PIN 6-digit untuk tindakan sensitif', tab: 'security', tabLabel: 'Security', keywords: 'pin 2fa password lock keamanan' },
   { id: 'notifications', title: isEn ? 'Notification Preferences' : 'Preferensi Notifikasi', description: isEn ? 'Status, reminders, sound & in-app alerts' : 'Status chat, pengingat, suara & notifikasi', tab: 'notifications', tabLabel: 'Notifications', keywords: 'notifications notifikasi pengingat sound' },
-  { id: 'voice-auto', title: isEn ? 'Voice Responses (TTS)' : 'Respon Suara Otomatis (TTS)', description: isEn ? 'Persona, vocal timbre, speed & voice language' : 'Persona suara, timbre, kecepatan & bahasa dikte', tab: 'voice', tabLabel: 'Voice', keywords: 'tts suara voice persona speed timbre' },
+  { id: 'voice-auto', title: isEn ? 'Voice Responses (TTS)' : 'Respon Suara Otomatis (TTS)', description: isEn ? 'Voice, speed & speech language' : 'Pilihan voice, kecepatan & bahasa dikte', tab: 'voice', tabLabel: 'Voice', keywords: 'tts suara voice speed' },
   { id: 'voice-dict', title: isEn ? 'Pronunciation Dictionary' : 'Kamus Pengucapan', description: isEn ? 'Custom pronunciation for acronyms/terms' : 'Atur pelafalan istilah khusus', tab: 'voice', tabLabel: 'Voice', keywords: 'dictionary kamus pengucapan' },
   { id: 'temp-chat', title: isEn ? 'Temporary Chat & History' : 'Riwayat & Obrolan Sementara', description: isEn ? 'Control saving or ephemeral chat mode' : 'Kontrol penyimpanan riwayat & mode sementara', tab: 'privacy', tabLabel: 'Data & Privacy', keywords: 'temporary chat sementara history riwayat' },
   { id: 'storage-export', title: isEn ? 'Storage Cache & Export JSON' : 'Cache Penyimpanan & Ekspor JSON', description: isEn ? 'Clear local cache or download data backup' : 'Bersihkan cache lokal atau ekspor backup JSON', tab: 'privacy', tabLabel: 'Data & Privacy', keywords: 'cache export json delete hapus' },
@@ -161,6 +161,7 @@ const getSearchIndex = (isEn: boolean): SettingSearchItem[] => [
 ];
 
 const EN_TONE_MAP: Record<string, { label: string; description: string }> = {
+  Default: { label: 'Default', description: 'Balanced, natural tone that adapts to your conversation.' },
   Professional: { label: 'Professional & Formal', description: 'Neat, polite, and structured language for work.' },
   Warm: { label: 'Warm & Friendly', description: 'Empathetic, approachable, and reassuring.' },
   Creative: { label: 'Creative & Energetic', description: 'Fresh ideas, unique analogies, and expressive.' },
@@ -170,11 +171,11 @@ const EN_TONE_MAP: Record<string, { label: string; description: string }> = {
 
 const EN_PERSONA_MAP: Record<string, { label: string; sampleText: string }> = {
   wanita: { label: 'Maria (Adult Female)', sampleText: "Hello, I'm Maria. It's wonderful to assist you today." },
-  pria: { label: 'Mario (Adult Male)', sampleText: "Hello, I'm Mario. Ready to help with your analysis and tasks." },
-  'remaja-perempuan': { label: 'Maya (Teen Female)', sampleText: "Hey! I'm Maya. Let's explore something fun together today!" },
-  'remaja-laki': { label: 'Max (Teen Male)', sampleText: "Hi! I'm Max. What interesting topic should we dive into?" },
-  'anak-perempuan': { label: 'Mia (Young Girl)', sampleText: "Hi there! I'm Mia, let's learn and share stories together!" },
-  'anak-laki': { label: 'Milo (Young Boy)', sampleText: "Hello! I'm Milo! I have lots of fun questions to explore!" },
+  pria: { label: 'Raka (Adult Male)', sampleText: "Hello, I'm Raka. Ready to help with your analysis and tasks." },
+  'remaja-perempuan': { label: 'Sarah (Teen Female)', sampleText: "Hey! I'm Sarah. Let's explore something fun together today!" },
+  'remaja-laki': { label: 'Bima (Teen Male)', sampleText: "Hi! I'm Bima. What interesting topic should we dive into?" },
+  'anak-perempuan': { label: 'Nadia (Young Girl)', sampleText: "Hi there! I'm Nadia, let's learn and share stories together!" },
+  'anak-laki': { label: 'Arka (Young Boy)', sampleText: "Hello! I'm Arka! I have lots of fun questions to explore!" },
 };
 
 const EN_PLUGIN_MAP: Record<string, { name: string; category: string; description: string }> = {
@@ -182,25 +183,17 @@ const EN_PLUGIN_MAP: Record<string, { name: string; category: string; descriptio
   'google-maps': { name: 'Google Maps Explorer', category: 'Maps', description: 'Place search, travel routes, and nearby recommendations.' },
   'image-studio': { name: 'AI Image Studio', category: 'Visuals', description: 'Image generation and editing powered by Nano Banana & Flux.' },
   'science-scout': { name: 'Science Scout (PubMed / UniProt / PDB)', category: 'Research', description: 'Access biomedical journals, proteins & 3D structures.' },
-  'voice-engine': { name: 'Gemini AI Voice Engine', category: 'Audio & TTS', description: 'Natural voice synthesis with 6 personas & dictation.' },
+  'voice-engine': { name: 'Gemini AI Voice Engine', category: 'Audio & TTS', description: 'Natural voice synthesis with 6 voices & dictation.' },
   'canvas-code': { name: 'Canvas Code & App Launcher', category: 'Productivity', description: 'Interactive code editor and app launcher.' },
 };
 
 const LANGUAGE_STYLE_OPTIONS = [
+  { value: 'Default', labelEn: 'Default' },
   { value: 'Baku', labelEn: 'Formal' },
   { value: 'Santai', labelEn: 'Casual' },
   { value: 'Gaul', labelEn: 'Slang' },
   { value: 'Puitis', labelEn: 'Poetic' },
   { value: 'Teknis', labelEn: 'Technical' },
-] as const;
-
-const VOICE_TIMBRES = [
-  { id: 'Aoede', labelId: 'Aoede (Wanita • Elegan)', labelEn: 'Aoede (Female • Elegant)' },
-  { id: 'Kore', labelId: 'Kore (Wanita • Lembut)', labelEn: 'Kore (Female • Soft)' },
-  { id: 'Zephyr', labelId: 'Zephyr (Wanita • Ceria)', labelEn: 'Zephyr (Female • Cheerful)' },
-  { id: 'Fenrir', labelId: 'Fenrir (Pria • Mantap)', labelEn: 'Fenrir (Male • Firm)' },
-  { id: 'Puck', labelId: 'Puck (Pria • Dinamis)', labelEn: 'Puck (Male • Dynamic)' },
-  { id: 'Charon', labelId: 'Charon (Pria • Tenang)', labelEn: 'Charon (Male • Calm)' },
 ] as const;
 
 export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
@@ -1578,7 +1571,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
       id: 'voice',
       label: isEn ? 'Voice' : 'Suara AI',
       title: isEn ? 'Voice & Audio' : 'Suara & Audio',
-      subtitle: isEn ? 'Configure AI voice persona, speed, and dictionary.' : 'Atur suara otomatis (TTS), persona vokal, dan kamus baca.',
+      subtitle: isEn ? 'Configure AI voice, speed, and dictionary.' : 'Atur suara otomatis (TTS), pilihan voice, dan kamus baca.',
       icon: <Volume2 className="w-3.5 h-3.5 shrink-0" />,
     },
     {
@@ -1652,7 +1645,9 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
   );
 
   const activePersonaObj =
-    VOICE_PERSONAS.find((p) => p.id === (settings.voicePersona || 'wanita')) || VOICE_PERSONAS[0];
+    VOICE_PERSONAS.find((p) => p.id === (settings.voicePersona || 'wanita')) ||
+    VOICE_PERSONAS.find((p) => p.geminiVoice === settings.geminiVoice) ||
+    VOICE_PERSONAS[0];
 
   return (
     <>
@@ -2501,7 +2496,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                       </div>
                     </div>
                     <select
-                      value={settings.tone}
+                      value={settings.tone || 'Default'}
                       onChange={(e) => handleUpdate('tone', e.target.value as any)}
                       className={selectCls}
                     >
@@ -2522,7 +2517,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                       <div className={descCls}>{isEn ? 'Pick formality level and phrasing.' : 'Pilih tingkat kefasihan & nuansa sapaan Maria.'}</div>
                     </div>
                     <select
-                      value={settings.languageStyle || 'Baku'}
+                      value={settings.languageStyle || 'Default'}
                       onChange={(e) => handleUpdate('languageStyle', e.target.value as any)}
                       className={selectCls}
                     >
@@ -3497,17 +3492,29 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                   <div className="py-3.5 space-y-2">
                     <div className="flex items-center justify-between gap-4">
                       <div className="min-w-0">
-                        <div className={titleCls}>{isEn ? 'Voice Persona' : 'Karakter Suara AI'}</div>
-                        <div className={descCls}>{isEn ? 'Choose gender & character voice (Gemini 3.8 TTS).' : 'Pilih karakter suara AI dari 6 persona tersedia.'}</div>
+                        <div className={titleCls}>Voice</div>
+                        <div className={descCls}>{isEn ? 'Choose an AI voice for speech replies & Maria Live.' : 'Pilih suara AI dari 6 pilihan tersedia.'}</div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <select
-                          value={settings.voicePersona || 'wanita'}
+                          value={activePersonaObj.id}
                           onChange={(e) => {
                             const selected = VOICE_PERSONAS.find((p) => p.id === e.target.value);
+                            if (!selected) return;
                             handleUpdate({
-                              voicePersona: e.target.value as any,
-                              ...(selected ? { geminiVoice: selected.geminiVoice } : {}),
+                              voicePersona: selected.id,
+                              geminiVoice: selected.geminiVoice,
+                            });
+                            speechService.unlockAudio();
+                            const sample = isEn
+                              ? EN_PERSONA_MAP[selected.id]?.sampleText || `Hello! I'm ${selected.name}.`
+                              : selected.sampleText;
+                            speechService.speak(sample, {
+                              messageId: 'settings_test',
+                              speed: settings.speechSpeed || '1x',
+                              voiceName: selected.geminiVoice,
+                              personaId: selected.id,
+                              ttsModel: settings.ttsModel || 'gemini-3.8-flash-lite-tts',
                             });
                           }}
                           className={selectCls}
@@ -3531,7 +3538,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                               speechService.speak(sample, {
                                 messageId: 'settings_test',
                                 speed: settings.speechSpeed || '1x',
-                                voiceName: settings.geminiVoice || activePersonaObj.geminiVoice,
+                                voiceName: activePersonaObj.geminiVoice,
                                 personaId: activePersonaObj.id,
                                 ttsModel: settings.ttsModel || 'gemini-3.8-flash-lite-tts',
                               });
@@ -3555,24 +3562,6 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                         {speechState.error}
                       </p>
                     )}
-                  </div>
-
-                  <div className="py-3.5 flex items-center justify-between gap-4">
-                    <div className="min-w-0">
-                      <div className={titleCls}>{isEn ? 'Vocal Timbre' : 'Timbre Vokal'}</div>
-                      <div className={descCls}>{isEn ? 'Fine-tune Gemini AI Engine vocal tone.' : 'Sesuaikan karakter vokal pada mesin suara.'}</div>
-                    </div>
-                    <select
-                      value={settings.geminiVoice || 'Aoede'}
-                      onChange={(e) => handleUpdate('geminiVoice', e.target.value as any)}
-                      className={selectCls}
-                    >
-                      {VOICE_TIMBRES.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {isEn ? v.labelEn : v.labelId}
-                        </option>
-                      ))}
-                    </select>
                   </div>
 
                   <div className="py-3.5 flex items-center justify-between gap-4">

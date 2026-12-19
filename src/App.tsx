@@ -252,6 +252,21 @@ function AppContent() {
         parsed.enterToSend = false;
         localStorage.setItem('maria_settings', JSON.stringify(parsed));
       }
+      if (saved && !localStorage.getItem('maria_tone_style_default_v1')) {
+        localStorage.setItem('maria_tone_style_default_v1', '1');
+        let migrated = false;
+        if (parsed.tone === 'Professional') {
+          parsed.tone = 'Default';
+          migrated = true;
+        }
+        if (parsed.languageStyle === 'Baku') {
+          parsed.languageStyle = 'Default';
+          migrated = true;
+        }
+        if (migrated) {
+          localStorage.setItem('maria_settings', JSON.stringify(parsed));
+        }
+      }
       return parsed;
     } catch {
       return DEFAULT_SETTINGS;
@@ -530,6 +545,7 @@ function AppContent() {
     project: ProjectItem | null = activeProject
   ): string => {
     const toneGuides: Record<string, string> = {
+      Default: 'Seimbang, natural, jelas, dan adaptif mengikuti konteks serta gaya bicara pengguna.',
       Professional: 'Profesional, jelas, objektif, dan terstruktur.',
       Friendly: 'Ramah, akrab, komunikatif, dan mudah didekati.',
       Casual: 'Santai, rileks, mengalir natural seperti obrolan sehari-hari tanpa kaku.',
@@ -541,6 +557,7 @@ function AppContent() {
     };
 
     const styleGuides: Record<string, string> = {
+      Default: 'Bahasa alami dan luwes mengikuti bahasa serta sapaan pengguna (tidak terlalu kaku maupun terlalu slang).',
       Baku: 'Bahasa Indonesia baku dan rapi (gunakan sapaan "Saya" dan "Anda").',
       Santai: 'Bahasa sehari-hari yang luwes dan akrab (gunakan sapaan "aku/kamu" secara natural).',
       Gaul: 'Bahasa anak muda Indonesia yang ekspresif dan santai (boleh memakai "gue/lo" atau partikel santai seperti "nih, sih, dong, wkwk" jika cocok).',

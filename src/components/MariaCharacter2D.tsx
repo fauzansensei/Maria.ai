@@ -25,7 +25,8 @@ interface MariaCharacter2DProps {
   speechCue?: string | null;
   size?: 'hero' | 'stage' | 'presenter' | 'companion' | 'compact';
   interactive?: boolean;
-  onActivate?: () => void;
+  suppressDefaultGreeting?: boolean;
+  onActivate?: (message?: string) => void;
   className?: string;
 }
 
@@ -49,6 +50,7 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
   speechCue = null,
   size = 'companion',
   interactive = true,
+  suppressDefaultGreeting = false,
   onActivate,
   className = '',
 }) => {
@@ -123,10 +125,14 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
       window.setTimeout(() => {
         setPhase('idle');
         setIsGreeting(true);
-        setSpeechBubble('Halo! Siap membantu! ✦');
+        if (!suppressDefaultGreeting) {
+          setSpeechBubble('Halo! Siap membantu! ✦');
+        }
         timers.push(
           window.setTimeout(() => setIsGreeting(false), 1400),
-          window.setTimeout(() => setSpeechBubble(''), 2600)
+          window.setTimeout(() => {
+            if (!suppressDefaultGreeting) setSpeechBubble('');
+          }, 2600)
         );
       }, 2250)
     );
@@ -135,7 +141,7 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
       cancelAnimationFrame(raf);
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, []);
+  }, [suppressDefaultGreeting]);
 
   // Natural automatic eye blink loop
   useEffect(() => {
@@ -303,7 +309,7 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
       );
     }
 
-    onActivate?.();
+    onActivate?.(next.msg);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {

@@ -181,6 +181,15 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
   const vadSpeechStartAtRef = useRef(0);
   const vadNoiseFloorRef = useRef(0.008);
   const hasShownTtsLimitNoticeRef = useRef(false);
+  const hasGreetedRef = useRef(false);
+  const greetingPlayingRef = useRef(false);
+  const greetingRequestRef = useRef(false);
+  const greetingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const greetingBubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isVoicePickerOpenRef = useRef(false);
+  isVoicePickerOpenRef.current = isVoicePickerOpen;
+  const liveTurnsRef = useRef<LiveTurnItem[]>([]);
+  liveTurnsRef.current = liveTurns;
   const micUnavailableReasonRef = useRef<'busy' | 'denied' | 'unsupported' | null>(null);
   micUnavailableReasonRef.current = micUnavailableReason;
 
@@ -278,7 +287,40 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     outputEnergyRef.current = 0;
   }, []);
 
+  const stopGreetingAudio = useCallback(() => {
+    if (greetingTimerRef.current) {
+      clearTimeout(greetingTimerRef.current);
+      greetingTimerRef.current = null;
+    }
+    if (greetingBubbleTimerRef.current) {
+      clearTimeout(greetingBubbleTimerRef.current);
+      greetingBubbleTimerRef.current = null;
+    }
+    const hadGreeting = greetingPlayingRef.current || greetingRequestRef.current;
+    greetingRequestRef.current = false;
+    greetingPlayingRef.current = false;
+    if (hadGreeting) {
+      const currentMsgId = speechService.getState().activeMessageId;
+      if (!currentMsgId || currentMsgId.startsWith('live-greeting:')) {
+        speechService.stopSpeaking();
+      }
+      if (
+        !isUnmountedRef.current &&
+        !isClosingRef.current &&
+        activeSourcesRef.current.size === 0 &&
+        !httpAudioElRef.current &&
+        !httpTurnInFlightRef.current
+      ) {
+        outputEnergyRef.current = 0;
+        setStatus((prev) =>
+          prev === 'speaking' ? (isMutedRef.current ? 'muted' : 'listening') : prev
+        );
+      }
+    }
+  }, []);
+
   const stopAllOutputAudio = useCallback(() => {
+    stopGreetingAudio();
     stopHttpAudioPlayback();
     for (const source of activeSourcesRef.current) {
       try {
@@ -294,7 +336,167 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     } else {
       nextStartTimeRef.current = 0;
     }
-  }, [stopHttpAudioPlayback]);
+  }, [stopGreetingAudio, stopHttpAudioPlayback]);
+
+  // Sync Maria Live greeting playback state with real WebAudio start/end events for accurate lip-sync & status
+  useEffect(() => {
+    const offStart = speechService.onStart((state) => {
+      if (isUnmountedRef.current || isClosingRef.current) return;
+      if (!state.activeMessageId?.startsWith('live-greeting:')) return;
+      if (
+        isVoicePickerOpenRef.current ||
+        activeSourcesRef.current.size > 0 ||
+        httpAudioElRef.current ||
+        httpTurnInFlightRef.current
+      ) {
+        speechService.stopSpeaking();
+        greetingPlayingRef.current = false;
+        greetingRequestRef.current = false;
+        return;
+      }
+      greetingPlayingRef.current = true;
+      setStatus((prev) => (prev === 'error' || prev === 'thinking' ? prev : 'speaking'));
+    });
+
+    const offStop = speechService.onStop((state) => {
+      if (state.activeMessageId && !state.activeMessageId.startsWith('live-greeting:')) return;
+      const wasGreeting = greetingPlayingRef.current || greetingRequestRef.current;
+      greetingPlayingRef.current = false;
+      greetingRequestRef.current = false;
+      if (
+        wasGreeting &&
+        !isUnmountedRef.current &&
+        !isClosingRef.current &&
+        activeSourcesRef.current.size === 0 &&
+        !httpAudioElRef.current &&
+        !httpTurnInFlightRef.current
+      ) {
+        outputEnergyRef.current = 0;
+        setStatus((prev) =>
+          prev === 'speaking' ? (isMutedRef.current ? 'muted' : 'listening') : prev
+        );
+      }
+    });
+
+    return () => {
+      offStart();
+      offStop();
+    };
+  }, []);
+
+  const speakRobotLine = useCallback(
+    async (
+      text: string,
+      options?: { bubbleText?: string; isOpeningGreeting?: boolean }
+    ) => {
+      const clean = text.trim();
+      if (!clean) return;
+      if (
+        isUnmountedRef.current ||
+        isClosingRef.current ||
+        isVoicePickerOpenRef.current ||
+        activeSourcesRef.current.size > 0 ||
+        httpAudioElRef.current ||
+        httpTurnInFlightRef.current
+      ) {
+        return;
+      }
+
+      const voiceName = activeVoiceRef.current || liveConfigRef.current.voiceName || 'Aoede';
+      const persona = VOICE_PERSONAS.find((p) => p.geminiVoice === voiceName);
+      const messageId = options?.isOpeningGreeting
+        ? 'live-greeting:opening'
+        : `live-greeting:tap_${Date.now()}`;
+
+      greetingRequestRef.current = true;
+      if (options?.isOpeningGreeting) {
+        setRobotExpression('happy');
+        setLiveModelCaption(clean);
+      }
+      const bubble = options?.bubbleText || clean.slice(0, 42);
+      setRobotSpeechCue(bubble);
+      if (greetingBubbleTimerRef.current) {
+        clearTimeout(greetingBubbleTimerRef.current);
+      }
+      greetingBubbleTimerRef.current = setTimeout(() => {
+        greetingBubbleTimerRef.current = null;
+        setRobotSpeechCue((prev) => (prev === bubble ? null : prev));
+      }, options?.isOpeningGreeting ? 5400 : 3400);
+
+      const played = await speechService.speak(clean, {
+        messageId,
+        voiceName,
+        personaId: persona?.id || 'wanita',
+        ttsModel: 'gemini-3.8-flash-lite-tts',
+      });
+
+      if (!played && greetingRequestRef.current && !greetingPlayingRef.current) {
+        greetingRequestRef.current = false;
+        if (
+          !isUnmountedRef.current &&
+          !isClosingRef.current &&
+          activeSourcesRef.current.size === 0 &&
+          !httpAudioElRef.current &&
+          !httpTurnInFlightRef.current
+        ) {
+          setStatus((prev) =>
+            prev === 'speaking' ? (isMutedRef.current ? 'muted' : 'listening') : prev
+          );
+        }
+      }
+    },
+    []
+  );
+
+  const triggerOpeningGreeting = useCallback(() => {
+    if (
+      hasGreetedRef.current ||
+      isUnmountedRef.current ||
+      isClosingRef.current ||
+      isVoicePickerOpenRef.current ||
+      liveTurnsRef.current.length > 0 ||
+      activeSourcesRef.current.size > 0 ||
+      httpAudioElRef.current ||
+      httpTurnInFlightRef.current
+    ) {
+      return;
+    }
+    hasGreetedRef.current = true;
+
+    if (greetingTimerRef.current) {
+      clearTimeout(greetingTimerRef.current);
+    }
+
+    greetingTimerRef.current = setTimeout(() => {
+      greetingTimerRef.current = null;
+      if (
+        isUnmountedRef.current ||
+        isClosingRef.current ||
+        isVoicePickerOpenRef.current ||
+        liveTurnsRef.current.length > 0 ||
+        activeSourcesRef.current.size > 0 ||
+        httpAudioElRef.current ||
+        httpTurnInFlightRef.current
+      ) {
+        return;
+      }
+
+      const hour = new Date().getHours();
+      const periodId = hour < 11 ? 'pagi' : hour < 15 ? 'siang' : hour < 19 ? 'sore' : 'malam';
+      const periodEn = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
+      const rawName = (liveConfigRef.current.userName || '').trim().split(/\s+/)[0] || '';
+      const namePart = rawName ? ` ${rawName}` : '';
+
+      const greetingText = isEn
+        ? `Hi${namePart}! Good ${periodEn}, I'm Maria. How can I help you?`
+        : `Halo${namePart}! Selamat ${periodId}, aku Maria. Ada yang bisa aku bantu?`;
+      const bubbleText = isEn
+        ? `Hi${namePart}! Ready to help! ✦`
+        : `Halo${namePart}! Siap membantu! ✦`;
+
+      void speakRobotLine(greetingText, { bubbleText, isOpeningGreeting: true });
+    }, 220);
+  }, [isEn, speakRobotLine]);
 
   const stopCameraStream = useCallback(() => {
     if (cameraStreamRef.current) {
@@ -471,6 +673,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       textPrompt?: string;
     }) => {
       if (isUnmountedRef.current || isClosingRef.current || httpTurnInFlightRef.current) return;
+      stopGreetingAudio();
       httpTurnInFlightRef.current = true;
       setStatus('thinking');
       setRobotExpression('thinking');
@@ -752,6 +955,9 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
         const rms = Math.sqrt(sum / analyserData.length);
         const gated = rms < 0.01 ? 0 : Math.min(1, (rms - 0.01) * 5.2);
         outputEnergyRef.current = outputEnergyRef.current * 0.35 + gated * 0.65;
+      } else if (greetingPlayingRef.current) {
+        const amp = speechService.getSpeechAmplitude();
+        outputEnergyRef.current = outputEnergyRef.current * 0.3 + amp * 0.7;
       } else if (activeSourcesRef.current.size === 0 && !httpSpeakingTimerRef.current) {
         outputEnergyRef.current *= 0.78;
       }
@@ -935,7 +1141,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
           return;
         }
 
-        if (httpTurnInFlightRef.current) return;
+        if (httpTurnInFlightRef.current || greetingPlayingRef.current) return;
 
         const now = Date.now();
         if (!vadIsSpeakingRef.current) {
@@ -1136,6 +1342,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
           transportModeRef.current = 'http';
           setErrorMessage(null);
           setStatus(isMutedRef.current ? 'muted' : 'listening');
+          triggerOpeningGreeting();
         };
 
         if (canTryWs) {
@@ -1193,7 +1400,9 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               }
               wsReadyRef.current = true;
               setStatus(isMutedRef.current ? 'muted' : 'listening');
+              triggerOpeningGreeting();
             } else if (msg.type === 'inputTranscript' && msg.text) {
+              stopGreetingAudio();
               userTurnBufRef.current += msg.text;
               setLiveUserCaption(userTurnBufRef.current.trim());
             } else if (msg.type === 'outputTranscript' && msg.text) {
@@ -1201,6 +1410,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
               modelTurnBufRef.current += msg.text;
               setLiveModelCaption(modelTurnBufRef.current.trim());
             } else if (msg.type === 'audio' && msg.data) {
+              stopGreetingAudio();
               flushUserTurn();
               play24kAudioChunk(msg.data);
             } else if (msg.type === 'visualBoard' && msg.board) {
@@ -1359,6 +1569,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     isEn,
     play24kAudioChunk,
     stopAllOutputAudio,
+    stopGreetingAudio,
+    triggerOpeningGreeting,
   ]);
 
   useEffect(() => {
@@ -1784,6 +1996,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     (promptText: string) => {
       const clean = promptText.trim();
       if (!clean) return;
+      stopGreetingAudio();
       appendLiveTurn('user', clean);
       onCommitLiveTurnRef.current('user', clean);
       setRobotExpression('curious');
@@ -1799,7 +2012,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
         sendHttpLiveTurn({ textPrompt: clean });
       }
     },
-    [appendLiveTurn, sendHttpLiveTurn]
+    [appendLiveTurn, sendHttpLiveTurn, stopGreetingAudio]
   );
 
   const handleRequestBoardIllustration = useCallback(
@@ -1865,6 +2078,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     e?.preventDefault();
     const cleanText = textDraft.trim();
     if (!cleanText && pendingAttachments.length === 0) return;
+    stopGreetingAudio();
 
     const firstImg = pendingAttachments.find((a) => a.isImage && a.previewUrl);
     if (firstImg?.previewUrl) {
@@ -1948,8 +2162,10 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       setActiveVoiceName(draftVoiceName);
       onChangeVoice?.(draftVoiceName);
       setSessionRevision((prev) => prev + 1);
+      const selectedLabel =
+        VOICE_PERSONAS.find((p) => p.geminiVoice === draftVoiceName)?.name || draftVoiceName;
       showTempNotice(
-        isEn ? `Voice changed to ${draftVoiceName}` : `Suara diganti ke ${draftVoiceName}`
+        isEn ? `Voice changed to ${selectedLabel}` : `Voice diganti ke ${selectedLabel}`
       );
     }
   };
@@ -2195,6 +2411,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      stopGreetingAudio();
                       setIsOverflowOpen(false);
                       setDraftVoiceName(activeVoiceName);
                       setVoicePreviewSubtitle('');
@@ -2204,9 +2421,11 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                   >
                     <span className="flex items-center gap-2.5">
                       <Volume2 className="w-4 h-4 text-sky-500 dark:text-sky-400 shrink-0" />
-                      <span>{isEn ? "Choose Maria's voice" : 'Pilih suara Maria'}</span>
+                      <span>{isEn ? "Choose voice" : 'Pilih Voice'}</span>
                     </span>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400">{activeVoiceName}</span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      {VOICE_PERSONAS.find((p) => p.geminiVoice === activeVoiceName)?.name || activeVoiceName}
+                    </span>
                   </button>
 
                   <button
@@ -2448,6 +2667,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       expressionOverride={robotExpression}
                       size="compact"
                       interactive={false}
+                      suppressDefaultGreeting={true}
                     />
                   )}
                 </div>
@@ -2566,6 +2786,10 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                         speechCue={robotSpeechCue}
                         size="presenter"
                         interactive={true}
+                        suppressDefaultGreeting={true}
+                        onActivate={(msg) => {
+                          if (msg) void speakRobotLine(msg, { bubbleText: msg });
+                        }}
                       />
                     )}
                   </div>
@@ -2608,6 +2832,10 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       speechCue={robotSpeechCue}
                       size={hasCenterMedia ? 'companion' : 'stage'}
                       interactive={true}
+                      suppressDefaultGreeting={true}
+                      onActivate={(msg) => {
+                        if (msg) void speakRobotLine(msg, { bubbleText: msg });
+                      }}
                     />
                   )}
 
@@ -3013,7 +3241,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
         >
           <div className="px-4 py-4 flex items-center justify-center border-b border-slate-200 dark:border-white/8">
             <h2 className="text-base font-semibold tracking-tight">
-              {isEn ? 'Choose voice' : 'Pilih suara'}
+              {isEn ? 'Choose Voice' : 'Pilih Voice'}
             </h2>
           </div>
 
@@ -3033,8 +3261,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold">{persona.geminiVoice}</span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">· {persona.name}</span>
+                      <span className="text-sm font-semibold">{persona.name}</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">· {persona.label}</span>
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
                       {persona.description}

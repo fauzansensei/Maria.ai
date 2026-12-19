@@ -46,7 +46,6 @@ import {
 } from '../lib/mediaUtils.ts';
 import type { LightboxMedia } from './MediaLightboxModal.tsx';
 import { useLanguage } from '../context/LanguageContext.tsx';
-import { getExternalLegalDocUrl, handleExternalLegalDocClick } from '../lib/externalDocs.ts';
 
 import { lazyWithRetry } from '../lib/lazyRetry.ts';
 
@@ -105,7 +104,6 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
   voiceLanguage = 'auto',
   webSearchDefault = true,
   onStartLive,
-  onOpenCookiePreferences,
 }) => {
   const { isEn } = useLanguage();
   const [text, setText] = useState('');
@@ -1872,57 +1870,11 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
         </form>
       )}
 
-      {/* Sub-label Bawah + Legal & Privacy Choices */}
-      <div className="flex flex-col items-center justify-center gap-0.5 pt-2 pb-1 px-2 text-center select-none">
+      {/* Sub-label Bawah */}
+      <div className="flex items-center justify-center pt-2 pb-1 px-2 text-center select-none">
         <span className="text-[10px] font-medium tracking-wider text-slate-600 dark:text-slate-400 uppercase">
           {isEn ? 'MARIA IS AN AI AND CAN MAKE MISTAKES' : 'MARIA ADALAH AI YANG DAPAT MELAKUKAN KESALAHAN'}
         </span>
-        <div className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
-          <span>
-            {isEn ? 'By messaging Maria AI, you agree to our' : 'Dengan mengirim pesan ke Maria, Anda setuju dengan'}
-          </span>
-          <a
-            href={getExternalLegalDocUrl('/terms.html')}
-            onClick={(e) => handleExternalLegalDocClick(e, '/terms.html')}
-            target="_blank"
-            rel="external noopener noreferrer"
-            className="underline underline-offset-2 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-          >
-            {isEn ? 'Terms' : 'Ketentuan'}
-          </a>
-          <span>·</span>
-          <a
-            href={getExternalLegalDocUrl('/privacy.html')}
-            onClick={(e) => handleExternalLegalDocClick(e, '/privacy.html')}
-            target="_blank"
-            rel="external noopener noreferrer"
-            className="underline underline-offset-2 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-          >
-            {isEn ? 'Privacy Policy' : 'Kebijakan Privasi'}
-          </a>
-          <span>·</span>
-          <a
-            href={getExternalLegalDocUrl('/cookies.html')}
-            onClick={(e) => handleExternalLegalDocClick(e, '/cookies.html')}
-            target="_blank"
-            rel="external noopener noreferrer"
-            className="underline underline-offset-2 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
-          >
-            {isEn ? 'Cookie Policy' : 'Kebijakan Cookie'}
-          </a>
-          {onOpenCookiePreferences && (
-            <>
-              <span>·</span>
-              <button
-                type="button"
-                onClick={onOpenCookiePreferences}
-                className="underline underline-offset-2 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
-              >
-                {isEn ? 'Your privacy choices' : 'Pilihan privasi Anda'}
-              </button>
-            </>
-          )}
-        </div>
       </div>
     </div>
   );

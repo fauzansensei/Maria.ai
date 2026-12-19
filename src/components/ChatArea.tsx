@@ -247,8 +247,8 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
       {
         id: 'notif-2',
         title: isEn
-          ? 'Gemini 4 Hydrogen & 3.8 Flash (6 AI Voice Personas) active'
-          : 'Model Gemini 4 Hydrogen & 3.8 Flash (6 Karakter Suara) aktif',
+          ? 'Gemini 4 Hydrogen & 3.8 Flash (6 Voices) active'
+          : 'Model Gemini 4 Hydrogen & 3.8 Flash (6 Voice) aktif',
         time: isEn ? '5m ago' : '5m lalu',
         read: false,
       },
@@ -298,7 +298,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   const localizeNotif = (n: NotificationItem) => {
     if (!isEn) return n;
     if (n.id === 'notif-1') return { ...n, title: 'Cloud Firestore active & synced', time: 'Just now' };
-    if (n.id === 'notif-2') return { ...n, title: 'Gemini 4 Hydrogen & 3.8 Flash (6 AI Voice Personas) active', time: '5m ago' };
+    if (n.id === 'notif-2') return { ...n, title: 'Gemini 4 Hydrogen & 3.8 Flash (6 Voices) active', time: '5m ago' };
     return n;
   };
 

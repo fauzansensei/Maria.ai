@@ -1,5 +1,5 @@
-export type MariaTone = "Professional" | "Friendly" | "Casual" | "Academic" | "Creative" | "Warm" | "Technical" | "Minimalist";
-export type LanguageStyle = "Baku" | "Gaul" | "Puitis" | "Teknis" | "Santai";
+export type MariaTone = "Default" | "Professional" | "Friendly" | "Casual" | "Academic" | "Creative" | "Warm" | "Technical" | "Minimalist";
+export type LanguageStyle = "Default" | "Baku" | "Gaul" | "Puitis" | "Teknis" | "Santai";
 export type AppTheme = "emerald-green" | "cosmic-purple" | "minimal-dark" | "gold-luxe" | "rose-crimson" | "cyber-cyan" | "classic-blue" | string;
 
 export interface SpeechDictionaryEntry {
