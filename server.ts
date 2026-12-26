@@ -13,10 +13,30 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function readCliArg(name: string): string | undefined {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === `--${name}` && args[i + 1]) return args[i + 1];
+    if (arg.startsWith(`--${name}=`)) return arg.slice(name.length + 3);
+  }
+  return undefined;
+}
+
 async function startServer() {
   const app = express();
-  const port = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
+  const cliPort = Number(readCliArg('port'));
+  const envPort = isProd
+    ? Number(process.env.PORT)
+    : Number(process.env.DEV_PORT);
+  const port =
+    Number.isFinite(cliPort) && cliPort > 0
+      ? cliPort
+      : Number.isFinite(envPort) && envPort > 0
+      ? envPort
+      : 3000;
+  const host = readCliArg('host') || '0.0.0.0';
 
   // Enable reverse proxy trust (e.g. Vercel, Cloudflare, Google Cloud Run)
   app.set('trust proxy', 1);
@@ -104,6 +124,9 @@ async function startServer() {
       if (req.originalUrl.startsWith('/api')) {
         return next();
       }
+      if (req.path.startsWith('/assets/')) {
+        return res.status(404).type('text/plain').end('Asset not found');
+      }
       try {
         const indexPath = path.resolve(__dirname, 'index.html');
         let template = fs.readFileSync(indexPath, 'utf-8');
@@ -117,13 +140,21 @@ async function startServer() {
   } else {
     app.use(express.static(distPath, { dotfiles: 'allow' }));
     app.use(express.static(publicPath, { dotfiles: 'allow' }));
+    app.get('/assets/*', (_req, res) => {
+      res.status(404).type('text/plain').end('Asset not found');
+    });
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
 
-  const httpServer = app.listen(port, '0.0.0.0', () => {
-    console.log(`Maria AI server running on http://0.0.0.0:${port} (${isProd ? 'production' : 'development'})`);
+  const httpServer = app.listen(port, host, () => {
+    console.log(`Maria AI server running on http://${host}:${port} (${isProd ? 'production' : 'development'})`);
+  });
+
+  httpServer.on('error', (err) => {
+    console.error(`Failed to bind Maria AI server on ${host}:${port}:`, err);
+    process.exit(1);
   });
 
   attachLiveWebSocketServer(httpServer);

@@ -186,6 +186,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
   const greetingRequestRef = useRef(false);
   const greetingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const greetingBubbleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const greetingCaptionRef = useRef<string | null>(null);
+  const greetingBubbleTextRef = useRef<string | null>(null);
   const isVoicePickerOpenRef = useRef(false);
   isVoicePickerOpenRef.current = isVoicePickerOpen;
   const liveTurnsRef = useRef<LiveTurnItem[]>([]);
@@ -241,15 +243,21 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     (role: 'user' | 'model', text: string, imagePreview?: string) => {
       const clean = text.trim();
       if (!clean && !imagePreview) return;
-      setLiveTurns((prev) => [
-        ...prev.slice(-14),
-        {
-          id: `${role}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          role,
-          text: clean,
-          imagePreview,
-        },
-      ]);
+      setLiveTurns((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.role === role && last.text.trim() === clean && !imagePreview) {
+          return prev;
+        }
+        return [
+          ...prev.slice(-14),
+          {
+            id: `${role}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            role,
+            text: clean,
+            imagePreview,
+          },
+        ];
+      });
     },
     []
   );
@@ -258,6 +266,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     const trimmed = userTurnBufRef.current.trim();
     if (trimmed) {
       userTurnBufRef.current = '';
+      setLiveUserCaption('');
       appendLiveTurn('user', trimmed);
       onCommitLiveTurnRef.current('user', trimmed);
     }
@@ -267,6 +276,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     const trimmed = modelTurnBufRef.current.trim();
     if (trimmed) {
       modelTurnBufRef.current = '';
+      setLiveModelCaption('');
       appendLiveTurn('model', trimmed);
       onCommitLiveTurnRef.current('model', trimmed);
     }
@@ -295,6 +305,16 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
     if (greetingBubbleTimerRef.current) {
       clearTimeout(greetingBubbleTimerRef.current);
       greetingBubbleTimerRef.current = null;
+    }
+    const greetingBubble = greetingBubbleTextRef.current;
+    const greetingCaption = greetingCaptionRef.current;
+    greetingBubbleTextRef.current = null;
+    greetingCaptionRef.current = null;
+    if (greetingBubble) {
+      setRobotSpeechCue((prev) => (prev === greetingBubble ? null : prev));
+    }
+    if (greetingCaption) {
+      setLiveModelCaption((prev) => (prev === greetingCaption ? '' : prev));
     }
     const hadGreeting = greetingPlayingRef.current || greetingRequestRef.current;
     greetingRequestRef.current = false;
@@ -409,17 +429,22 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
         : `live-greeting:tap_${Date.now()}`;
 
       greetingRequestRef.current = true;
+      const bubble = options?.bubbleText || clean.slice(0, 42);
       if (options?.isOpeningGreeting) {
         setRobotExpression('happy');
+        greetingCaptionRef.current = clean;
         setLiveModelCaption(clean);
       }
-      const bubble = options?.bubbleText || clean.slice(0, 42);
+      greetingBubbleTextRef.current = bubble;
       setRobotSpeechCue(bubble);
       if (greetingBubbleTimerRef.current) {
         clearTimeout(greetingBubbleTimerRef.current);
       }
       greetingBubbleTimerRef.current = setTimeout(() => {
         greetingBubbleTimerRef.current = null;
+        if (greetingBubbleTextRef.current === bubble) {
+          greetingBubbleTextRef.current = null;
+        }
         setRobotSpeechCue((prev) => (prev === bubble ? null : prev));
       }, options?.isOpeningGreeting ? 5400 : 3400);
 
@@ -718,21 +743,39 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
           setRobotExpression(data.expression as MariaRobotExpression);
         }
         if (data.speechCue) {
-          setRobotSpeechCue(String(data.speechCue));
+          const nextCue = String(data.speechCue).trim();
+          greetingBubbleTextRef.current = null;
+          setRobotSpeechCue(nextCue || null);
+          if (greetingBubbleTimerRef.current) {
+            clearTimeout(greetingBubbleTimerRef.current);
+          }
+          if (nextCue) {
+            greetingBubbleTimerRef.current = setTimeout(() => {
+              greetingBubbleTimerRef.current = null;
+              setRobotSpeechCue((prev) => (prev === nextCue ? null : prev));
+            }, 3800);
+          }
+        } else {
+          greetingBubbleTextRef.current = null;
+          setRobotSpeechCue(null);
         }
         if (data.visualBoard && typeof data.visualBoard === 'object') {
           setActiveVisualBoard(data.visualBoard as LiveVisualBoardData);
         }
 
         if (userText) {
-          setLiveUserCaption(userText);
-          httpHistoryRef.current.push({ role: 'user', content: userText });
+          setLiveUserCaption('');
+          const lastHttp = httpHistoryRef.current[httpHistoryRef.current.length - 1];
+          if (!(lastHttp && lastHttp.role === 'user' && lastHttp.content === userText)) {
+            httpHistoryRef.current.push({ role: 'user', content: userText });
+          }
           appendLiveTurn('user', userText);
           onCommitLiveTurnRef.current('user', userText);
         }
 
         if (replyText) {
-          setLiveModelCaption(replyText);
+          setLiveModelCaption('');
+          greetingCaptionRef.current = null;
           httpHistoryRef.current.push({ role: 'model', content: replyText });
           appendLiveTurn('model', replyText);
           onCommitLiveTurnRef.current('model', replyText);
@@ -1997,6 +2040,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       const clean = promptText.trim();
       if (!clean) return;
       stopGreetingAudio();
+      setLiveUserCaption('');
+      setLiveModelCaption('');
       appendLiveTurn('user', clean);
       onCommitLiveTurnRef.current('user', clean);
       setRobotExpression('curious');
@@ -2104,6 +2149,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       pendingAttachments.map((a) => a.name).join(', ') ||
       (isEn ? 'Shared image' : 'Mengirim gambar');
 
+    setLiveUserCaption('');
+    setLiveModelCaption('');
     appendLiveTurn('user', displayText, firstImg?.previewUrl);
     onCommitLiveTurnRef.current('user', displayText);
     setRobotExpression('curious');
@@ -2196,12 +2243,16 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
   const characterState: MariaCharacterState = status;
 
   const liveTranscriptSignal = React.useMemo(() => {
+    const lastUserTurn = [...liveTurns].reverse().find((t) => t.role === 'user')?.text || '';
+    const lastModelTurn = [...liveTurns].reverse().find((t) => t.role === 'model')?.text || '';
+    const activeUserText = liveUserCaption || lastUserTurn;
+    const activeModelText = liveModelCaption || lastModelTurn;
     const fakeMessages = [
-      ...(liveUserCaption
-        ? [{ id: 'live-u', role: 'user' as const, content: liveUserCaption, timestamp: Date.now() }]
+      ...(activeUserText
+        ? [{ id: 'live-u', role: 'user' as const, content: activeUserText, timestamp: Date.now() }]
         : []),
-      ...(liveModelCaption
-        ? [{ id: 'live-m', role: 'model' as const, content: liveModelCaption, timestamp: Date.now() }]
+      ...(activeModelText
+        ? [{ id: 'live-m', role: 'model' as const, content: activeModelText, timestamp: Date.now() }]
         : []),
     ];
     if (fakeMessages.length === 0) return null;
@@ -2213,7 +2264,30 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
       activeView,
       manualSpyGuardAlert: spyGuardAlert,
     });
-  }, [liveUserCaption, liveModelCaption, status, activeView, spyGuardAlert]);
+  }, [liveTurns, liveUserCaption, liveModelCaption, status, activeView, spyGuardAlert]);
+
+  const lastCommittedUserText = React.useMemo(() => {
+    for (let i = liveTurns.length - 1; i >= 0; i--) {
+      if (liveTurns[i].role === 'user') return liveTurns[i].text.trim();
+    }
+    return '';
+  }, [liveTurns]);
+
+  const lastCommittedModelText = React.useMemo(() => {
+    for (let i = liveTurns.length - 1; i >= 0; i--) {
+      if (liveTurns[i].role === 'model') return liveTurns[i].text.trim();
+    }
+    return '';
+  }, [liveTurns]);
+
+  const visibleLiveUserCaption =
+    liveUserCaption.trim() && liveUserCaption.trim() !== lastCommittedUserText
+      ? liveUserCaption.trim()
+      : '';
+  const visibleLiveModelCaption =
+    liveModelCaption.trim() && liveModelCaption.trim() !== lastCommittedModelText
+      ? liveModelCaption.trim()
+      : '';
 
   const effectiveMood: MariaMood = liveTranscriptSignal ? liveTranscriptSignal.mood : mood;
   const effectiveAlert = spyGuardAlert || Boolean(liveTranscriptSignal?.spyGuardThreat);
@@ -2467,8 +2541,8 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       <span>
                         {visualMode === 'orb'
                           ? isEn
-                            ? 'Switch to Sparkle 2D Mascot'
-                            : 'Ganti ke Robot Sparkle 2D'
+                            ? 'Switch to Sparkle Robot'
+                            : 'Ganti ke Robot Sparkle'
                           : isEn
                           ? 'Switch to Gemini Fluid Orb'
                           : 'Ganti ke Orb Gemini Live'}
@@ -2845,7 +2919,7 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
 
             {/* Live Transcripts / Captions Stream (Videos 1 & 3) */}
             {showCaptions &&
-              (liveTurns.length > 0 || liveUserCaption || liveModelCaption) && (
+              (liveTurns.length > 0 || visibleLiveUserCaption || visibleLiveModelCaption) && (
                 <div className="mt-2 w-full max-w-xl max-h-[22vh] overflow-y-auto px-2 space-y-2 text-xs leading-relaxed">
                   {liveTurns.slice(-3).map((turn) => (
                     <div
@@ -2866,20 +2940,20 @@ export const GeminiLiveOverlay: React.FC<GeminiLiveOverlayProps> = ({
                       </div>
                     </div>
                   ))}
-                  {(liveUserCaption || liveModelCaption) && (
+                  {(visibleLiveUserCaption || visibleLiveModelCaption) && (
                     <div className="px-3.5 py-2 rounded-2xl bg-slate-50 border border-sky-200 text-slate-900 dark:bg-white/8 dark:border-sky-400/20 dark:text-white/95">
-                      {liveUserCaption && (
+                      {visibleLiveUserCaption && (
                         <p className="text-slate-600 dark:text-slate-300">
                           <span className="font-semibold text-sky-600 dark:text-sky-300">
                             {isEn ? 'You: ' : 'Anda: '}
                           </span>
-                          <span>{liveUserCaption}</span>
+                          <span>{visibleLiveUserCaption}</span>
                         </p>
                       )}
-                      {liveModelCaption && (
+                      {visibleLiveModelCaption && (
                         <p className="text-slate-900 dark:text-white mt-0.5">
                           <span className="font-semibold text-sky-600 dark:text-sky-400">Maria: </span>
-                          <span>{liveModelCaption}</span>
+                          <span>{visibleLiveModelCaption}</span>
                         </p>
                       )}
                     </div>

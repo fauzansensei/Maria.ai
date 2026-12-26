@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { MariaMood } from '../lib/mariaContextAnalyzer.ts';
 import type { MariaRobotExpression } from '../types.ts';
 import type { SidebarView } from './Sidebar.tsx';
@@ -35,7 +35,7 @@ const TAP_EXPRESSIONS = [
   { cls: 'love', msg: 'Kamu luar biasa! ♥' },
   { cls: 'surprised', msg: 'Wah! Ada yang baru?' },
   { cls: 'curious', msg: 'Hmm... ada yang menarik?' },
-  { cls: '', msg: 'Siap! Ada yang bisa Maria bantu?' },
+  { cls: 'greeting', msg: 'Siap! Ada yang bisa Maria bantu?' },
 ] as const;
 
 export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
@@ -56,9 +56,9 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
 }) => {
   const isCompact = size === 'compact';
 
-  const robotRef = useRef<HTMLDivElement | null>(null);
-  const mouthRef = useRef<HTMLDivElement | null>(null);
   const eyeTrackRef = useRef<HTMLDivElement | null>(null);
+  const mouthRef = useRef<HTMLDivElement | null>(null);
+  const pointerRef = useRef({ x: 0, y: 0 });
 
   const [phase, setPhase] = useState<'entering' | 'launch' | 'idle'>(() => {
     if (
@@ -71,9 +71,8 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
     }
     return 'entering';
   });
-  const [isRocketActive, setIsRocketActive] = useState(false);
-  const [isGreeting, setIsGreeting] = useState(false);
   const [isBlinking, setIsBlinking] = useState(false);
+  const [isGreeting, setIsGreeting] = useState(false);
   const [tapExpr, setTapExpr] = useState<string>('');
   const [speechBubble, setSpeechBubble] = useState<string>('');
   const tapIndexRef = useRef(0);
@@ -82,19 +81,73 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
 
   const stateRef = useRef<MariaCharacterState>(state);
   const moodRef = useRef<MariaMood>(mood);
-  const spyAlertRef = useRef<boolean>(spyGuardAlert);
-  const tapExprRef = useRef<string>(tapExpr);
   const exprOverrideRef = useRef<MariaRobotExpression | null>(expressionOverride);
+  const pointingRef = useRef<'right' | 'up' | 'none'>(pointingDirection);
   const energyRef = useRef<number>(energy);
   const getLiveEnergyRef = useRef<(() => number) | undefined>(getLiveEnergy);
 
   stateRef.current = state;
   moodRef.current = mood;
-  spyAlertRef.current = spyGuardAlert;
-  tapExprRef.current = tapExpr;
   exprOverrideRef.current = expressionOverride;
+  pointingRef.current = pointingDirection;
   energyRef.current = energy;
   getLiveEnergyRef.current = getLiveEnergy;
+
+  const getAmplitude = useCallback(() => {
+    return getLiveEnergyRef.current ? getLiveEnergyRef.current() : energyRef.current;
+  }, []);
+
+  // Rocket landing entrance sequence
+  useEffect(() => {
+    if (phase !== 'entering') return;
+    const timers: number[] = [];
+
+    timers.push(
+      window.setTimeout(() => {
+        setPhase('launch');
+      }, 60)
+    );
+
+    timers.push(
+      window.setTimeout(() => {
+        setPhase('idle');
+        setIsGreeting(true);
+        if (!suppressDefaultGreeting) {
+          setSpeechBubble('Halo! Siap membantu! ✦');
+          timers.push(window.setTimeout(() => setSpeechBubble(''), 2600));
+        }
+        timers.push(window.setTimeout(() => setIsGreeting(false), 1800));
+      }, 2200)
+    );
+
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [phase, suppressDefaultGreeting]);
+
+  // Natural automatic eye blinking
+  useEffect(() => {
+    let active = true;
+    let timerId = 0;
+
+    const scheduleBlink = () => {
+      timerId = window.setTimeout(() => {
+        if (!active) return;
+        setIsBlinking(true);
+        timerId = window.setTimeout(() => {
+          if (!active) return;
+          setIsBlinking(false);
+          scheduleBlink();
+        }, 170);
+      }, 2400 + Math.random() * 2600);
+    };
+
+    scheduleBlink();
+    return () => {
+      active = false;
+      window.clearTimeout(timerId);
+    };
+  }, []);
 
   // Show speech cue emitted directly by Maria Live
   useEffect(() => {
@@ -104,73 +157,15 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
     speechTimerRef.current = window.setTimeout(() => setSpeechBubble(''), 3400);
   }, [speechCue]);
 
-  // Rocket landing entrance sequence matching Sparkle reference
+  // Clean up timers on unmount
   useEffect(() => {
-    if (phase === 'idle') return;
-
-    const timers: number[] = [];
-    setIsRocketActive(true);
-
-    const raf = requestAnimationFrame(() => {
-      setPhase('launch');
-    });
-
-    timers.push(
-      window.setTimeout(() => {
-        setIsRocketActive(false);
-      }, 1750)
-    );
-
-    timers.push(
-      window.setTimeout(() => {
-        setPhase('idle');
-        setIsGreeting(true);
-        if (!suppressDefaultGreeting) {
-          setSpeechBubble('Halo! Siap membantu! ✦');
-        }
-        timers.push(
-          window.setTimeout(() => setIsGreeting(false), 1400),
-          window.setTimeout(() => {
-            if (!suppressDefaultGreeting) setSpeechBubble('');
-          }, 2600)
-        );
-      }, 2250)
-    );
-
     return () => {
-      cancelAnimationFrame(raf);
-      timers.forEach((id) => window.clearTimeout(id));
-    };
-  }, [suppressDefaultGreeting]);
-
-  // Natural automatic eye blink loop
-  useEffect(() => {
-    let alive = true;
-    let t1 = 0;
-    let t2 = 0;
-
-    const scheduleBlink = () => {
-      const wait = Math.random() * 2800 + 2000;
-      t1 = window.setTimeout(() => {
-        if (!alive) return;
-        setIsBlinking(true);
-        t2 = window.setTimeout(() => {
-          if (!alive) return;
-          setIsBlinking(false);
-          scheduleBlink();
-        }, 150);
-      }, wait);
-    };
-
-    scheduleBlink();
-    return () => {
-      alive = false;
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
+      if (speechTimerRef.current) window.clearTimeout(speechTimerRef.current);
+      if (tapExprTimerRef.current) window.clearTimeout(tapExprTimerRef.current);
     };
   }, []);
 
-  // Real-time 60fps mouth lip-sync driven by speechService / Gemini Live 24kHz AnalyserNode
+  // Smooth real-time lip-sync mouth & pointer eye tracking (zero React re-renders per frame)
   useEffect(() => {
     let rafId = 0;
     let smoothedAmp = 0;
@@ -183,81 +178,47 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
       const curState = stateRef.current;
       const curMood = moodRef.current;
       const curOverride = exprOverrideRef.current;
-      const isAlert =
-        spyAlertRef.current ||
-        curMood === 'alert' ||
-        curState === 'error' ||
-        curOverride === 'alert';
-      const activeTap = tapExprRef.current;
-
-      const rawAmp = getLiveEnergyRef.current
-        ? getLiveEnergyRef.current()
-        : energyRef.current;
-      const clampedAmp = Math.max(0, Math.min(1, rawAmp));
       const isVoicedState = curState === 'speaking' || curState === 'explaining';
-      const targetAmp = isVoicedState ? clampedAmp : 0;
+      const rawAmp = Math.max(0, Math.min(1, getAmplitude()));
+      const targetAmp = isVoicedState ? rawAmp : 0;
 
-      const rate = targetAmp > smoothedAmp ? 28 : 17;
+      const rate = targetAmp > smoothedAmp ? 26 : 15;
       smoothedAmp += (targetAmp - smoothedAmp) * (1 - Math.exp(-rate * dt));
 
       const mouth = mouthRef.current;
       if (mouth) {
-        if (isAlert) {
-          mouth.style.width = '30px';
+        if (isVoicedState && smoothedAmp > 0.03) {
+          const flutter = 0.8 + 0.2 * Math.sin(now * 0.022);
+          const open = Math.min(1, smoothedAmp * 1.18 * flutter);
+          mouth.style.width = `${(26 + open * 16).toFixed(1)}px`;
+          mouth.style.height = `${(9 + open * 20).toFixed(1)}px`;
+          mouth.style.borderRadius = open > 0.45 ? '14px' : '6px 6px 18px 18px';
+        } else if (curMood === 'alert' || curState === 'error' || curOverride === 'alert') {
+          mouth.style.width = '28px';
           mouth.style.height = '6px';
-          mouth.style.borderRadius = '3px';
-        } else if (isVoicedState && smoothedAmp > 0.04) {
-          const t = now / 1000;
-          const syllableWave = Math.sin(t * 14.2) * 4.5 * smoothedAmp;
-          const secondaryWave = Math.cos(t * 8.6) * 2.5 * smoothedAmp;
-          const w = Math.max(20, Math.min(46, 27 + smoothedAmp * 13 + syllableWave));
-          const h = Math.max(10, Math.min(32, 10 + smoothedAmp * 21 + secondaryWave));
-          const isRoundVowel = smoothedAmp < 0.36 && Math.sin(t * 9.6) > 0.22;
-          mouth.style.width = `${(isRoundVowel ? w * 0.72 : w).toFixed(1)}px`;
-          mouth.style.height = `${h.toFixed(1)}px`;
-          mouth.style.borderRadius = isRoundVowel ? '50%' : '6px 6px 24px 24px';
-        } else if (
-          activeTap === 'surprised' ||
-          curOverride === 'surprised' ||
-          curMood === 'idea'
-        ) {
+          mouth.style.borderRadius = '16px 16px 4px 4px';
+        } else if (curOverride === 'surprised' || curMood === 'idea') {
           mouth.style.width = '18px';
-          mouth.style.height = '22px';
-          mouth.style.borderRadius = '50%';
-        } else if (
-          activeTap === 'love' ||
-          curOverride === 'celebrating' ||
-          curMood === 'celebrating'
-        ) {
-          mouth.style.width = '38px';
-          mouth.style.height = '22px';
-          mouth.style.borderRadius = '6px 6px 24px 24px';
-        } else if (
-          activeTap === 'happy' ||
-          curOverride === 'happy' ||
-          curOverride === 'explaining' ||
-          curOverride === 'pointing' ||
-          curMood === 'explaining' ||
-          curMood === 'coding'
-        ) {
-          mouth.style.width = '40px';
           mouth.style.height = '18px';
-          mouth.style.borderRadius = '5px 5px 24px 24px';
-        } else if (
-          curState === 'thinking' ||
-          curState === 'connecting' ||
-          activeTap === 'curious' ||
-          curOverride === 'curious' ||
-          curOverride === 'thinking'
-        ) {
-          mouth.style.width = '24px';
+          mouth.style.borderRadius = '50%';
+        } else if (curMood === 'calm' || curOverride === 'calm') {
+          mouth.style.width = '28px';
           mouth.style.height = '8px';
-          mouth.style.borderRadius = '8px';
+          mouth.style.borderRadius = '4px 4px 16px 16px';
         } else {
           mouth.style.width = '34px';
-          mouth.style.height = '13px';
+          mouth.style.height = '12px';
           mouth.style.borderRadius = '4px 4px 20px 20px';
         }
+      }
+
+      const eyeTrack = eyeTrackRef.current;
+      if (eyeTrack && pointingRef.current === 'none' && curState !== 'thinking' && curOverride !== 'thinking') {
+        const tx = pointerRef.current.x * 7;
+        const ty = pointerRef.current.y * 5;
+        eyeTrack.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px)`;
+      } else if (eyeTrack) {
+        eyeTrack.style.transform = '';
       }
 
       rafId = requestAnimationFrame(tick);
@@ -265,21 +226,21 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [getAmplitude]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!interactive || !eyeTrackRef.current) return;
+    if (!interactive) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
     const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
-    eyeTrackRef.current.style.transform = `translate(${(nx * 9).toFixed(1)}px, ${(ny * 6).toFixed(1)}px)`;
+    pointerRef.current.x = nx;
+    pointerRef.current.y = ny;
   };
 
   const handlePointerLeave = () => {
-    if (eyeTrackRef.current) {
-      eyeTrackRef.current.style.transform = 'translate(0px, 0px)';
-    }
+    pointerRef.current.x = 0;
+    pointerRef.current.y = 0;
   };
 
   const triggerInteract = () => {
@@ -296,19 +257,6 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
     tapExprTimerRef.current = window.setTimeout(() => setTapExpr(''), 2300);
     speechTimerRef.current = window.setTimeout(() => setSpeechBubble(''), 2800);
 
-    // Quick playful hop when tapped
-    if (robotRef.current && phase === 'idle') {
-      robotRef.current.animate?.(
-        [
-          { transform: 'translateY(0) rotate(0deg)' },
-          { transform: 'translateY(-18px) rotate(-6deg)' },
-          { transform: 'translateY(-6px) rotate(6deg)' },
-          { transform: 'translateY(0) rotate(0deg)' },
-        ],
-        { duration: 680, easing: 'ease-in-out' }
-      );
-    }
-
     onActivate?.(next.msg);
   };
 
@@ -322,19 +270,13 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
   const isAlert =
     spyGuardAlert || mood === 'alert' || state === 'error' || expressionOverride === 'alert';
   const isCalm = !isAlert && (mood === 'calm' || expressionOverride === 'calm');
+  const isCoding = !isAlert && mood === 'coding';
   const isWorkspacePoint =
     !isAlert && (activeView === 'notebooks' || activeView === 'projects');
-  const isCodingWrench =
-    !isAlert &&
-    !isWorkspacePoint &&
-    pointingDirection === 'none' &&
-    mood === 'coding' &&
-    state !== 'thinking' &&
-    state !== 'connecting';
   const isThinking =
     state === 'thinking' || state === 'connecting' || expressionOverride === 'thinking';
+  const isSpeaking = state === 'speaking' || state === 'explaining';
 
-  // Resolve active expression class from tap override OR Maria Live expressionOverride OR context mood
   let exprClass = tapExpr;
   if (!exprClass) {
     if (isAlert) exprClass = 'alert';
@@ -342,17 +284,12 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
     else if (expressionOverride === 'celebrating' || mood === 'celebrating') exprClass = 'love';
     else if (expressionOverride === 'surprised' || mood === 'idea') exprClass = 'surprised';
     else if (expressionOverride === 'curious') exprClass = 'curious';
-    else if (expressionOverride === 'thinking') exprClass = 'thinking';
+    else if (isThinking) exprClass = 'thinking';
     else if (
+      isSpeaking ||
       expressionOverride === 'happy' ||
       expressionOverride === 'explaining' ||
-      expressionOverride === 'pointing'
-    ) {
-      exprClass = 'happy';
-    } else if (isThinking) exprClass = 'curious';
-    else if (
-      state === 'speaking' ||
-      state === 'explaining' ||
+      expressionOverride === 'pointing' ||
       mood === 'explaining' ||
       mood === 'coding'
     ) {
@@ -360,56 +297,54 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
     }
   }
 
-  const pointingClass =
-    !isAlert && !tapExpr
-      ? pointingDirection === 'right'
-        ? 'pointing-right'
-        : pointingDirection === 'up'
-        ? 'pointing-up'
-        : expressionOverride === 'pointing'
-        ? 'pointing-right'
-        : ''
+  const stageModeClass = isAlert ? 'mode-alert' : isCalm ? 'mode-calm' : '';
+  const pointClass =
+    pointingDirection === 'right'
+      ? 'pointing-right'
+      : pointingDirection === 'up'
+      ? 'pointing-up'
+      : isWorkspacePoint
+      ? 'workspace-point'
       : '';
 
   const robotClasses = [
-    'sparkle-robot',
-    phase,
-    isRocketActive || mood === 'celebrating' || expressionOverride === 'celebrating'
-      ? 'rocket-active'
-      : '',
-    isGreeting ? 'greeting' : '',
-    isBlinking ? 'blink' : '',
-    state === 'speaking' || state === 'explaining' ? 'speaking' : '',
-    isCodingWrench ? 'coding' : '',
-    isWorkspacePoint && !pointingClass ? 'workspace-point' : '',
-    pointingClass,
+    phase === 'entering' ? 'entering rocket-active' : '',
+    phase === 'launch' ? 'launch rocket-active' : '',
+    phase === 'idle' ? 'idle' : '',
+    isGreeting || tapExpr === 'greeting' ? 'greeting' : '',
+    isSpeaking ? 'speaking' : '',
+    isCoding ? 'coding' : '',
+    pointClass,
     exprClass,
+    isBlinking && exprClass !== 'love' ? 'blink' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
-  const stageModeClass = isAlert ? 'mode-alert' : isCalm ? 'mode-calm' : '';
-
+  // Compact circular close-up Sparkle Robot head for PiP cards
   if (isCompact) {
     return (
       <div
-        className={`sparkle-robot-stage ${stageModeClass} w-10 h-10 overflow-hidden ${className}`}
+        className={`sparkle-robot-stage ${stageModeClass} w-16 h-16 sm:w-20 sm:h-20 ${className}`}
       >
-        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
-          <div className="scale-[0.135] origin-center">
-            <div className="sparkle-head">
-              <div className="sparkle-head-side left" />
-              <div className="sparkle-head-side right" />
-              <div className="sparkle-face">
-                <div className="sparkle-eye-track">
-                  <div className="sparkle-eye left">
-                    <div className="sparkle-brow" />
+        <div className="relative w-14 h-14 sm:w-[68px] sm:h-[68px] rounded-full overflow-hidden border-2 border-sky-400/70 dark:border-sky-300/60 bg-gradient-to-b from-slate-900 to-slate-950 shadow-md flex items-center justify-center">
+          <div className="sparkle-compact-head">
+            <div className={`sparkle-robot ${robotClasses}`} style={{ width: '245px', height: 'auto' }}>
+              <div className="sparkle-antenna" />
+              <div className="sparkle-head">
+                <div className="sparkle-head-side left" />
+                <div className="sparkle-head-side right" />
+                <div className="sparkle-face">
+                  <div ref={eyeTrackRef} className="sparkle-eye-track">
+                    <div className="sparkle-eye left">
+                      <div className="sparkle-brow" />
+                    </div>
+                    <div className="sparkle-eye right">
+                      <div className="sparkle-brow" />
+                    </div>
                   </div>
-                  <div className="sparkle-eye right">
-                    <div className="sparkle-brow" />
-                  </div>
+                  <div ref={mouthRef} className="sparkle-mouth" />
                 </div>
-                <div ref={mouthRef} className="sparkle-mouth" />
               </div>
             </div>
           </div>
@@ -419,18 +354,22 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
   }
 
   const outerSizeClass =
-    size === 'stage'
-      ? 'w-[216px] h-[242px] sm:w-[248px] sm:h-[276px]'
+    size === 'hero'
+      ? 'w-[240px] h-[300px] sm:w-[268px] sm:h-[336px]'
+      : size === 'stage'
+      ? 'w-[240px] h-[310px] sm:w-[272px] sm:h-[354px]'
       : size === 'presenter'
-      ? 'w-[120px] h-[142px] sm:w-[200px] sm:h-[244px]'
-      : 'w-[140px] h-[166px] sm:w-[162px] sm:h-[192px] md:w-[174px] md:h-[204px]';
+      ? 'w-[144px] h-[196px] sm:w-[208px] sm:h-[278px]'
+      : 'w-[148px] h-[206px] sm:w-[168px] sm:h-[234px] md:w-[180px] md:h-[248px]';
 
-  const scaleClass =
-    size === 'stage'
-      ? 'scale-[0.46] sm:scale-[0.53]'
+  const sizeKey =
+    size === 'hero'
+      ? 'size-hero'
+      : size === 'stage'
+      ? 'size-stage'
       : size === 'presenter'
-      ? 'scale-[0.28] sm:scale-[0.46]'
-      : 'scale-[0.33] sm:scale-[0.38] md:scale-[0.40]';
+      ? 'size-presenter'
+      : 'size-companion';
 
   return (
     <div
@@ -440,8 +379,8 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
       onKeyDown={handleKeyDown}
       role={interactive ? 'button' : 'img'}
       tabIndex={interactive ? 0 : undefined}
-      aria-label="Maria Interactive 2D Robot"
-      className={`sparkle-robot-stage ${stageModeClass} ${outerSizeClass} select-none overflow-hidden ${
+      aria-label="Maria Sparkle Robot"
+      className={`sparkle-robot-stage ${stageModeClass} ${outerSizeClass} select-none ${
         interactive ? 'cursor-pointer' : ''
       } ${className}`}
     >
@@ -450,123 +389,139 @@ export const MariaCharacter2D: React.FC<MariaCharacter2DProps> = ({
         {speechBubble}
       </div>
 
-      {/* Exact geometric center wrapper independent of child layout box */}
-      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-        <div
-          className={`relative flex items-center justify-center origin-center ${scaleClass}`}
-          style={{ width: '340px', height: '484px' }}
-        >
-          {/* Ambient Orbits & Twinkling Stars */}
-          <div className="sparkle-orbit" />
-          <div className="sparkle-orbit two" />
-          <div className="sparkle-star one">✦</div>
-          <div className="sparkle-star two">✧</div>
-          <div className="sparkle-star three">✦</div>
-          <div className="sparkle-shadow" />
+      {/* Concentric orbital rings behind Sparkle Robot */}
+      <div className={`sparkle-orbit-layer ${sizeKey}`}>
+        <div className="sparkle-orbit" />
+        <div className="sparkle-orbit two" />
+      </div>
 
-          {/* Robot Body Rig */}
-          <div ref={robotRef} className={robotClasses}>
-            {/* Antenna */}
-            <div className="sparkle-antenna" />
+      {/* Accent twinkling sparkles */}
+      <div className="sparkle-star one">{exprClass === 'love' ? '♥' : '✦'}</div>
+      <div className="sparkle-star two">{exprClass === 'love' ? '♥' : '✧'}</div>
+      <div className="sparkle-star three">{exprClass === 'love' ? '♥' : '✦'}</div>
 
-            {/* Head */}
-            <div className="sparkle-head">
-              <div className="sparkle-head-side left" />
-              <div className="sparkle-head-side right" />
-              <div className="sparkle-face">
-                <div ref={eyeTrackRef} className="sparkle-eye-track">
-                  <div className="sparkle-eye left">
-                    <div className="sparkle-brow" />
-                  </div>
-                  <div className="sparkle-eye right">
-                    <div className="sparkle-brow" />
-                  </div>
+      {/* Soft ground shadow */}
+      <div className="sparkle-shadow" />
+
+      {/* Full Pure CSS/DOM Sparkle Robot anchored cleanly at bottom-center */}
+      <div className={`sparkle-robot-anchor ${sizeKey}`}>
+        <div className={`sparkle-robot ${robotClasses}`}>
+          {/* Antenna */}
+          <div className="sparkle-antenna" />
+
+          {/* Head */}
+          <div className="sparkle-head">
+            <div className="sparkle-head-side left" />
+            <div className="sparkle-head-side right" />
+            <div className="sparkle-face">
+              <div ref={eyeTrackRef} className="sparkle-eye-track">
+                <div className="sparkle-eye left">
+                  <div className="sparkle-brow" />
                 </div>
-                <div ref={mouthRef} className="sparkle-mouth" />
+                <div className="sparkle-eye right">
+                  <div className="sparkle-brow" />
+                </div>
               </div>
+              <div ref={mouthRef} className="sparkle-mouth" />
             </div>
+          </div>
 
-            {/* Neck */}
-            <div className="sparkle-neck" />
+          {/* Neck */}
+          <div className="sparkle-neck" />
 
-            {/* Body */}
-            <div className="sparkle-body">
-              <div className="sparkle-chest-plate" />
-              <span className="sparkle-chest-label">MARIA</span>
+          {/* Torso & Articulated Arms */}
+          <div className="sparkle-body">
+            <div className="sparkle-chest-plate">
+              <div className="sparkle-chest-label">MARIA</div>
               <div className="sparkle-chest-light" />
+            </div>
 
-              <div className="sparkle-shoulder left" />
-              <div className="sparkle-shoulder right" />
+            <div className="sparkle-shoulder left" />
+            <div className="sparkle-shoulder right" />
 
-              {/* Left Arm */}
-              <div className="sparkle-arm left">
-                <div className="sparkle-elbow left" />
-                <div className="sparkle-hand">
-                  <div className="sparkle-finger one" />
-                  <div className="sparkle-finger two" />
-                  <div className="sparkle-finger three" />
-                </div>
-              </div>
-
-              {/* Right Arm + Dynamic Props */}
-              <div className="sparkle-arm right">
-                <div className="sparkle-elbow right" />
-                <div className="sparkle-hand">
-                  <div className="sparkle-finger one" />
-                  <div className="sparkle-finger two" />
-                  <div className="sparkle-finger three" />
-
-                  {isCodingWrench && (
-                    <svg className="sparkle-wrench" viewBox="0 0 28 60" fill="none">
-                      <rect x="10" y="20" width="8" height="36" rx="4" fill="var(--sparkle-cyan)" />
-                      <path
-                        d="M4 16 A11 11 0 1 1 24 16 L18 22 L10 22 Z"
-                        fill="var(--sparkle-cyan)"
-                      />
-                      <circle cx="14" cy="12" r="4" fill="#071426" />
-                    </svg>
-                  )}
-
-                  {isWorkspacePoint && !pointingClass && (
-                    <div className="sparkle-tablet">
-                      <span style={{ width: '90%' }} />
-                      <span style={{ width: '65%' }} />
-                      <span style={{ width: '80%' }} />
-                    </div>
-                  )}
-                </div>
+            <div className="sparkle-arm left">
+              <div className="sparkle-elbow left" />
+              <div className="sparkle-hand">
+                <div className="sparkle-finger one" />
+                <div className="sparkle-finger two" />
+                <div className="sparkle-finger three" />
+                {isWorkspacePoint && (
+                  <div className="sparkle-tablet" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Waist */}
-            <div className="sparkle-waist" />
+            <div className="sparkle-arm right">
+              <div className="sparkle-elbow right" />
+              <div className="sparkle-hand">
+                <div className="sparkle-finger one" />
+                <div className="sparkle-finger two" />
+                <div className="sparkle-finger three" />
+                {isCoding && !pointingDirection.match(/right|up/) && (
+                  <svg
+                    viewBox="0 0 24 54"
+                    className="sparkle-wrench"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M12 18v28"
+                      stroke="currentColor"
+                      strokeWidth="5"
+                      strokeLinecap="round"
+                      className="text-sky-300"
+                    />
+                    <path
+                      d="M6.5 7.5a7 7 0 1 0 11 0l-3.2 4.8h-4.6L6.5 7.5Z"
+                      fill="#e0f2fe"
+                      stroke="#38bdf8"
+                      strokeWidth="1.5"
+                    />
+                  </svg>
+                )}
+              </div>
+            </div>
+          </div>
 
-            {/* Legs & Jet Boots */}
-            <div className="sparkle-legs">
-              <div className="sparkle-leg">
-                <div className="sparkle-knee" />
-                <div className="sparkle-foot">
-                  <div className="sparkle-jet">
-                    <div className="sparkle-jet-glow" />
-                    <div className="sparkle-jet-flame" />
-                  </div>
+          {/* Waist */}
+          <div className="sparkle-waist" />
+
+          {/* Legs & Jet Boots */}
+          <div className="sparkle-legs">
+            <div className="sparkle-leg">
+              <div className="sparkle-knee" />
+              <div className="sparkle-foot">
+                <div className="sparkle-jet">
+                  <div className="sparkle-jet-glow" />
+                  <div className="sparkle-jet-flame" />
                 </div>
               </div>
-
-              <div className="sparkle-leg">
-                <div className="sparkle-knee" />
-                <div className="sparkle-foot">
-                  <div className="sparkle-jet">
-                    <div className="sparkle-jet-glow" />
-                    <div className="sparkle-jet-flame" />
-                  </div>
+            </div>
+            <div className="sparkle-leg">
+              <div className="sparkle-knee" />
+              <div className="sparkle-foot">
+                <div className="sparkle-jet">
+                  <div className="sparkle-jet-glow" />
+                  <div className="sparkle-jet-flame" />
                 </div>
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Subtle thinking dots indicator when thinking/connecting */}
+      {isThinking && !isAlert && (
+        <div className="maria-avatar-thinking" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </div>
+      )}
     </div>
   );
 };
-
