@@ -183,7 +183,7 @@ Balas HANYA dalam format JSON array valid tanpa teks tambahan:
             prompt: `${target.imagePrompt}, ${style}, 16:9 widescreen film still`,
             aspectRatio: '16:9',
             imageSize: '1K',
-            engine: 'free',
+            engine: 'auto',
           }),
         });
         const data = await res.json();

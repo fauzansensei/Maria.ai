@@ -37,7 +37,7 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'create' | 'edit'>(initialBaseImage ? 'edit' : 'create');
   const [prompt, setPrompt] = useState(initialPrompt || '');
-  const [engine, setEngine] = useState<'nano-banana-2' | 'nano-banana-2.1' | 'cf-flux' | 'free'>('free'); // Default to free trial (zero quota friction)
+  const [engine, setEngine] = useState<'nano-banana-2' | 'nano-banana-2.1' | 'cf-flux' | 'free'>('cf-flux');
   const [aspectRatio, setAspectRatio] = useState<'1:1' | '16:9' | '9:16' | '4:3' | '3:4'>('1:1');
   const [imageSize, setImageSize] = useState<'1K' | '2K' | '4K'>('1K');
   const [baseImage, setBaseImage] = useState<string | null>(initialBaseImage);
@@ -409,20 +409,20 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
                   onClick={() => setEngine('free')}
                   className={`p-3 rounded-2xl border text-left transition-all relative ${
                     engine === 'free'
-                      ? 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/20 ring-2 ring-emerald-500/20'
+                      ? 'border-amber-500 bg-amber-50/60 dark:bg-amber-950/20 ring-2 ring-amber-500/20'
                       : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-[#0f172a]'
                   }`}
                 >
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs font-bold text-slate-900 dark:text-white">
-                      Free Trial (Flux)
+                      Pollinations
                     </span>
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300">
-                      Gratis
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300">
+                      Legacy
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight">
-                    Cadangan 100% bebas kuota jika kuota API habis.
+                    Otomatis dialihkan ke Cloudflare Flux jika tersedia (Pollinations kini berbayar 402).
                   </p>
                 </button>
               </div>

@@ -59,7 +59,7 @@ export const ImagesArea: React.FC<ImagesAreaProps> = React.memo(
     const { isEn } = useLanguage();
     const [prompt, setPrompt] = useState('');
     const [aspectRatio, setAspectRatio] = useState<'1:1' | '16:9' | '9:16' | '4:3'>('1:1');
-    const [engine, setEngine] = useState<'free' | 'cf-flux' | 'nano-banana-2' | 'nano-banana-2.1'>('free');
+    const [engine, setEngine] = useState<'free' | 'cf-flux' | 'nano-banana-2' | 'nano-banana-2.1'>('cf-flux');
     const [isGenerating, setIsGenerating] = useState(false);
     const [cfProgress, setCfProgress] = useState(0);
     const [cfQuota, setCfQuota] = useState<{ remaining: number; limit: number } | null>(null);
@@ -347,10 +347,10 @@ export const ImagesArea: React.FC<ImagesAreaProps> = React.memo(
                     aria-label={isEn ? 'Image Engine' : 'Mesin Gambar'}
                     className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-50 dark:bg-[#1a1c26] border border-slate-200 dark:border-[#2a2e3e] text-slate-700 dark:text-slate-200 focus:outline-none"
                   >
-                    <option value="free">Free Flux Trial (Gratis)</option>
                     <option value="cf-flux">Cloudflare Flux Schnell (5/hari)</option>
                     <option value="nano-banana-2">Nano Banana 2</option>
-                    <option value="nano-banana-2.1">Nano Banana 2.1 (HD)</option>
+                    <option value="nano-banana-2.1">Nano Banana 3 (HD)</option>
+                    <option value="free">Pollinations (Legacy / 402)</option>
                   </select>
                 </div>
               </div>

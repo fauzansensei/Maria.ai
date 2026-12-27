@@ -1344,7 +1344,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
 
       {/* Live WhatsApp Format Preview Badge */}
       {isFormattingActive && (
-        <div className="flex items-center gap-2 px-3 py-1 mb-2 rounded-full bg-slate-900/95 dark:bg-[#0c1222] border-2 border-white text-xs text-white shadow-xl animate-in fade-in max-w-fit">
+        <div className="flex items-center gap-2 px-3 py-1 mb-2 rounded-full bg-slate-900/95 dark:bg-[#0c1222] border border-white/25 text-xs text-white shadow-xl animate-in fade-in max-w-fit">
           <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
             {isEn ? 'Live Format:' : 'Format Langsung:'}
           </span>
@@ -1569,7 +1569,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
 
       {/* Main Floating Pill Input Bar OR WhatsApp-Style Voice Note Recording Bar */}
       {vnState === 'holding' ? (
-        <div className="relative flex items-center justify-between gap-2 px-3.5 sm:px-4 py-2 rounded-full border-2 shadow-sm bg-white border-blue-400 dark:bg-[#171920] dark:border-blue-500/70 transition-colors">
+        <div className="relative flex items-center justify-between gap-2 px-3.5 sm:px-4 py-2 rounded-full border shadow-sm bg-white border-blue-400/80 dark:bg-[#171920] dark:border-blue-500/60 transition-colors">
           {/* Floating Lock Pill Above Right Mic Button (Exact WhatsApp UX) */}
           <div
             className={`absolute -top-16 right-2 w-10 py-2 rounded-full border shadow-xl flex flex-col items-center justify-center gap-0.5 pointer-events-none transition-all duration-150 ${
@@ -1626,7 +1626,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
           </div>
         </div>
       ) : vnState === 'locked' ? (
-        <div className="relative flex items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-full border-2 shadow-sm bg-white border-blue-400 dark:bg-[#171920] dark:border-blue-500/70">
+        <div className="relative flex items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-full border shadow-sm bg-white border-blue-400/80 dark:bg-[#171920] dark:border-blue-500/60">
           {/* Left: Trash Cancel + Live Timer */}
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -1721,9 +1721,9 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             toolname: 'ask_maria',
             tooldescription: 'Send a prompt or question to Maria AI assistant.',
           } as Record<string, string>)}
-          className={`relative flex transition-[border-radius,padding,box-shadow,border-color] duration-200 ease-out rounded-[26px] border-2 shadow-sm bg-white border-slate-300 hover:border-slate-400 focus-within:border-slate-800 focus-within:ring-2 focus-within:ring-slate-200 dark:bg-[#171920] dark:border-[#2a2d3a] dark:hover:border-[#383c4c] dark:focus-within:border-blue-500/70 dark:focus-within:ring-blue-500/20 ${
+          className={`relative flex transition-[border-radius,padding,box-shadow,border-color] duration-200 ease-out rounded-[24px] border shadow-[0_1px_3px_rgba(15,23,42,0.06)] bg-white border-slate-200/90 hover:border-slate-300 focus-within:border-slate-400 focus-within:ring-1 focus-within:ring-slate-300/60 dark:bg-[#171920] dark:border-white/[0.12] dark:hover:border-white/[0.2] dark:focus-within:border-blue-400/60 dark:focus-within:ring-blue-400/20 ${
             isComposerExpanded
-              ? 'flex-wrap items-center gap-x-2 gap-y-2.5 px-3.5 sm:px-4 pt-3 pb-2.5'
+              ? 'flex-wrap items-center gap-x-1.5 sm:gap-x-2 gap-y-2.5 px-3.5 sm:px-4 pt-3 pb-2.5'
               : 'flex-nowrap items-center gap-2 px-3 sm:px-4 py-2'
           }`}
         >
@@ -1777,10 +1777,12 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setIsModelSheetOpen(true)}
               aria-label={isEn ? 'Change AI model and effort' : 'Ganti model dan upaya AI'}
-              className="order-2 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap max-w-[170px] truncate"
+              className="order-2 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap max-w-[calc(100%-128px)] sm:max-w-[240px] min-w-0"
             >
-              <span className="font-semibold truncate">{getModeShortLabel(activeMode, isEn)}</span>
-              <span className="text-slate-400 dark:text-slate-400 font-normal">
+              <span className="font-semibold truncate">
+                {getModeShortLabel(activeMode, isEn)}
+              </span>
+              <span className="text-slate-400 dark:text-slate-400 font-normal shrink-0">
                 {getEffortLabel(thinkingEffort, isEn)}
               </span>
             </button>
@@ -1788,7 +1790,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
 
           {/* WhatsApp Formatting Floating Mini-Menu (Shown when text is selected/highlighted) */}
           {hasSelection && (
-            <div className="absolute bottom-full left-4 sm:left-8 mb-2 p-1.5 rounded-2xl bg-white dark:bg-[#1e2029] border-2 border-slate-300 dark:border-[#343846] shadow-2xl flex items-center gap-1.5 z-30 text-xs">
+            <div className="absolute bottom-full left-4 sm:left-8 mb-2 p-1.5 rounded-2xl bg-white dark:bg-[#1e2029] border border-slate-200 dark:border-[#343846] shadow-2xl flex items-center gap-1.5 z-30 text-xs">
               <span className="text-[10px] text-slate-700 dark:text-slate-300 font-bold px-1.5 hidden sm:inline">
                 {isEn ? 'WhatsApp Format:' : 'Format WhatsApp:'}
               </span>

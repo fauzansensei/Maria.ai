@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronRight, ChevronDown } from 'lucide-react';
 import { AiMode, ThinkingEffort } from '../types/index.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
@@ -12,24 +13,24 @@ export function readSavedThinkingEffort(): ThinkingEffort {
   return 'medium';
 }
 
-export function getModeShortLabel(mode: AiMode, isEn: boolean): string {
+export function getModeShortLabel(mode: AiMode, _isEn?: boolean): string {
   switch (mode) {
     case 'thinking':
-      return isEn ? 'Research' : 'Riset';
+      return 'Maria Meta 1.0';
     case 'general':
-      return 'Maria 4';
+      return 'Maria 0.5';
     case 'search':
-      return isEn ? 'Web' : 'Maria Web';
+      return 'Maria Web 1.0';
     case 'fast':
-      return isEn ? 'Fast' : 'Cepat';
+      return 'Maria 0.1';
     case 'science':
-      return isEn ? 'Science' : 'Sains';
+      return 'Maria Science 1.0';
     case 'maps':
-      return isEn ? 'Maps' : 'Peta';
+      return 'Maria Maps 1.0';
     case 'image':
-      return isEn ? 'Image' : 'Gambar';
+      return 'Maria Vision 1.0';
     default:
-      return 'Maria 4';
+      return 'Maria 0.5';
   }
 }
 
@@ -78,12 +79,12 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const primaryModes: ModeOption[] = [
     {
       id: 'thinking',
-      title: isEn ? 'Maria Research' : 'Maria Riset',
+      title: 'Maria Meta 1.0',
       badge: isEn ? 'Deep' : 'Mendalam',
       description: isEn
         ? 'For your toughest challenges and deep analysis'
@@ -91,14 +92,14 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
     },
     {
       id: 'general',
-      title: 'Maria 4',
+      title: 'Maria 0.5',
       description: isEn
         ? 'For complex work and everyday tasks'
         : 'Untuk pekerjaan kompleks dan tugas sehari-hari',
     },
     {
       id: 'search',
-      title: 'Maria Web',
+      title: 'Maria Web 1.0',
       badge: isEn ? 'Live' : 'Web',
       description: isEn
         ? 'Most accurate with live web search'
@@ -106,15 +107,17 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
     },
     {
       id: 'fast',
-      title: isEn ? 'Maria Fast' : 'Maria Cepat',
-      description: isEn ? 'Fastest for quick answers' : 'Tercepat untuk jawaban cepat',
+      title: 'Maria 0.1',
+      description: isEn
+        ? 'Fastest for quick everyday answers'
+        : 'Tercepat untuk jawaban cepat sehari-hari',
     },
   ];
 
   const extraModes: ModeOption[] = [
     {
       id: 'science',
-      title: isEn ? 'Maria Science' : 'Maria Sains',
+      title: 'Maria Science 1.0',
       badge: isEn ? 'Lab' : 'Sains',
       description: isEn
         ? 'Formulas, citations, and technical reasoning'
@@ -122,14 +125,14 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
     },
     {
       id: 'maps',
-      title: isEn ? 'Maria Maps' : 'Maria Peta',
+      title: 'Maria Maps 1.0',
       description: isEn
         ? 'Places, directions, and nearby discovery'
         : 'Lokasi, rute, dan tempat terdekat',
     },
     {
       id: 'image',
-      title: isEn ? 'Image AI (Flux)' : 'Gambar AI (Flux)',
+      title: 'Maria Vision 1.0',
       badge: '5/hari',
       description: isEn
         ? 'Generate illustrations via Cloudflare Flux & Gemini'
@@ -148,75 +151,90 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
     onClose();
   };
 
-  return (
+  const renderModeRow = (opt: ModeOption, compact = false) => {
+    const isSelected = activeMode === opt.id;
+    return (
+      <button
+        key={opt.id}
+        type="button"
+        onClick={() => handlePickMode(opt.id)}
+        className={`w-full flex items-center justify-between gap-3 px-4 ${
+          compact ? 'py-2.5' : 'py-3'
+        } rounded-2xl text-left transition-colors cursor-pointer ${
+          isSelected
+            ? 'bg-slate-100 dark:bg-white/[0.07]'
+            : 'hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
+        }`}
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`${
+                compact ? 'text-[14px]' : 'text-[15px]'
+              } font-medium text-slate-900 dark:text-white truncate`}
+            >
+              {opt.title}
+            </span>
+            {opt.badge && (
+              <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 shrink-0">
+                · {opt.badge}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+            {opt.description}
+          </p>
+        </div>
+
+        <span className="w-6 h-6 flex items-center justify-center shrink-0">
+          {isSelected && (
+            <Check
+              className={`${
+                compact ? 'w-4 h-4' : 'w-[18px] h-[18px]'
+              } text-blue-600 dark:text-blue-400 stroke-[2.5]`}
+            />
+          )}
+        </span>
+      </button>
+    );
+  };
+
+  const sheetContent = (
     <div
-      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/55 animate-in fade-in duration-150"
+      className="fixed inset-0 z-[200] flex items-end sm:items-center justify-center bg-black/55 animate-in fade-in duration-150"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={isEn ? 'Select AI Model and Effort' : 'Pilih Model dan Upaya AI'}
     >
       <div
-        className="w-full max-w-md rounded-t-[28px] sm:rounded-[28px] bg-white dark:bg-[#1a1b1f] border-t sm:border border-slate-200 dark:border-white/10 shadow-2xl pb-safe overflow-hidden"
+        className="w-full max-w-none sm:max-w-md rounded-t-[28px] rounded-b-none sm:rounded-[28px] bg-white dark:bg-[#1a1b1f] border-t sm:border border-slate-200 dark:border-white/[0.1] shadow-2xl overflow-hidden animate-in slide-in-from-bottom-4 duration-150 ease-out"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Drag Handle */}
+        {/* Drag Handle (mobile only) */}
         <div className="flex justify-center pt-2.5 pb-1 sm:hidden">
           <span className="w-9 h-1 rounded-full bg-slate-300 dark:bg-white/20" />
         </div>
 
         {/* Header */}
         <div className="px-5 pt-2 pb-3 text-center">
-          <h3 className="text-base font-semibold text-slate-900 dark:text-white tracking-tight">
+          <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white tracking-tight">
             {isEn ? 'Model' : 'Model'}
           </h3>
         </div>
 
-        <div className="max-h-[72vh] overflow-y-auto px-3 pb-4 space-y-1">
+        <div className="max-h-[72dvh] overflow-y-auto px-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-0.5">
           {/* Primary Models */}
-          {primaryModes.map((opt) => {
-            const isSelected = activeMode === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => handlePickMode(opt.id)}
-                className={`w-full flex items-center justify-between gap-3 px-3 py-3 rounded-2xl text-left transition-colors cursor-pointer ${
-                  isSelected
-                    ? 'bg-slate-100/90 dark:bg-white/[0.06]'
-                    : 'hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
-                }`}
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[15px] font-medium text-slate-900 dark:text-white">
-                      {opt.title}
-                    </span>
-                    {opt.badge && (
-                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 dark:bg-white/10 dark:text-slate-300">
-                        {opt.badge}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
-                    {opt.description}
-                  </p>
-                </div>
-                {isSelected && (
-                  <Check className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 stroke-[2.5]" />
-                )}
-              </button>
-            );
-          })}
+          {primaryModes.map((opt) => renderModeRow(opt, false))}
 
-          <div className="my-2 border-t border-slate-200/80 dark:border-white/10 mx-2" />
+          <div className="my-2 border-t border-slate-200/80 dark:border-white/[0.08] mx-3" />
 
           {/* Effort Row (Upaya) */}
           <div>
             <button
               type="button"
               onClick={() => setShowEffortOptions((v) => !v)}
-              className="w-full flex items-center justify-between gap-3 px-3 py-3 rounded-2xl text-left hover:bg-slate-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+              className="w-full flex items-center justify-between gap-3 px-4 py-3 min-h-[44px] rounded-2xl text-left hover:bg-slate-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
             >
               <span className="text-[15px] font-medium text-slate-900 dark:text-white">
                 {isEn ? 'Effort' : 'Upaya'}
@@ -232,7 +250,7 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
             </button>
 
             {showEffortOptions && (
-              <div className="px-3 pb-2 pt-1 grid grid-cols-3 gap-2">
+              <div className="px-4 pb-2 pt-1 grid grid-cols-3 gap-2">
                 {effortChoices.map((choice) => {
                   const active = effort === choice.id;
                   return (
@@ -242,7 +260,7 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
                       onClick={() => onSelectEffort(choice.id)}
                       className={`py-2 px-2.5 rounded-xl border text-center transition-colors cursor-pointer ${
                         active
-                          ? 'border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-400/60'
+                          ? 'border-blue-500/80 bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-400/50'
                           : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
                       }`}
                     >
@@ -255,13 +273,13 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
             )}
           </div>
 
-          <div className="my-2 border-t border-slate-200/80 dark:border-white/10 mx-2" />
+          <div className="my-2 border-t border-slate-200/80 dark:border-white/[0.08] mx-3" />
 
           {/* More Models Row (Model lainnya) */}
           <button
             type="button"
             onClick={() => setShowMoreModels((v) => !v)}
-            className="w-full flex items-center justify-between gap-3 px-3 py-3 rounded-2xl text-left hover:bg-slate-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
+            className="w-full flex items-center justify-between gap-3 px-4 py-3 min-h-[44px] rounded-2xl text-left hover:bg-slate-100/70 dark:hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <span className="text-[15px] font-medium text-slate-900 dark:text-white">
               {isEn ? 'More models' : 'Model lainnya'}
@@ -274,41 +292,8 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
           </button>
 
           {showMoreModels && (
-            <div className="space-y-1 pt-0.5">
-              {extraModes.map((opt) => {
-                const isSelected = activeMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => handlePickMode(opt.id)}
-                    className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-2xl text-left transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-slate-100/90 dark:bg-white/[0.06]'
-                        : 'hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-sm font-medium text-slate-900 dark:text-white">
-                          {opt.title}
-                        </span>
-                        {opt.badge && (
-                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-200/80 text-slate-700 dark:bg-white/10 dark:text-slate-300">
-                            {opt.badge}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
-                        {opt.description}
-                      </p>
-                    </div>
-                    {isSelected && (
-                      <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 stroke-[2.5]" />
-                    )}
-                  </button>
-                );
-              })}
+            <div className="space-y-0.5 pt-0.5">
+              {extraModes.map((opt) => renderModeRow(opt, true))}
 
               {onOpenImageStudio && (
                 <button
@@ -317,7 +302,7 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
                     onClose();
                     onOpenImageStudio();
                   }}
-                  className="w-full px-3 py-2.5 rounded-2xl text-left text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors cursor-pointer"
+                  className="w-full px-4 py-2.5 rounded-2xl text-left text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition-colors cursor-pointer"
                 >
                   {isEn ? 'Open Full Image Studio →' : 'Buka Studio Gambar Lengkap →'}
                 </button>
@@ -326,13 +311,15 @@ export const ModelEffortSheet: React.FC<ModelEffortSheetProps> = ({
           )}
 
           {/* Helper Footer */}
-          <p className="px-3 pt-2 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+          <p className="px-4 pt-2.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
             {isEn
-              ? 'Higher effort enables deeper reasoning on complex questions. Image mode uses Cloudflare Flux (5/day) when signed in.'
-              : 'Upaya tinggi mengaktifkan penalaran lebih dalam untuk pertanyaan sulit. Mode gambar memakai Cloudflare Flux (5/hari) saat login.'}
+              ? 'Higher effort enables deeper reasoning on complex questions. Maria Vision 1.0 uses Cloudflare Flux (5/day) when signed in.'
+              : 'Upaya tinggi mengaktifkan penalaran lebih dalam untuk pertanyaan sulit. Maria Vision 1.0 memakai Cloudflare Flux (5/hari) saat login.'}
           </p>
         </div>
       </div>
     </div>
   );
+
+  return createPortal(sheetContent, document.body);
 };

@@ -1001,9 +1001,9 @@ apiRouter.post(['/generate-image', '/edit-image'], createSecurityMiddleware('med
       return;
     }
 
-    const isAutoEngine = !parsed.data.engine || parsed.data.engine === 'auto';
+    const shouldTryCloudflare = !parsed.data.engine || parsed.data.engine === 'auto' || parsed.data.engine === 'free';
     if (
-      isAutoEngine &&
+      shouldTryCloudflare &&
       !parsed.data.baseImage &&
       req.caller?.authenticated &&
       req.caller.uid &&
@@ -1042,6 +1042,16 @@ apiRouter.post(['/generate-image', '/edit-image'], createSecurityMiddleware('med
       return;
     }
     const cleanErr = redactError(error, 'Gagal memproses gambar.');
+    const isPollinations402 = cleanErr.includes('HTTP 402') || cleanErr.includes('berbayar (402)');
+    if (isPollinations402) {
+      safeLog('image_upstream_402', req.caller?.actorKey || 'anon', { err: cleanErr }, 'warn');
+      sendJson(res, 402, {
+        error: hasCloudflareCredentials()
+          ? 'Engine Pollinations kini berbayar (HTTP 402). Pilih Flux Schnell (CF) dan pastikan sudah login.'
+          : 'Engine Pollinations kini berbayar (HTTP 402), dan CF_ACCOUNT_ID / CF_API_TOKEN belum disetel di environment server ini.',
+      });
+      return;
+    }
     safeLog('image_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
     sendJson(res, 500, { error: cleanErr });
   }

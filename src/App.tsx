@@ -1947,6 +1947,12 @@ function AppContent() {
           setIsLoading(false);
           return;
         }
+        let errMessage = 'Gagal menghasilkan gambar AI.';
+        try {
+          const errData = await imgRes.json();
+          if (errData?.error) errMessage = errData.error;
+        } catch {}
+        throw new Error(errMessage);
       }
 
       const editDeviceTime = buildClientDeviceTime();
