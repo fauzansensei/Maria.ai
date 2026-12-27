@@ -1669,81 +1669,7 @@ export interface GenerateImageOptions {
   engine?: 'nano-banana-2' | 'flash-image' | 'nano-banana-2.1' | 'nano-banana' | 'flash-lite' | 'free' | 'cf-flux' | 'auto';
 }
 
-// Generate aesthetic vector SVG illustration when external API rate limit is reached
-function generateProceduralIllustration(prompt: string, aspectRatio: string = '1:1') {
-  let width = 1024;
-  let height = 1024;
-
-  if (aspectRatio === '16:9') {
-    width = 1280;
-    height = 720;
-  } else if (aspectRatio === '9:16') {
-    width = 720;
-    height = 1280;
-  } else if (aspectRatio === '4:3') {
-    width = 1024;
-    height = 768;
-  } else if (aspectRatio === '3:4') {
-    width = 768;
-    height = 1024;
-  }
-
-  const escapedPrompt = prompt.replace(/[<>&"]/g, '');
-  const promptSnippet = escapedPrompt.length > 80 ? escapedPrompt.slice(0, 80) + '...' : escapedPrompt;
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0f0c1b"/>
-      <stop offset="50%" stop-color="#181335"/>
-      <stop offset="100%" stop-color="#050508"/>
-    </linearGradient>
-    <linearGradient id="glow" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.8"/>
-      <stop offset="50%" stop-color="#a855f7" stop-opacity="0.6"/>
-      <stop offset="100%" stop-color="#ec4899" stop-opacity="0.8"/>
-    </linearGradient>
-    <radialGradient id="orb" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#818cf8" stop-opacity="0.9"/>
-      <stop offset="70%" stop-color="#c084fc" stop-opacity="0.4"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-    </radialGradient>
-    <filter id="blur">
-      <feGaussianBlur stdDeviation="60"/>
-    </filter>
-  </defs>
-
-  <rect width="${width}" height="${height}" fill="url(#bg)"/>
-
-  <!-- Glowing Orbs -->
-  <circle cx="${width * 0.3}" cy="${height * 0.4}" r="${Math.min(width, height) * 0.35}" fill="url(#orb)" filter="url(#blur)"/>
-  <circle cx="${width * 0.7}" cy="${height * 0.6}" r="${Math.min(width, height) * 0.3}" fill="#ec4899" opacity="0.25" filter="url(#blur)"/>
-
-  <!-- Modern Geometric Visual Art -->
-  <g transform="translate(${width / 2}, ${height * 0.45})">
-    <polygon points="0,-140 120,-70 120,70 0,140 -120,70 -120,-70" fill="none" stroke="url(#glow)" stroke-width="4" opacity="0.75"/>
-    <polygon points="0,-100 86,-50 86,50 0,100 -86,50 -86,-50" fill="none" stroke="#ffffff" stroke-width="2" opacity="0.3"/>
-    <circle cx="0" cy="0" r="40" fill="url(#glow)"/>
-    <circle cx="0" cy="0" r="20" fill="#ffffff" opacity="0.9"/>
-  </g>
-
-  <!-- Title & Prompt Label -->
-  <g transform="translate(${width * 0.08}, ${height * 0.82})">
-    <rect width="${width * 0.84}" height="${height * 0.12}" rx="16" fill="#000000" fill-opacity="0.6" stroke="#ffffff" stroke-opacity="0.15"/>
-    <text x="24" y="${height * 0.045}" font-family="system-ui, sans-serif" font-size="${Math.max(14, Math.floor(width * 0.016))}" font-weight="700" fill="#ffffff">
-      Maria AI • Studio Ilustrasi
-    </text>
-    <text x="24" y="${height * 0.085}" font-family="system-ui, sans-serif" font-size="${Math.max(12, Math.floor(width * 0.013))}" fill="#94a3b8">
-      "${promptSnippet}"
-    </text>
-  </g>
-</svg>`;
-
-  const base64 = Buffer.from(svg).toString('base64');
-  return `data:image/svg+xml;base64,${base64}`;
-}
-
-// Free AI Image Generation Engine (Flux / SDXL - Zero key, 100% Free Trial)
+// Free AI Image Generation Engine (Pollinations fallback)
 async function generateFreeTrialImage(prompt: string, aspectRatio: string = '1:1') {
   let width = 1024;
   let height = 1024;
@@ -1779,6 +1705,9 @@ async function generateFreeTrialImage(prompt: string, aspectRatio: string = '1:1
     clearTimeout(timeoutId);
 
     if (!res.ok) {
+      if (res.status === 402) {
+        throw new Error('Engine Free Trial (Pollinations) kini memerlukan pembayaran (HTTP 402).');
+      }
       throw new Error(`Free trial engine HTTP error: ${res.status}`);
     }
 
@@ -1822,31 +1751,28 @@ export async function generateAiImage(options: GenerateImageOptions) {
   const shouldUseFreeEngine = engine === 'free' || (engine === 'auto' && isGeminiImageQuotaExhausted);
 
   if (shouldUseFreeEngine) {
-    try {
-      const editPrompt = baseImage ? `Modified version: ${prompt}, high quality visual` : prompt;
-      const freeImageUrl = await generateFreeTrialImage(editPrompt, aspectRatio);
-      return {
-        imageUrl: freeImageUrl,
-        model: 'flux-free-trial',
-        notice: baseImage
-          ? 'Diedit menggunakan Engine Free Trial (100% Gratis & Bebas Kuota).'
-          : 'Dihasilkan via Engine Free Trial (100% Gratis & Bebas Kuota).',
-      };
-    } catch {
-      return {
-        imageUrl: generateProceduralIllustration(prompt, aspectRatio),
-        model: 'maria-ai-visualizer',
-        notice: 'Ilustrasi dihasilkan oleh Visualizer Prosedural Maria AI.',
-      };
-    }
+    const editPrompt = baseImage ? `Modified version: ${prompt}, high quality visual` : prompt;
+    const freeImageUrl = await generateFreeTrialImage(editPrompt, aspectRatio);
+    return {
+      imageUrl: freeImageUrl,
+      model: 'flux-free-trial',
+      notice: baseImage
+        ? 'Diedit menggunakan Engine Free Trial.'
+        : 'Dihasilkan via Engine Free Trial.',
+    };
   }
+
+  let geminiErrorMsg = '';
+  const hasCfCreds = Boolean(
+    (process.env.CF_ACCOUNT_ID || '').trim() && (process.env.CF_API_TOKEN || '').trim()
+  );
 
   // If baseImage is provided -> Image Editing Mode with Gemini
   if (baseImage) {
     const cleanBase64 = baseImage.includes(',') ? baseImage.split(',')[1].trim() : baseImage.trim();
     const detectedMime = mimeType || (baseImage.includes('data:image/png') ? 'image/png' : 'image/jpeg');
 
-    // 1. Primary: Gemini Nano Banana 2 (Gemini 3.1 Flash Image)
+    // 1. Primary: Gemini Nano Banana 2 Lite (gemini-3.1-flash-lite-image)
     try {
       const ai = getGeminiClient();
       const response = await ai.models.generateContent({
@@ -1877,20 +1803,21 @@ export async function generateAiImage(options: GenerateImageOptions) {
           return {
             imageUrl: `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`,
             model: 'gemini-3.1-flash-lite-image',
-            notice: 'Diedit via Gemini Nano Banana 2 (Gemini 3.1 Flash Image).',
+            notice: 'Diedit via Gemini 3.1 Flash Lite Image.',
           };
         }
       }
     } catch (err: any) {
-      if (err?.message?.includes('429') || err?.message?.includes('RESOURCE_EXHAUSTED')) {
+      geminiErrorMsg = String(err?.message || '');
+      if (geminiErrorMsg.includes('429') || geminiErrorMsg.includes('RESOURCE_EXHAUSTED')) {
         isGeminiImageQuotaExhausted = true;
       }
 
-      // 2. Try gemini-nano-banana-2.1
+      // 2. Try gemini-nano-banana-3
       try {
         const ai = getGeminiClient();
         const fallbackResponse = await ai.models.generateContent({
-          model: 'gemini-nano-banana-2.1',
+          model: 'gemini-nano-banana-3',
           contents: {
             parts: [
               {
@@ -1917,36 +1844,37 @@ export async function generateAiImage(options: GenerateImageOptions) {
           if (part.inlineData?.data) {
             return {
               imageUrl: `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`,
-              model: 'gemini-nano-banana-2.1',
-              notice: 'Diedit via Gemini Nano Banana 2.1.',
+              model: 'gemini-nano-banana-3',
+              notice: 'Diedit via Gemini Nano Banana 3.',
             };
           }
         }
-      } catch {
-        // Silently route to Free Trial Flux Fallback with contextual edit prompt
+      } catch (err2: any) {
+        geminiErrorMsg = String(err2?.message || geminiErrorMsg);
+        // Try Free Trial Flux fallback if still available
         try {
           const editPrompt = `Modified version: ${prompt}, high quality detailed`;
           const freeImageUrl = await generateFreeTrialImage(editPrompt, aspectRatio);
           return {
             imageUrl: freeImageUrl,
             model: 'flux-free-trial',
-            notice: 'Diedit menggunakan Engine Free Trial (100% Gratis & Bebas Kuota).',
+            notice: 'Diedit menggunakan Engine Free Trial.',
           };
-        } catch {
-          return {
-            imageUrl: generateProceduralIllustration(prompt, aspectRatio),
-            model: 'maria-ai-visualizer',
-            notice: 'Visualizer Prosedural Maria AI (Fallback Offline).',
-          };
+        } catch (freeErr: any) {
+          throw new Error(
+            hasCfCreds
+              ? `Edit gambar gagal (${freeErr?.message || 'layanan gambar tidak tersedia'}).`
+              : 'Engine gambar belum aktif di server ini. Tambahkan CF_ACCOUNT_ID & CF_API_TOKEN di Settings → Secrets (atau gunakan API key Gemini berbayar untuk edit gambar).'
+          );
         }
       }
     }
   }
 
-  // Standard Text-to-Image Creation: Primary model is Gemini Nano Banana 2 (Gemini 3.1 Flash Image)
+  // Standard Text-to-Image Creation: Gemini 3.1 Flash Lite Image or Nano Banana 3
   try {
     const ai = getGeminiClient();
-    const primaryModel = engine === 'nano-banana-2.1' ? 'gemini-nano-banana-2.1' : 'gemini-3.1-flash-lite-image';
+    const primaryModel = engine === 'nano-banana-2.1' ? 'gemini-nano-banana-3' : 'gemini-3.1-flash-lite-image';
 
     const response = await ai.models.generateContent({
       model: primaryModel,
@@ -1954,7 +1882,7 @@ export async function generateAiImage(options: GenerateImageOptions) {
         parts: [{ text: prompt }],
       },
       config: {
-        imageConfig: primaryModel === 'gemini-nano-banana-2.1' ? { aspectRatio, imageSize } : { aspectRatio },
+        imageConfig: primaryModel === 'gemini-nano-banana-3' ? { aspectRatio, imageSize } : { aspectRatio },
       },
     });
 
@@ -1964,26 +1892,27 @@ export async function generateAiImage(options: GenerateImageOptions) {
         return {
           imageUrl: `data:${part.inlineData.mimeType || 'image/png'};base64,${part.inlineData.data}`,
           model: primaryModel,
-          notice: `Dihasilkan oleh Gemini Nano Banana 2 (Gemini 3.1 Flash Image).`,
+          notice: `Dihasilkan oleh ${primaryModel === 'gemini-nano-banana-3' ? 'Gemini Nano Banana 3' : 'Gemini 3.1 Flash Lite Image'}.`,
         };
       }
     }
   } catch (err: any) {
-    if (err?.message?.includes('429') || err?.message?.includes('RESOURCE_EXHAUSTED')) {
+    geminiErrorMsg = String(err?.message || '');
+    if (geminiErrorMsg.includes('429') || geminiErrorMsg.includes('RESOURCE_EXHAUSTED')) {
       isGeminiImageQuotaExhausted = true;
     }
 
     // 2. Try secondary Gemini image model
     try {
       const ai = getGeminiClient();
-      const secondaryModel = engine === 'nano-banana-2.1' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-2.1';
+      const secondaryModel = engine === 'nano-banana-2.1' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-3';
       const fallbackResponse = await ai.models.generateContent({
         model: secondaryModel,
         contents: {
           parts: [{ text: prompt }],
         },
         config: {
-          imageConfig: secondaryModel === 'gemini-nano-banana-2.1' ? { aspectRatio, imageSize } : { aspectRatio },
+          imageConfig: secondaryModel === 'gemini-nano-banana-3' ? { aspectRatio, imageSize } : { aspectRatio },
         },
       });
 
@@ -1996,31 +1925,33 @@ export async function generateAiImage(options: GenerateImageOptions) {
           };
         }
       }
-    } catch {
-      // 3. Free Trial Flux AI Fallback
-      try {
-        const freeImageUrl = await generateFreeTrialImage(prompt, aspectRatio);
-        return {
-          imageUrl: freeImageUrl,
-          model: 'flux-free-trial',
-          notice: 'Dihasilkan via Engine Free Trial (100% Gratis & Bebas Kuota).',
-        };
-      } catch {
-        return {
-          imageUrl: generateProceduralIllustration(prompt, aspectRatio),
-          model: 'maria-ai-visualizer',
-          notice: 'Catatan: Mode Free Trial offline, menggunakan Visualizer Prosedural Maria AI.',
-        };
-      }
+    } catch (err2: any) {
+      geminiErrorMsg = String(err2?.message || geminiErrorMsg);
     }
   }
 
-  // Ultimate resilient fallback to ensure a valid image is ALWAYS returned
-  return {
-    imageUrl: generateProceduralIllustration(prompt, aspectRatio),
-    model: 'maria-ai-visualizer',
-    notice: 'Ilustrasi dihasilkan oleh Visualizer Prosedural Maria AI.',
-  };
+  // 3. Last-resort Free Trial check before returning an honest error (no fake hexagon placeholder)
+  try {
+    const freeImageUrl = await generateFreeTrialImage(prompt, aspectRatio);
+    return {
+      imageUrl: freeImageUrl,
+      model: 'flux-free-trial',
+      notice: 'Dihasilkan via Engine Free Trial.',
+    };
+  } catch {
+    const isQuotaErr = geminiErrorMsg.includes('429') || geminiErrorMsg.includes('RESOURCE_EXHAUSTED');
+    if (!hasCfCreds) {
+      throw new Error(
+        'Gambar belum bisa dibuat di server ini: CF_ACCOUNT_ID dan CF_API_TOKEN belum disetel di Settings → Secrets (saat ini baru ada di Vercel). Engine cadangan Pollinations juga kini berbayar (402).'
+      );
+    }
+    if (isQuotaErr) {
+      throw new Error(
+        'Login dulu untuk memakai Cloudflare Flux Schnell (5 gambar/hari), atau gunakan API key Gemini berbayar.'
+      );
+    }
+    throw new Error('Gambar gagal dibuat. Pastikan sudah login dan coba lagi beberapa saat.');
+  }
 }
 
 export async function editAiImage(options: GenerateImageOptions) {
