@@ -51,6 +51,8 @@ import { MediaLightboxModal, LightboxMedia } from './MediaLightboxModal.tsx';
 import { MediaShareSheet, MediaShareSheetState } from './MediaShareSheet.tsx';
 import { shareMediaWithFallback } from '../lib/mediaShareUtils.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
+import { getDisplayModelLabel } from './ModelEffortSheet.tsx';
+import { DotLoader } from './ImageGen.tsx';
 
 interface MessageItemProps {
   message: Message;
@@ -1388,6 +1390,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   const [isRetryingImage, setIsRetryingImage] = useState(false);
   const [generatedImgLoaded, setGeneratedImgLoaded] = useState(false);
   const [currentImageUri, setCurrentImageUri] = useState<string | undefined>(message.imageUri);
+  const [imageGenProgress, setImageGenProgress] = useState(0);
 
   useEffect(() => {
     setCurrentImageUri(message.imageUri);
@@ -1400,6 +1403,18 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
     }
   }, [message.imageUri]);
 
+  useEffect(() => {
+    if (message.mode !== 'image' || !message.isStreaming || currentImageUri) {
+      if (currentImageUri) setImageGenProgress(100);
+      return;
+    }
+    setImageGenProgress(8);
+    const timer = window.setInterval(() => {
+      setImageGenProgress((p) => Math.min(95, p + Math.ceil((95 - p) / 14)));
+    }, 380);
+    return () => window.clearInterval(timer);
+  }, [message.mode, message.isStreaming, currentImageUri]);
+
   const handleRetryGenerate = async () => {
     setIsRetryingImage(true);
     try {
@@ -1408,7 +1423,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       const res = await authFetch('/api/generate-image', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: promptToUse }),
+        body: JSON.stringify({ prompt: promptToUse, engine: 'auto' }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -2466,11 +2481,11 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
             <span className="font-semibold text-slate-800 dark:text-slate-200 tracking-tight">
               Maria AI
             </span>
-            {message.model && (
+            {(message.model || message.mode) && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono">
-                  {message.model.replace('-preview', '')}
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
+                  {getDisplayModelLabel(message.mode, message.model)}
                 </span>
               </>
             )}
@@ -2520,13 +2535,18 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         {/* Collapsible Thought Details */}
         {showThoughtDetails && (
           <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#17181d] border border-slate-200/80 dark:border-[#272932] text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            {message.thinkingProcess || (isEn ? `Response generated using ${message.model || 'Gemini'} in ${thoughtSeconds || 1} seconds.` : `Respons disusun menggunakan model ${message.model || 'Gemini'} dalam ${thoughtSeconds || 1} detik.`)}
+            {message.thinkingProcess || (isEn ? `Response generated using ${getDisplayModelLabel(message.mode, message.model)} in ${thoughtSeconds || 1} seconds.` : `Respons disusun menggunakan model ${getDisplayModelLabel(message.mode, message.model)} dalam ${thoughtSeconds || 1} detik.`)}
           </div>
         )}
 
         {/* Open Borderless Response Prose */}
         <div className="text-[15px] leading-[1.7] select-text break-words text-slate-800 dark:text-slate-100">
-          {!sanitizedDisplayedModelText.trim() && message.isStreaming && (
+          {!sanitizedDisplayedModelText.trim() && message.isStreaming && message.mode === 'image' && !currentImageUri && (
+            <div className="py-2 animate-in fade-in duration-150">
+              <DotLoader progress={imageGenProgress} />
+            </div>
+          )}
+          {!sanitizedDisplayedModelText.trim() && message.isStreaming && message.mode !== 'image' && (
             <div className="py-1.5 space-y-2 animate-in fade-in duration-150">
               <button
                 type="button"
@@ -2624,6 +2644,33 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
             </div>
           )}
         </div>
+
+        {/* Missing Image Recovery Fallback (if completed image reply has no imageUri) */}
+        {message.mode === 'image' && !message.isStreaming && !currentImageUri && (
+          <div className="my-2.5 max-w-md rounded-2xl border border-slate-200 dark:border-[#2a2d3a] bg-slate-50 dark:bg-[#171920] p-5 flex flex-col items-center text-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 flex items-center justify-center text-blue-600 dark:text-blue-400">
+              <ImageIcon className="w-5 h-5" />
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {isEn
+                ? 'The image could not be loaded for this reply. Tap below to retry.'
+                : 'Gambar tidak berhasil dimuat pada balasan ini. Ketuk tombol di bawah untuk mencoba lagi.'}
+            </p>
+            <button
+              type="button"
+              disabled={isRetryingImage}
+              onClick={handleRetryGenerate}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {isRetryingImage ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
+              <span>{isRetryingImage ? (isEn ? 'Retrying...' : 'Mencoba ulang...') : (isEn ? 'Retry Image' : 'Coba Muat Ulang')}</span>
+            </button>
+          </div>
+        )}
 
         {/* AI Generated Image Output Directly Under Text (Clean Rounded Frame Matching Reference Video) */}
         {currentImageUri && (

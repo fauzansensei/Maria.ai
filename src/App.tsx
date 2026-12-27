@@ -1890,6 +1890,23 @@ function AppContent() {
       // Auto-trigger Image Generation on Edit if requested
       if (isImageIntent(newContent) || targetMessage.mode === 'image') {
         const effectivePrompt = targetMessage.mode === 'image' ? newContent : extractImagePrompt(newContent);
+        const editImgPlaceholderId = `img_stream_${Date.now()}`;
+        const editImgPlaceholder: Message = {
+          id: editImgPlaceholderId,
+          conversationId: activeConvId || 'guest_conv',
+          userId: user ? user.uid : 'guest',
+          role: 'model',
+          content: '',
+          model: 'Maria Vision 1.0',
+          mode: 'image',
+          isStreaming: true,
+          createdAt: new Date(),
+        };
+        setMessages((prev) => [...prev, editImgPlaceholder]);
+        if (!user || !activeConvId) {
+          setGuestMessages((prev) => [...prev, editImgPlaceholder]);
+        }
+
         const imgRes = await authFetch('/api/generate-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1900,6 +1917,11 @@ function AppContent() {
             engine: 'auto',
           }),
         });
+
+        setMessages((prev) => prev.filter((m) => m.id !== editImgPlaceholderId));
+        if (!user || !activeConvId) {
+          setGuestMessages((prev) => prev.filter((m) => m.id !== editImgPlaceholderId));
+        }
 
         if (imgRes.ok) {
           const imgData = await imgRes.json();
@@ -1916,7 +1938,7 @@ function AppContent() {
             userId: user ? user.uid : 'guest',
             role: 'model',
             content: messageContent,
-            model: imgData.model || 'gemini-3.1-flash-lite-image',
+            model: imgData.model || 'Maria Vision 1.0',
             mode: 'image',
             imageUri: imgData.imageUrl,
             createdAt: new Date(imgAiIso),
@@ -2485,6 +2507,24 @@ function AppContent() {
 
         const effectivePrompt = mode === 'image' ? content : extractImagePrompt(content);
 
+        // Immediately show ChatGPT-style DotLoader card in the AI message slot at t=0ms
+        const imgPlaceholderId = `img_stream_${Date.now()}`;
+        const imgPlaceholder: Message = {
+          id: imgPlaceholderId,
+          conversationId: currentConvId || 'guest_conv',
+          userId: user ? user.uid : 'guest',
+          role: 'model',
+          content: '',
+          model: 'Maria Vision 1.0',
+          mode: 'image',
+          isStreaming: true,
+          createdAt: new Date(),
+        };
+        setMessages((prev) => [...prev, imgPlaceholder]);
+        if (!user || isEphemeral) {
+          setGuestMessages((prev) => [...prev, imgPlaceholder]);
+        }
+
         const imgRes = await authFetch('/api/generate-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2497,6 +2537,11 @@ function AppContent() {
             engine: 'auto',
           }),
         });
+
+        setMessages((prev) => prev.filter((m) => m.id !== imgPlaceholderId));
+        if (!user || isEphemeral) {
+          setGuestMessages((prev) => prev.filter((m) => m.id !== imgPlaceholderId));
+        }
 
         if (!imgRes.ok) {
           let errMessage = 'Gagal menghasilkan gambar AI.';
@@ -2525,7 +2570,7 @@ function AppContent() {
           userId: user ? user.uid : 'guest',
           role: 'model',
           content: messageContent,
-          model: imgData.model || 'gemini-3.1-flash-lite-image',
+          model: imgData.model || 'Maria Vision 1.0',
           mode: 'image',
           imageUri: imgData.imageUrl,
           createdAt: new Date(imgAiIso),

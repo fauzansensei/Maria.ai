@@ -34,6 +34,45 @@ export function getModeShortLabel(mode: AiMode, _isEn?: boolean): string {
   }
 }
 
+export function getDisplayModelLabel(mode?: AiMode, rawModel?: string): string {
+  const lower = (rawModel || '').toLowerCase();
+  if (
+    mode === 'image' ||
+    lower.includes('flux') ||
+    lower.includes('imagen') ||
+    lower.includes('nano-banana') ||
+    lower.includes('-image') ||
+    lower.includes('vision')
+  ) {
+    return 'Maria Vision 1.0';
+  }
+  if (mode === 'thinking' || lower.includes('pro') || lower.includes('meta 1.0')) {
+    return 'Maria Meta 1.0';
+  }
+  if (mode === 'search' || lower.includes('web')) {
+    return 'Maria Web 1.0';
+  }
+  if (mode === 'science' || lower.includes('science')) {
+    return 'Maria Science 1.0';
+  }
+  if (mode === 'maps' || lower.includes('maps')) {
+    return 'Maria Maps 1.0';
+  }
+  if (mode === 'fast' || lower.includes('0.1')) {
+    return 'Maria 0.1';
+  }
+  if (mode === 'general' || lower.includes('0.5')) {
+    return 'Maria 0.5';
+  }
+  if (lower.includes('hydrogen')) {
+    return 'Maria Web 1.0';
+  }
+  if (lower.includes('flash-lite')) {
+    return 'Maria 0.1';
+  }
+  return 'Maria 0.5';
+}
+
 export function getEffortLabel(effort: ThinkingEffort, isEn: boolean): string {
   if (effort === 'low') return isEn ? 'Low' : 'Rendah';
   if (effort === 'high') return isEn ? 'High' : 'Tinggi';
