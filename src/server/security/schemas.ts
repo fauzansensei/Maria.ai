@@ -98,9 +98,19 @@ export const imageRequestSchema = z.object({
       'nano-banana',
       'flash-lite',
       'free',
+      'cf-flux',
       'auto',
     ])
     .optional(),
+});
+
+export const cfImageRequestSchema = z.object({
+  prompt: z
+    .string()
+    .trim()
+    .min(1, 'Prompt kosong')
+    .max(2000, 'Prompt terlalu panjang (maksimal 2000 karakter).'),
+  steps: z.coerce.number().int().min(1).max(8).optional(),
 });
 
 export const ttsRequestSchema = z.object({

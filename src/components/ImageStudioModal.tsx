@@ -17,6 +17,8 @@ import {
   Info,
 } from 'lucide-react';
 import { authFetch } from '../lib/security.ts';
+import { generateImageWithQuota, isSafeGeneratedImageDataUrl } from '../lib/generateImage.ts';
+import { DotLoader } from './ImageGen.tsx';
 
 interface ImageStudioModalProps {
   isOpen: boolean;
@@ -35,17 +37,23 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'create' | 'edit'>(initialBaseImage ? 'edit' : 'create');
   const [prompt, setPrompt] = useState(initialPrompt || '');
-  const [engine, setEngine] = useState<'nano-banana-2' | 'nano-banana-2.1' | 'free'>('free'); // Default to free trial (zero quota friction)
+  const [engine, setEngine] = useState<'nano-banana-2' | 'nano-banana-2.1' | 'cf-flux' | 'free'>('free'); // Default to free trial (zero quota friction)
   const [aspectRatio, setAspectRatio] = useState<'1:1' | '16:9' | '9:16' | '4:3' | '3:4'>('1:1');
   const [imageSize, setImageSize] = useState<'1K' | '2K' | '4K'>('1K');
   const [baseImage, setBaseImage] = useState<string | null>(initialBaseImage);
   const [baseImageName, setBaseImageName] = useState<string>('Gambar Referensi');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [cfProgress, setCfProgress] = useState(0);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerZoom, setViewerZoom] = useState(false);
+  const [viewerChange, setViewerChange] = useState('');
   const [currentResult, setCurrentResult] = useState<{
     imageUrl: string;
     model: string;
     notice?: string;
     prompt: string;
+    remaining?: number;
+    limit?: number;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -86,27 +94,62 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleGenerate = async () => {
-    if (!prompt.trim()) {
+  const runGenerate = async (promptOverride?: string) => {
+    const activePrompt = (promptOverride ?? prompt).trim();
+    if (!activePrompt) {
       setErrorMsg('Harap masukkan prompt atau deskripsi gambar terlebih dahulu.');
       return;
     }
 
-    if (activeTab === 'edit' && !baseImage) {
+    if (activeTab === 'edit' && engine !== 'cf-flux' && !baseImage) {
       setErrorMsg('Harap unggah gambar dasar yang ingin Anda modifikasi/edit.');
       return;
     }
 
     setIsGenerating(true);
     setErrorMsg(null);
+    let progressTimer: number | undefined;
 
     try {
+      if (engine === 'cf-flux') {
+        setCfProgress(0);
+        // Persen ini perkiraan karena API tidak mengirim progres asli
+        progressTimer = window.setInterval(
+          () => setCfProgress((p) => Math.min(95, p + Math.ceil((95 - p) / 15))),
+          400
+        );
+        const cfRes = await generateImageWithQuota(activePrompt);
+        setCfProgress(100);
+        const resultObj = {
+          imageUrl: cfRes.image,
+          model: cfRes.model || '@cf/black-forest-labs/flux-1-schnell',
+          notice:
+            typeof cfRes.remaining === 'number' && typeof cfRes.limit === 'number'
+              ? `Cloudflare Workers AI · Sisa kuota hari ini: ${cfRes.remaining}/${cfRes.limit}`
+              : 'Dihasilkan via Cloudflare Workers AI Flux Schnell.',
+          prompt: activePrompt,
+          remaining: cfRes.remaining,
+          limit: cfRes.limit,
+        };
+        setCurrentResult(resultObj);
+        setHistory((prev) => [
+          {
+            imageUrl: resultObj.imageUrl,
+            model: resultObj.model,
+            prompt: resultObj.prompt,
+            timestamp: new Date(),
+          },
+          ...prev,
+        ]);
+        return;
+      }
+
       const endpoint = activeTab === 'edit' ? '/api/edit-image' : '/api/generate-image';
       const res = await authFetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: prompt.trim(),
+          prompt: activePrompt,
           aspectRatio,
           imageSize,
           engine,
@@ -124,7 +167,7 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
         imageUrl: data.imageUrl,
         model: data.model || (engine === 'free' ? 'flux-free-trial' : engine === 'nano-banana-2' ? 'gemini-3.1-flash-lite-image' : 'gemini-nano-banana-2.1'),
         notice: data.notice,
-        prompt: prompt.trim(),
+        prompt: activePrompt,
       };
 
       setCurrentResult(resultObj);
@@ -141,8 +184,24 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
       console.error('Image Studio Generation Error:', err);
       setErrorMsg(err.message || 'Terjadi kesalahan saat memproses gambar.');
     } finally {
+      if (progressTimer !== undefined) {
+        window.clearInterval(progressTimer);
+      }
       setIsGenerating(false);
     }
+  };
+
+  const handleGenerate = () => runGenerate();
+
+  const handleViewerRedo = () => {
+    const trimmed = viewerChange.trim();
+    if (!trimmed || !currentResult) return;
+    const nextPrompt = `${currentResult.prompt}. ${trimmed}`.slice(0, 2000);
+    setPrompt(nextPrompt);
+    setViewerChange('');
+    setViewerOpen(false);
+    setViewerZoom(false);
+    void runGenerate(nextPrompt);
   };
 
   const handleDownload = () => {
@@ -197,7 +256,7 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
                 </h2>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Buat ilustrasi baru atau edit gambar bertenaga Gemini Nano Banana 2.1 & Free Trial
+                Buat ilustrasi baru atau edit gambar bertenaga Nano Banana 2.1, Cloudflare Flux Schnell & Free Trial
               </p>
             </div>
           </div>
@@ -253,10 +312,16 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
               <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between">
                 <span>Pilih Engine Model AI:</span>
                 <span className="text-[10px] text-blue-600 dark:text-blue-400 font-semibold">
-                  {engine === 'nano-banana-2' ? 'Gemini 3.1 Flash Image (Aktif)' : engine === 'nano-banana-2.1' ? 'Nano Banana 2.1 4K' : 'Free Trial'}
+                  {engine === 'nano-banana-2'
+                    ? 'Gemini 3.1 Flash Image (Aktif)'
+                    : engine === 'nano-banana-2.1'
+                    ? 'Nano Banana 2.1 4K'
+                    : engine === 'cf-flux'
+                    ? 'Cloudflare Flux 1 Schnell (5/hari)'
+                    : 'Free Trial'}
                 </span>
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => setEngine('nano-banana-2')}
@@ -303,6 +368,39 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight">
                     Resolusi gambar tinggi hingga 4K bertenaga Google AI Studio.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEngine('cf-flux');
+                    if (activeTab === 'edit') {
+                      setActiveTab('create');
+                    }
+                    setErrorMsg(null);
+                  }}
+                  className={`p-3 rounded-2xl border text-left transition-all relative ${
+                    engine === 'cf-flux'
+                      ? 'border-sky-500 bg-sky-50/70 dark:bg-sky-950/30 ring-2 ring-sky-500/25'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 bg-white dark:bg-[#0f172a]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1">
+                      <Zap className="w-3.5 h-3.5 text-sky-500" />
+                      Flux Schnell (CF)
+                    </span>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                      engine === 'cf-flux'
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-300'
+                    }`}>
+                      5/hari
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight">
+                    Cloudflare Workers AI · cepat (4 step), kuota 5 gambar per hari.
                   </p>
                 </button>
 
@@ -509,20 +607,26 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
           {/* Result Column (Right, 5 cols) */}
           <div className="lg:col-span-5 flex flex-col items-center justify-center p-4 rounded-3xl bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 min-h-[360px]">
             {isGenerating ? (
-              <div className="flex flex-col items-center justify-center text-center p-6 space-y-3">
-                <div className="relative w-16 h-16 flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full border-4 border-blue-500/20 border-t-blue-600 animate-spin" />
-                  <Sparkles className="w-7 h-7 text-blue-600 animate-pulse" />
+              engine === 'cf-flux' ? (
+                <div className="w-full py-4">
+                  <DotLoader progress={cfProgress} compact />
                 </div>
-                <div className="space-y-1">
-                  <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
-                    Memproses Kanvas Visual...
+              ) : (
+                <div className="flex flex-col items-center justify-center text-center p-6 space-y-3">
+                  <div className="relative w-16 h-16 flex items-center justify-center">
+                    <div className="absolute inset-0 rounded-full border-4 border-blue-500/20 border-t-blue-600 animate-spin" />
+                    <Sparkles className="w-7 h-7 text-blue-600 animate-pulse" />
                   </div>
-                  <div className="text-xs text-slate-400 max-w-xs">
-                    Model AI sedang merender piksel gambar dengan detail artistik tinggi.
+                  <div className="space-y-1">
+                    <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                      Memproses Kanvas Visual...
+                    </div>
+                    <div className="text-xs text-slate-400 max-w-xs">
+                      Model AI sedang merender piksel gambar dengan detail artistik tinggi.
+                    </div>
                   </div>
                 </div>
-              </div>
+              )
             ) : currentResult ? (
               <div className="w-full h-full flex flex-col space-y-3">
                 {/* Image Output Card */}
@@ -530,7 +634,14 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
                   <img
                     src={currentResult.imageUrl}
                     alt="Generated output"
-                    className="w-full h-full object-contain max-h-[380px]"
+                    onClick={() => {
+                      if (isSafeGeneratedImageDataUrl(currentResult.imageUrl)) {
+                        setViewerOpen(true);
+                      }
+                    }}
+                    className={`w-full h-full object-contain max-h-[380px] ${
+                      isSafeGeneratedImageDataUrl(currentResult.imageUrl) ? 'cursor-zoom-in' : ''
+                    }`}
                   />
                   <div className="absolute top-2 right-2 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                     <button
@@ -639,6 +750,67 @@ export const ImageStudioModal: React.FC<ImageStudioModalProps> = ({
           </div>
         )}
       </div>
+
+      {viewerOpen && currentResult && isSafeGeneratedImageDataUrl(currentResult.imageUrl) && (
+        <div
+          className="fixed inset-0 z-[100] bg-black flex flex-col p-3 gap-3"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pratinjau gambar"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setViewerOpen(false);
+                setViewerZoom(false);
+              }}
+              aria-label="Tutup"
+              className="inline-flex items-center justify-center rounded-full bg-neutral-800 hover:bg-neutral-700 text-white px-4 py-2.5 text-sm font-medium cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <a
+              href={currentResult.imageUrl}
+              download="maria.jpg"
+              className="inline-flex items-center gap-1.5 rounded-full bg-neutral-800 hover:bg-neutral-700 text-white px-4 py-2.5 text-sm font-medium no-underline"
+            >
+              <Download className="w-4 h-4" />
+              <span>Unduh</span>
+            </a>
+          </div>
+          <div className="flex-1 overflow-auto flex">
+            <img
+              src={currentResult.imageUrl}
+              alt={currentResult.prompt}
+              onClick={() => setViewerZoom((z) => !z)}
+              className={`m-auto object-contain ${
+                viewerZoom
+                  ? 'w-[220%] max-w-none max-h-none cursor-zoom-out'
+                  : 'w-full max-h-full cursor-zoom-in'
+              }`}
+            />
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={viewerChange}
+              onChange={(e) => setViewerChange(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleViewerRedo()}
+              placeholder="Minta perubahan"
+              maxLength={500}
+              className="flex-1 min-w-0 rounded-full bg-neutral-800 text-white placeholder:text-neutral-400 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              type="button"
+              onClick={handleViewerRedo}
+              className="rounded-full bg-neutral-800 hover:bg-neutral-700 text-white px-5 py-2.5 text-sm font-medium cursor-pointer shrink-0"
+            >
+              Kirim
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

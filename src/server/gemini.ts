@@ -1649,7 +1649,7 @@ export interface GenerateImageOptions {
   aspectRatio?: '1:1' | '16:9' | '9:16' | '4:3' | '3:4';
   baseImage?: string; // base64 data string or data URL for image editing
   mimeType?: string;
-  engine?: 'nano-banana-2' | 'flash-image' | 'nano-banana-2.1' | 'nano-banana' | 'flash-lite' | 'free' | 'auto';
+  engine?: 'nano-banana-2' | 'flash-image' | 'nano-banana-2.1' | 'nano-banana' | 'flash-lite' | 'free' | 'cf-flux' | 'auto';
 }
 
 // Generate aesthetic vector SVG illustration when external API rate limit is reached
@@ -1795,6 +1795,10 @@ export async function generateAiImage(options: GenerateImageOptions) {
   // Reset in-memory quota flag when user explicitly requests Gemini nano banana models
   if (engine === 'nano-banana-2' || engine === 'flash-image' || engine === 'nano-banana' || engine === 'nano-banana-2.1') {
     isGeminiImageQuotaExhausted = false;
+  }
+
+  if (engine === 'cf-flux') {
+    throw new Error('Engine Cloudflare Flux harus dipanggil melalui route autentikasi server.');
   }
 
   // If user explicitly chose Free Trial engine OR if free-tier key has quota 0 for Gemini image models

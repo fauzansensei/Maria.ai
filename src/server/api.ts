@@ -31,6 +31,7 @@ import {
 } from './security/index.ts';
 import {
   chatRequestSchema,
+  cfImageRequestSchema,
   connectorTestSchema,
   githubImportSchema,
   imageRequestSchema,
@@ -45,6 +46,10 @@ import {
   uploadFinalizeSchema,
   visualSearchRequestSchema,
 } from './security/schemas.ts';
+import {
+  CloudflareImageError,
+  generateCloudflareFluxImage,
+} from './cloudflareImage.ts';
 import {
   broadcastSyncEvent,
   clearTombstonesAcrossDatabases,
@@ -915,7 +920,52 @@ apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: Authentica
   }
 });
 
-// Image Generation & Editing (Gemini Nano Banana 2.1 & Free Trial Engine)
+// Cloudflare Workers AI Flux 1 Schnell Image Generation (daily per-user quota)
+apiRouter.post('/image', createSecurityMiddleware('media'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.caller?.authenticated || !req.caller.uid) {
+      sendJson(res, 401, { error: 'Login dulu untuk membuat gambar' });
+      return;
+    }
+
+    const parsed = cfImageRequestSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Prompt kosong' });
+      return;
+    }
+
+    safeLog('cf_image_request', req.caller.actorKey, { steps: parsed.data.steps ?? 4 });
+    const result = await generateCloudflareFluxImage({
+      uid: req.caller.uid,
+      prompt: parsed.data.prompt,
+      steps: parsed.data.steps,
+    });
+
+    sendJson(res, 200, {
+      image: result.image,
+      model: result.model,
+      used: result.used,
+      remaining: result.remaining,
+      limit: result.limit,
+    });
+  } catch (error: unknown) {
+    if (error instanceof CloudflareImageError) {
+      safeLog('cf_image_error', req.caller?.actorKey || 'anon', { code: error.code, status: error.status }, error.status >= 500 ? 'error' : 'warn');
+      sendJson(res, error.status, { error: error.message });
+      return;
+    }
+    const cleanErr = redactError(error, 'Server bermasalah');
+    safeLog('cf_image_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
+    sendJson(res, 500, { error: 'Server bermasalah' });
+  }
+});
+
+apiRouter.all('/image', (_req: Request, res: Response) => {
+  res.setHeader('Allow', 'POST');
+  res.status(405).end();
+});
+
+// Image Generation & Editing (Gemini Nano Banana 2.1, Cloudflare Flux Schnell & Free Trial Engine)
 apiRouter.post(['/generate-image', '/edit-image'], createSecurityMiddleware('media'), async (req: AuthenticatedRequest, res: Response) => {
   try {
     const parsed = imageRequestSchema.safeParse(req.body || {});
@@ -925,10 +975,36 @@ apiRouter.post(['/generate-image', '/edit-image'], createSecurityMiddleware('med
     }
 
     safeLog('image_request', req.caller?.actorKey || 'anon', { engine: parsed.data.engine || 'auto' });
+
+    if (parsed.data.engine === 'cf-flux') {
+      if (!req.caller?.authenticated || !req.caller.uid) {
+        sendJson(res, 401, { error: 'Login dulu untuk membuat gambar' });
+        return;
+      }
+      const cfResult = await generateCloudflareFluxImage({
+        uid: req.caller.uid,
+        prompt: parsed.data.prompt,
+        steps: 4,
+      });
+      sendJson(res, 200, {
+        imageUrl: cfResult.image,
+        model: cfResult.model,
+        notice: `Dihasilkan via Cloudflare Workers AI Flux Schnell (sisa kuota hari ini: ${cfResult.remaining}/${cfResult.limit}).`,
+        remaining: cfResult.remaining,
+        limit: cfResult.limit,
+      });
+      return;
+    }
+
     const result = await generateAiImage(parsed.data);
 
     sendJson(res, 200, result);
   } catch (error: any) {
+    if (error instanceof CloudflareImageError) {
+      safeLog('image_error', req.caller?.actorKey || 'anon', { code: error.code, status: error.status }, error.status >= 500 ? 'error' : 'warn');
+      sendJson(res, error.status, { error: error.message });
+      return;
+    }
     const cleanErr = redactError(error, 'Gagal memproses gambar.');
     safeLog('image_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
     sendJson(res, 500, { error: cleanErr });

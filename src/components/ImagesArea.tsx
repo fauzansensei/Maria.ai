@@ -22,6 +22,8 @@ import {
 import { getOriginalMedia } from '../lib/mediaUtils.ts';
 import { MediaLightboxModal, LightboxMedia } from './MediaLightboxModal.tsx';
 import { authFetch } from '../lib/security.ts';
+import { generateImageWithQuota } from '../lib/generateImage.ts';
+import { DotLoader } from './ImageGen.tsx';
 
 export interface GalleryImageRecord {
   id: string;
@@ -57,8 +59,10 @@ export const ImagesArea: React.FC<ImagesAreaProps> = React.memo(
     const { isEn } = useLanguage();
     const [prompt, setPrompt] = useState('');
     const [aspectRatio, setAspectRatio] = useState<'1:1' | '16:9' | '9:16' | '4:3'>('1:1');
-    const [engine, setEngine] = useState<'free' | 'nano-banana-2' | 'nano-banana-2.1'>('free');
+    const [engine, setEngine] = useState<'free' | 'cf-flux' | 'nano-banana-2' | 'nano-banana-2.1'>('free');
     const [isGenerating, setIsGenerating] = useState(false);
+    const [cfProgress, setCfProgress] = useState(0);
+    const [cfQuota, setCfQuota] = useState<{ remaining: number; limit: number } | null>(null);
     const [isMovingAll, setIsMovingAll] = useState(false);
     const [movingId, setMovingId] = useState<string | null>(null);
     const [movedToast, setMovedToast] = useState<string | null>(null);
@@ -166,16 +170,43 @@ export const ImagesArea: React.FC<ImagesAreaProps> = React.memo(
 
     const handleQuickGenerate = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!prompt.trim() || isGenerating) return;
+      const trimmedPrompt = prompt.trim();
+      if (!trimmedPrompt || isGenerating) return;
       setIsGenerating(true);
       setErrorMsg(null);
+      let progressTimer: number | undefined;
 
       try {
+        if (engine === 'cf-flux') {
+          setCfProgress(0);
+          progressTimer = window.setInterval(
+            () => setCfProgress((p) => Math.min(95, p + Math.ceil((95 - p) / 15))),
+            400
+          );
+          const cfRes = await generateImageWithQuota(trimmedPrompt);
+          setCfProgress(100);
+          if (typeof cfRes.remaining === 'number' && typeof cfRes.limit === 'number') {
+            setCfQuota({ remaining: cfRes.remaining, limit: cfRes.limit });
+          }
+          setLocalGallery((prev) => [
+            {
+              id: `gen-${Date.now()}`,
+              imageUrl: cfRes.image,
+              prompt: trimmedPrompt,
+              model: cfRes.model || '@cf/black-forest-labs/flux-1-schnell',
+              createdAt: new Date().toLocaleTimeString(),
+            },
+            ...prev,
+          ]);
+          setPrompt('');
+          return;
+        }
+
         const res = await authFetch('/api/generate-image', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            prompt: prompt.trim(),
+            prompt: trimmedPrompt,
             aspectRatio,
             imageSize: '1K',
             engine,
@@ -189,7 +220,7 @@ export const ImagesArea: React.FC<ImagesAreaProps> = React.memo(
           {
             id: `gen-${Date.now()}`,
             imageUrl: data.imageUrl,
-            prompt: prompt.trim(),
+            prompt: trimmedPrompt,
             model: data.model || engine,
             createdAt: new Date().toLocaleTimeString(),
           },
@@ -199,6 +230,9 @@ export const ImagesArea: React.FC<ImagesAreaProps> = React.memo(
       } catch (err: any) {
         setErrorMsg(err?.message || (isEn ? 'Image generation failed.' : 'Gagal memproses gambar.'));
       } finally {
+        if (progressTimer !== undefined) {
+          window.clearInterval(progressTimer);
+        }
         setIsGenerating(false);
       }
     };
@@ -309,11 +343,12 @@ export const ImagesArea: React.FC<ImagesAreaProps> = React.memo(
                   ))}
                   <select
                     value={engine}
-                    onChange={(e) => setEngine(e.target.value as any)}
+                    onChange={(e) => setEngine(e.target.value as 'free' | 'cf-flux' | 'nano-banana-2' | 'nano-banana-2.1')}
                     aria-label={isEn ? 'Image Engine' : 'Mesin Gambar'}
                     className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-50 dark:bg-[#1a1c26] border border-slate-200 dark:border-[#2a2e3e] text-slate-700 dark:text-slate-200 focus:outline-none"
                   >
                     <option value="free">Free Flux Trial (Gratis)</option>
+                    <option value="cf-flux">Cloudflare Flux Schnell (5/hari)</option>
                     <option value="nano-banana-2">Nano Banana 2</option>
                     <option value="nano-banana-2.1">Nano Banana 2.1 (HD)</option>
                   </select>
@@ -350,6 +385,20 @@ export const ImagesArea: React.FC<ImagesAreaProps> = React.memo(
                   )}
                 </button>
               </div>
+
+              {isGenerating && engine === 'cf-flux' && (
+                <div className="pt-2">
+                  <DotLoader progress={cfProgress} compact />
+                </div>
+              )}
+
+              {engine === 'cf-flux' && cfQuota && !isGenerating && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {isEn
+                    ? `Daily Cloudflare Flux quota remaining: ${cfQuota.remaining}/${cfQuota.limit}`
+                    : `Sisa kuota Cloudflare Flux hari ini: ${cfQuota.remaining}/${cfQuota.limit}`}
+                </p>
+              )}
 
               {errorMsg && (
                 <p className="text-xs text-rose-500">{errorMsg}</p>
