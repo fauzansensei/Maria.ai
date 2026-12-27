@@ -150,6 +150,12 @@ async function decrementDailyQuota(key: string, backend: 'redis' | 'memory'): Pr
   }
 }
 
+export function hasCloudflareCredentials(): boolean {
+  const accountId = (process.env.CF_ACCOUNT_ID || '').trim();
+  const apiToken = (process.env.CF_API_TOKEN || '').trim();
+  return Boolean(accountId && apiToken && CF_ACCOUNT_ID_REGEX.test(accountId));
+}
+
 function getCloudflareCredentials(): { accountId: string; apiToken: string } {
   const accountId = (process.env.CF_ACCOUNT_ID || '').trim();
   const apiToken = (process.env.CF_API_TOKEN || '').trim();

@@ -114,6 +114,7 @@ export interface GenerateOptions {
   autonomousMode?: boolean;
   networkMode?: 'fast' | 'normal' | 'slow' | 'very-slow';
   planTier?: PlanTier;
+  thinkingEffort?: 'low' | 'medium' | 'high';
 }
 
 // Helper to strip any emoji characters completely from text
@@ -1067,6 +1068,7 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
     autonomousMode = false,
     networkMode = 'normal',
     planTier: rawPlanTier,
+    thinkingEffort = 'medium',
   } = options;
 
   const planTier = normalizePlanTier(rawPlanTier);
@@ -1119,9 +1121,16 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
       primaryBudget.maxMemoryChars
     ) + builtConnectors.systemAddendum.slice(0, primaryBudget.maxSystemAddendumChars);
 
-  if (effectiveMode === 'thinking') {
+  const resolvedThinkingLevel =
+    networkMode === 'very-slow' || thinkingEffort === 'low'
+      ? ThinkingLevel.LOW
+      : thinkingEffort === 'medium'
+      ? ThinkingLevel.MEDIUM
+      : ThinkingLevel.HIGH;
+
+  if (effectiveMode === 'thinking' || (thinkingEffort === 'high' && !isConstrainedNetwork && effectiveMode !== 'fast' && effectiveMode !== 'maps')) {
     config.thinkingConfig = {
-      thinkingLevel: networkMode === 'very-slow' ? ThinkingLevel.LOW : ThinkingLevel.HIGH,
+      thinkingLevel: resolvedThinkingLevel,
     };
   } else if (effectiveMode === 'maps') {
     config.tools = [{ googleMaps: {} }];
@@ -1425,6 +1434,7 @@ export async function generateChatResponse(options: GenerateOptions) {
     autonomousMode = false,
     networkMode = 'normal',
     planTier: rawPlanTier,
+    thinkingEffort = 'medium',
   } = options;
 
   const planTier = normalizePlanTier(rawPlanTier);
@@ -1477,9 +1487,16 @@ export async function generateChatResponse(options: GenerateOptions) {
       primaryBudget.maxMemoryChars
     ) + builtConnectors.systemAddendum.slice(0, primaryBudget.maxSystemAddendumChars);
 
-  if (effectiveMode === 'thinking') {
+  const resolvedThinkingLevel =
+    networkMode === 'very-slow' || thinkingEffort === 'low'
+      ? ThinkingLevel.LOW
+      : thinkingEffort === 'medium'
+      ? ThinkingLevel.MEDIUM
+      : ThinkingLevel.HIGH;
+
+  if (effectiveMode === 'thinking' || (thinkingEffort === 'high' && !isConstrainedNetwork && effectiveMode !== 'fast' && effectiveMode !== 'maps')) {
     config.thinkingConfig = {
-      thinkingLevel: networkMode === 'very-slow' ? ThinkingLevel.LOW : ThinkingLevel.HIGH,
+      thinkingLevel: resolvedThinkingLevel,
     };
   } else if (effectiveMode === 'maps') {
     config.tools = [{ googleMaps: {} }];

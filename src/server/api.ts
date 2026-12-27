@@ -49,6 +49,7 @@ import {
 import {
   CloudflareImageError,
   generateCloudflareFluxImage,
+  hasCloudflareCredentials,
 } from './cloudflareImage.ts';
 import {
   broadcastSyncEvent,
@@ -710,6 +711,7 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
       autonomousMode,
       networkMode,
       planTier,
+      thinkingEffort,
     } = parsed.data;
 
     const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
@@ -751,6 +753,7 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
         autonomousMode: Boolean(autonomousMode),
         networkMode,
         planTier,
+        thinkingEffort,
       });
 
       for await (const chunk of stream) {
@@ -860,6 +863,7 @@ apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: Authentica
       autonomousMode,
       networkMode,
       planTier,
+      thinkingEffort,
     } = parsed.data;
 
     const lastUserText = [...messages].reverse().find((m) => m.role === 'user')?.content || '';
@@ -891,6 +895,7 @@ apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: Authentica
       autonomousMode: Boolean(autonomousMode),
       networkMode,
       planTier,
+      thinkingEffort,
     });
 
     sendJson(res, 200, result);
@@ -994,6 +999,37 @@ apiRouter.post(['/generate-image', '/edit-image'], createSecurityMiddleware('med
         limit: cfResult.limit,
       });
       return;
+    }
+
+    const isAutoEngine = !parsed.data.engine || parsed.data.engine === 'auto';
+    if (
+      isAutoEngine &&
+      !parsed.data.baseImage &&
+      req.caller?.authenticated &&
+      req.caller.uid &&
+      hasCloudflareCredentials()
+    ) {
+      try {
+        const cfResult = await generateCloudflareFluxImage({
+          uid: req.caller.uid,
+          prompt: parsed.data.prompt,
+          steps: 4,
+        });
+        sendJson(res, 200, {
+          imageUrl: cfResult.image,
+          model: cfResult.model,
+          notice: `Dihasilkan via Cloudflare Workers AI Flux Schnell (sisa kuota hari ini: ${cfResult.remaining}/${cfResult.limit}).`,
+          remaining: cfResult.remaining,
+          limit: cfResult.limit,
+        });
+        return;
+      } catch (cfErr) {
+        if (cfErr instanceof CloudflareImageError && cfErr.code === 'daily_quota_exceeded') {
+          safeLog('cf_image_auto_quota_fallback', req.caller.actorKey, { status: cfErr.status }, 'warn');
+        } else {
+          safeLog('cf_image_auto_fallback', req.caller.actorKey, { err: redactError(cfErr, 'cf_error') }, 'warn');
+        }
+      }
     }
 
     const result = await generateAiImage(parsed.data);

@@ -9,6 +9,7 @@ import { registerMariaWebMcpTools } from './lib/webMcp.ts';
 import { analyzeMariaContext } from './lib/mariaContextAnalyzer.ts';
 import type { GalleryImageRecord } from './components/ImagesArea.tsx';
 import { authFetch } from './lib/security.ts';
+import { readSavedThinkingEffort } from './components/ModelEffortSheet.tsx';
 
 import { lazyWithRetry } from './lib/lazyRetry.ts';
 
@@ -1896,6 +1897,7 @@ function AppContent() {
             prompt: effectivePrompt,
             imageSize: '1K',
             aspectRatio: '1:1',
+            engine: 'auto',
           }),
         });
 
@@ -1983,6 +1985,7 @@ function AppContent() {
               userName: editUserName,
               activeConnectors: buildActiveConnectorsPayload(settings.enabledPlugins || []),
               planTier: resolvedPlanTier,
+              thinkingEffort: readSavedThinkingEffort(),
             }),
           });
           if (response.ok) break;
@@ -2485,6 +2488,7 @@ function AppContent() {
             aspectRatio: imageConfig?.aspectRatio || '1:1',
             baseImage,
             mimeType,
+            engine: 'auto',
           }),
         });
 
@@ -2779,6 +2783,7 @@ function AppContent() {
             autonomousMode: Boolean(settings.autonomousMode),
             networkMode: effectiveServerNetworkMode,
             planTier: resolvedPlanTier,
+            thinkingEffort: readSavedThinkingEffort(),
           }),
         });
 
@@ -3067,6 +3072,7 @@ function AppContent() {
                 autonomousMode: Boolean(settings.autonomousMode),
                 networkMode: effectiveServerNetworkMode,
                 planTier: resolvedPlanTier,
+                thinkingEffort: readSavedThinkingEffort(),
               }),
             });
             if (response.ok || (response.status >= 400 && response.status < 500)) break;

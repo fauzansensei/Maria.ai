@@ -23,7 +23,14 @@ import {
   Volume2,
   ArrowUp,
 } from 'lucide-react';
-import { AiMode, MediaAttachment } from '../types/index.ts';
+import { AiMode, MediaAttachment, ThinkingEffort } from '../types/index.ts';
+import {
+  ModelEffortSheet,
+  THINKING_EFFORT_STORAGE_KEY,
+  getEffortLabel,
+  getModeShortLabel,
+  readSavedThinkingEffort,
+} from './ModelEffortSheet.tsx';
 import { speechService } from '../lib/speechService.ts';
 import { autoFormatMarkdown, hasFormattingSyntax } from '../lib/formatUtils.ts';
 import {
@@ -123,6 +130,10 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
   const [showFormatToolbar, setShowFormatToolbar] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [isComposerFocused, setIsComposerFocused] = useState(false);
+  const [isModelSheetOpen, setIsModelSheetOpen] = useState(false);
+  const [thinkingEffort, setThinkingEffort] = useState<ThinkingEffort>(() => readSavedThinkingEffort());
+  const blurCollapseTimerRef = useRef<number | null>(null);
 
   // Web search is ALWAYS ACTIVE by default, can be toggled manually by user
   const [webSearchActive, setWebSearchActive] = useState<boolean>(() => {
@@ -1197,8 +1208,57 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
 
   const isAnyUploading = attachments.some((a) => a.isLoading);
   const hasInput = text.trim().length > 0 || attachments.length > 0;
-  const isComposerExpanded = text.includes('\n') || isWrappedMultiline || attachments.length > 0;
+  const isComposerExpanded =
+    isComposerFocused ||
+    isModelSheetOpen ||
+    text.includes('\n') ||
+    isWrappedMultiline ||
+    attachments.length > 0;
   const isFormattingActive = hasFormattingSyntax(text);
+
+  const handleComposerFocus = () => {
+    if (blurCollapseTimerRef.current !== null) {
+      window.clearTimeout(blurCollapseTimerRef.current);
+      blurCollapseTimerRef.current = null;
+    }
+    setIsComposerFocused(true);
+  };
+
+  const handleComposerBlur = () => {
+    if (blurCollapseTimerRef.current !== null) {
+      window.clearTimeout(blurCollapseTimerRef.current);
+    }
+    blurCollapseTimerRef.current = window.setTimeout(() => {
+      setIsComposerFocused(false);
+      blurCollapseTimerRef.current = null;
+    }, 160);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (blurCollapseTimerRef.current !== null) {
+        window.clearTimeout(blurCollapseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSelectEffort = (next: ThinkingEffort) => {
+    setThinkingEffort(next);
+    try {
+      window.localStorage.setItem(THINKING_EFFORT_STORAGE_KEY, next);
+    } catch {}
+  };
+
+  const handleSelectModeFromSheet = (mode: AiMode) => {
+    onModeChange(mode);
+    if (mode === 'search' && !webSearchActive) {
+      setWebSearchActive(true);
+      localStorage.setItem('maria_web_search_active', 'true');
+    } else if (mode === 'general' && webSearchActive) {
+      setWebSearchActive(false);
+      localStorage.setItem('maria_web_search_active', 'false');
+    }
+  };
 
   return (
     <div className="max-w-3xl mx-auto w-full px-3 sm:px-4 select-none relative">
@@ -1337,6 +1397,17 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
           />
         </Suspense>
       )}
+
+      {/* Claude-style Model & Effort Bottom Sheet */}
+      <ModelEffortSheet
+        isOpen={isModelSheetOpen}
+        onClose={() => setIsModelSheetOpen(false)}
+        activeMode={activeMode}
+        onSelectMode={handleSelectModeFromSheet}
+        effort={thinkingEffort}
+        onSelectEffort={handleSelectEffort}
+        onOpenImageStudio={onOpenImageStudio}
+      />
 
       {/* File Processing / Upload Error Banner */}
       {uploadAlert && (
@@ -1699,6 +1770,22 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             />
           </button>
 
+          {/* Compact Inline Model & Effort Selector Pill (Claude Mobile UX) */}
+          {isComposerExpanded && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setIsModelSheetOpen(true)}
+              aria-label={isEn ? 'Change AI model and effort' : 'Ganti model dan upaya AI'}
+              className="order-2 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap max-w-[170px] truncate"
+            >
+              <span className="font-semibold truncate">{getModeShortLabel(activeMode, isEn)}</span>
+              <span className="text-slate-400 dark:text-slate-400 font-normal">
+                {getEffortLabel(thinkingEffort, isEn)}
+              </span>
+            </button>
+          )}
+
           {/* WhatsApp Formatting Floating Mini-Menu (Shown when text is selected/highlighted) */}
           {hasSelection && (
             <div className="absolute bottom-full left-4 sm:left-8 mb-2 p-1.5 rounded-2xl bg-white dark:bg-[#1e2029] border-2 border-slate-300 dark:border-[#343846] shadow-2xl flex items-center gap-1.5 z-30 text-xs">
@@ -1758,6 +1845,8 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
             data-placeholder={isEn ? 'Ask Maria...' : 'Tanya Maria...'}
             onInput={handleEditorInput}
             onSelect={handleSelect}
+            onFocus={handleComposerFocus}
+            onBlur={handleComposerBlur}
             onKeyUp={handleSelect}
             onMouseUp={handleSelect}
             onKeyDown={handleKeyDown}

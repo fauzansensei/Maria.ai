@@ -1,4 +1,5 @@
 export type AiMode = 'general' | 'thinking' | 'fast' | 'search' | 'maps' | 'science' | 'image';
+export type ThinkingEffort = 'low' | 'medium' | 'high';
 
 export interface GroundingLink {
   title?: string;

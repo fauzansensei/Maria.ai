@@ -82,6 +82,7 @@ export const chatRequestSchema = z.object({
   autonomousMode: z.boolean().optional(),
   networkMode: z.enum(['fast', 'normal', 'slow', 'very-slow']).optional(),
   planTier: z.enum(['free', 'plus', 'pro', 'ultra']).optional(),
+  thinkingEffort: z.enum(['low', 'medium', 'high']).optional(),
 });
 
 export const imageRequestSchema = z.object({
