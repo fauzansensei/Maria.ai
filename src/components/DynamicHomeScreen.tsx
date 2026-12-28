@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback } from 'react';
+import React, { useMemo } from 'react';
 import {
   Briefcase,
   Code2,
@@ -8,7 +8,6 @@ import {
   Lightbulb,
   Mail,
   PenLine,
-  RefreshCw,
   Search,
   Sparkles,
   BookOpen,
@@ -347,15 +346,9 @@ export const DynamicHomeScreen: React.FC<DynamicHomeScreenProps> = ({
   isLiveActive,
   onSelectPrompt,
 }) => {
-  const [seed, setSeed] = useState<number>(() => Math.floor(Math.random() * 100000));
-  const [variant, setVariant] = useState<HomeLayoutVariant>(() => pickNextVariant());
-
-  const handleShuffle = useCallback(() => {
-    setVariant((prev) => pickNextVariant(prev));
-    setSeed((s) => s + 1 + Math.floor(Math.random() * 97));
-  }, []);
-
-  const config = useMemo(() => {
+  const { variant, config } = useMemo(() => {
+    const nextVariant = pickNextVariant();
+    const seed = Math.floor(Math.random() * 100000);
     const headline = HEADLINE_PACKS[Math.floor(Math.random() * HEADLINE_PACKS.length)] || HEADLINE_PACKS[0];
     const items = pickRandomDistinct(PROMPT_POOL, 4, seed);
     const greeting = getTimeGreeting(isEn, userName);
@@ -364,34 +357,30 @@ export const DynamicHomeScreen: React.FC<DynamicHomeScreenProps> = ({
       day: 'numeric',
       month: 'short',
     }).format(new Date());
-    return { headline, items, greeting, todayLabel };
-  }, [seed, isEn, userName]);
+    return {
+      variant: nextVariant,
+      config: { headline, items, greeting, todayLabel },
+    };
+  }, [isEn, userName]);
 
   const title = isEn ? config.headline.titleEn : config.headline.titleId;
   const subtitle = isEn ? config.headline.subtitleEn : config.headline.subtitleId;
 
   return (
     <div
-      key={`${variant}-${seed}`}
       className="flex-1 flex flex-col justify-between min-h-full select-none animate-in fade-in duration-200"
     >
-      {/* Subtle Shuffle Action */}
-      <div className="max-w-3xl mx-auto w-full px-4 pt-3 flex items-center justify-between gap-3">
+      {/* Quiet Greeting Kicker (No Reload Button) */}
+      <div
+        className={`max-w-3xl mx-auto w-full px-4 pt-3 flex items-center ${
+          variant === 'centered' ? 'justify-center' : 'justify-start'
+        }`}
+      >
         <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
           <span>{config.greeting}</span>
           <span aria-hidden="true">·</span>
           <span className="truncate">{config.todayLabel}</span>
         </div>
-        <button
-          type="button"
-          onClick={handleShuffle}
-          title={isEn ? 'Generate new home view' : 'Acak tampilan beranda'}
-          aria-label={isEn ? 'Generate new home view' : 'Acak tampilan beranda'}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">{isEn ? 'Shuffle' : 'Acak'}</span>
-        </button>
       </div>
 
       {/* Hero Section (Adapts per generated layout variant) */}
