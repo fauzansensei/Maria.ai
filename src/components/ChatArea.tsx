@@ -21,9 +21,9 @@ import {
   Loader2,
 } from 'lucide-react';
 import { Message, Conversation, AiMode, MediaAttachment, VoicePersonaGender, LaunchAction } from '../types/index.ts';
-import { PROMPT_STARTERS } from '../constants.ts';
 import { ChatInput } from './ChatInput.tsx';
 import { MariaLogo } from './MariaLogo.tsx';
+import { DynamicHomeScreen } from './DynamicHomeScreen.tsx';
 import type { GeminiLiveConfig } from './GeminiLiveOverlay.tsx';
 
 import { lazyWithRetry } from '../lib/lazyRetry.ts';
@@ -752,41 +752,18 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
             </div>
           </div>
         ) : messages.length === 0 ? (
-          /* Empty State Hero + Bottom-Left Typewriter Prompt Starters */
-          <div className="flex-1 flex flex-col justify-between min-h-full select-none">
-            <div className="flex-1 flex flex-col items-center justify-center px-4 pt-3 pb-1">
-              <div className="mb-4 sm:mb-6">
-                <MariaLogo size="hero" glow={false} />
-              </div>
-
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-center text-[#0f172a] dark:text-white">
-                {isEn ? 'Where should we start?' : 'Dari mana kita harus mulai?'}
-              </h1>
-            </div>
-
-            {homepageSuggestions && !isLiveActive && (
-              <div className="max-w-3xl mx-auto w-full px-3 sm:px-4 pb-3 sm:pb-5 pt-1 overflow-hidden">
-                <div className="flex flex-col items-start gap-2.5 sm:gap-3.5">
-                  {PROMPT_STARTERS.map((starter, idx) => {
-                    const sTitle = isEn && enStarters[starter.id] ? enStarters[starter.id].title : starter.title;
-                    const sText = isEn && enStarters[starter.id] ? enStarters[starter.id].text : starter.text;
-                    const staggerMs = (PROMPT_STARTERS.length - 1 - idx) * 20;
-                    return (
-                      <button
-                        key={starter.id}
-                        type="button"
-                        onClick={() => onSendMessage(sText, activeMode, undefined, undefined, webSearchDefault)}
-                        style={{ animationDelay: `${staggerMs}ms` }}
-                        className="maria-typewriter-pill px-1.5 py-1 text-[13.5px] font-medium cursor-pointer text-slate-600 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white transition-colors text-left max-w-full"
-                      >
-                        {sTitle}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
+          /* Dynamic Generated Home Screen (varied layouts, greetings & prompts every session) */
+          <DynamicHomeScreen
+            isEn={isEn}
+            userName={userName}
+            homepageSuggestions={homepageSuggestions}
+            isLiveActive={isLiveActive}
+            activeMode={activeMode}
+            webSearchDefault={webSearchDefault}
+            onSelectPrompt={(prompt, mode) =>
+              onSendMessage(prompt, mode, undefined, undefined, webSearchDefault)
+            }
+          />
         ) : (
           /* Message Stream */
           <div className="max-w-4xl mx-auto w-full pt-4 pb-28 sm:pb-36 px-1 sm:px-4 space-y-2">

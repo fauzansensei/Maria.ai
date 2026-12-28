@@ -972,6 +972,7 @@ apiRouter.all('/image', (_req: Request, res: Response) => {
 
 // Image Generation & Editing (Gemini Nano Banana 2.1, Cloudflare Flux Schnell & Free Trial Engine)
 apiRouter.post(['/generate-image', '/edit-image'], createSecurityMiddleware('media'), async (req: AuthenticatedRequest, res: Response) => {
+  let cfFallbackHint = '';
   try {
     const parsed = imageRequestSchema.safeParse(req.body || {});
     if (!parsed.success) {
@@ -1025,8 +1026,10 @@ apiRouter.post(['/generate-image', '/edit-image'], createSecurityMiddleware('med
         return;
       } catch (cfErr) {
         if (cfErr instanceof CloudflareImageError && cfErr.code === 'daily_quota_exceeded') {
+          cfFallbackHint = 'Kuota Cloudflare Flux harian habis.';
           safeLog('cf_image_auto_quota_fallback', req.caller.actorKey, { status: cfErr.status }, 'warn');
         } else {
+          cfFallbackHint = 'Cloudflare Flux gagal diakses, periksa CF_ACCOUNT_ID / CF_API_TOKEN.';
           safeLog('cf_image_auto_fallback', req.caller.actorKey, { err: redactError(cfErr, 'cf_error') }, 'warn');
         }
       }
@@ -1046,9 +1049,31 @@ apiRouter.post(['/generate-image', '/edit-image'], createSecurityMiddleware('med
     if (isPollinations402) {
       safeLog('image_upstream_402', req.caller?.actorKey || 'anon', { err: cleanErr }, 'warn');
       sendJson(res, 402, {
-        error: hasCloudflareCredentials()
+        error: cfFallbackHint
+          ? `${cfFallbackHint} Engine cadangan (Pollinations) kini berbayar (HTTP 402).`
+          : hasCloudflareCredentials()
           ? 'Engine Pollinations kini berbayar (HTTP 402). Pilih Flux Schnell (CF) dan pastikan sudah login.'
           : 'Engine Pollinations kini berbayar (HTTP 402), dan CF_ACCOUNT_ID / CF_API_TOKEN belum disetel di environment server ini.',
+      });
+      return;
+    }
+    const isUpstreamUnavailable =
+      cleanErr.includes('HTTP 503') ||
+      cleanErr.includes('HTTP 502') ||
+      cleanErr.includes('HTTP 504') ||
+      cleanErr.includes('HTTP error: 503') ||
+      cleanErr.includes('HTTP error: 502') ||
+      cleanErr.includes('HTTP error: 504') ||
+      cleanErr.includes('HTTP 429');
+    if (isUpstreamUnavailable) {
+      const statusCode = cleanErr.includes('429') ? 429 : 503;
+      safeLog('image_upstream_unavailable', req.caller?.actorKey || 'anon', { status: statusCode, err: cleanErr }, 'warn');
+      sendJson(res, statusCode, {
+        error: cfFallbackHint
+          ? `${cfFallbackHint} Layanan gambar cadangan juga sedang sibuk sementara (HTTP ${statusCode}).`
+          : hasCloudflareCredentials()
+          ? `Layanan gambar cadangan sedang sibuk sementara (HTTP ${statusCode}). Pastikan login aktif dan coba pilih Flux Schnell (CF) beberapa saat lagi.`
+          : `Layanan gambar cadangan (Pollinations) sedang sibuk sementara (HTTP ${statusCode}), dan CF_ACCOUNT_ID / CF_API_TOKEN belum disetel di server ini.`,
       });
       return;
     }

@@ -1709,7 +1709,18 @@ async function generateFreeTrialImage(prompt: string, aspectRatio: string = '1:1
       if (res.status === 402) {
         throw new Error('Engine Free Trial (Pollinations) kini memerlukan pembayaran (HTTP 402).');
       }
+      if (res.status === 429) {
+        throw new Error('Engine Free Trial (Pollinations) sedang sibuk / melewati batas laju (HTTP 429). Coba lagi beberapa saat.');
+      }
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        throw new Error(`Engine Free Trial (Pollinations) sedang tidak tersedia sementara (HTTP ${res.status}).`);
+      }
       throw new Error(`Free trial engine HTTP error: ${res.status}`);
+    }
+
+    const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!mime.startsWith('image/')) {
+      throw new Error('Engine Free Trial tidak mengembalikan berkas gambar yang valid.');
     }
 
     const arrayBuffer = await res.arrayBuffer();
@@ -1718,7 +1729,6 @@ async function generateFreeTrialImage(prompt: string, aspectRatio: string = '1:1
       throw new Error('Image buffer too small.');
     }
 
-    const mime = res.headers.get('content-type') || 'image/jpeg';
     return `data:${mime};base64,${buffer.toString('base64')}`;
   } catch (err: any) {
     clearTimeout(timeoutId);
