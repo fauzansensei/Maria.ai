@@ -1134,7 +1134,14 @@ export async function* generateChatResponseStream(options: GenerateOptions) {
       ? ThinkingLevel.MEDIUM
       : ThinkingLevel.HIGH;
 
-  if (effectiveMode === 'thinking' || (thinkingEffort === 'high' && !isConstrainedNetwork && effectiveMode !== 'fast' && effectiveMode !== 'maps')) {
+  if (
+    effectiveMode === 'thinking' ||
+    (thinkingEffort === 'high' &&
+      !isConstrainedNetwork &&
+      effectiveMode !== 'fast' &&
+      effectiveMode !== 'maps' &&
+      effectiveMode !== 'search')
+  ) {
     config.thinkingConfig = {
       thinkingLevel: resolvedThinkingLevel,
     };
@@ -1500,7 +1507,14 @@ export async function generateChatResponse(options: GenerateOptions) {
       ? ThinkingLevel.MEDIUM
       : ThinkingLevel.HIGH;
 
-  if (effectiveMode === 'thinking' || (thinkingEffort === 'high' && !isConstrainedNetwork && effectiveMode !== 'fast' && effectiveMode !== 'maps')) {
+  if (
+    effectiveMode === 'thinking' ||
+    (thinkingEffort === 'high' &&
+      !isConstrainedNetwork &&
+      effectiveMode !== 'fast' &&
+      effectiveMode !== 'maps' &&
+      effectiveMode !== 'search')
+  ) {
     config.thinkingConfig = {
       thinkingLevel: resolvedThinkingLevel,
     };

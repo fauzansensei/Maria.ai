@@ -61,6 +61,9 @@ const CanvasCodeModal = lazyWithRetry(() =>
 const MariaBrowserModal = lazyWithRetry(() =>
   import('./components/MariaBrowserModal.tsx').then((m) => ({ default: m.MariaBrowserModal }))
 );
+const MariaMapsModal = lazyWithRetry(() =>
+  import('./components/MariaMapsModal.tsx').then((m) => ({ default: m.MariaMapsModal }))
+);
 const MariaPlusModal = lazyWithRetry(() =>
   import('./components/MariaPlusModal.tsx').then((m) => ({ default: m.MariaPlusModal }))
 );
@@ -226,6 +229,14 @@ function AppContent() {
   const [isBrowserOpen, setIsBrowserOpen] = useState(false);
   const [browserInitialUrl, setBrowserInitialUrl] = useState<string | null>(null);
   const [browserInitialQuery, setBrowserInitialQuery] = useState<string | null>(null);
+  const [isMapsOpen, setIsMapsOpen] = useState(false);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
   const [isPlusModalOpen, setIsPlusModalOpen] = useState(false);
   const [studioBaseImage, setStudioBaseImage] = useState<string | null>(null);
   const [studioPrompt, setStudioPrompt] = useState<string>('');
@@ -3498,7 +3509,25 @@ function AppContent() {
 
   return (
     <LanguageProvider language={settings.language || 'Indonesia'}>
-    <div className="flex h-[100dvh] w-screen overflow-hidden font-sans bg-white text-slate-900 dark:bg-[#0e0f12] dark:text-white">
+    <div className="flex flex-col h-[100dvh] w-screen overflow-hidden font-sans bg-white text-slate-900 dark:bg-[#0e0f12] dark:text-white">
+      {mapsQuotaExceeded && (
+        <div
+          role="alert"
+          className="sticky top-0 z-[100] w-full bg-amber-100 border-b border-amber-300 text-amber-950 px-4 py-2 text-xs sm:text-sm text-center shrink-0"
+        >
+          Google Maps Platform quota reached. If you are the app owner,{' '}
+          <a
+            href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline font-semibold hover:text-amber-900"
+          >
+            visit maps developer site
+          </a>{' '}
+          for instructions to update your account.
+        </div>
+      )}
+      <div className="flex flex-1 min-h-0 w-full overflow-hidden">
       {/* Navigation Sidebar */}
       {hasMountedSidebar && (
         <Suspense fallback={null}>
@@ -3578,6 +3607,7 @@ function AppContent() {
               setBrowserInitialQuery(query || null);
               setIsBrowserOpen(true);
             }}
+            onOpenMaps={() => setIsMapsOpen(true)}
             isPlus={Boolean(settings.isPlus)}
             plusPlan={resolvedPlanTier}
             onOpenPlusModal={() => setIsPlusModalOpen(true)}
@@ -4026,6 +4056,19 @@ function AppContent() {
         </Suspense>
       )}
 
+      {/* Maria Interactive Google Maps Platform View */}
+      {isMapsOpen && (
+        <Suspense fallback={null}>
+          <MariaMapsModal
+            isOpen={isMapsOpen}
+            onClose={() => setIsMapsOpen(false)}
+            onAskMariaWithPlace={(prompt) => {
+              handleSendMessage(prompt, 'maps', undefined, undefined, false);
+            }}
+          />
+        </Suspense>
+      )}
+
       {/* Maria PLUS Subscription & Plan Upgrade Modal */}
       {isPlusModalOpen && (
         <Suspense fallback={null}>
@@ -4081,6 +4124,7 @@ function AppContent() {
         onOpenPreferences={() => setIsCookiePrefsOpen(true)}
         onClosePreferences={() => setIsCookiePrefsOpen(false)}
       />
+      </div>
     </div>
     </LanguageProvider>
   );

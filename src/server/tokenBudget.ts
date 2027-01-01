@@ -38,13 +38,16 @@ export function selectModelCandidatesForPlan(
   planTier: PlanTier = 'free',
   hasVideo: boolean = false
 ): string[] {
+  if (mode === 'maps' || mode === 'search') {
+    return ['gemini-helium', 'gemini-4-hydrogen'];
+  }
   if (mode === 'fast') {
-    return ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+    return ['gemini-3.1-flash-lite', 'gemini-helium'];
   }
   if (planTier === 'free' && mode !== 'thinking' && mode !== 'science' && !hasVideo) {
-    return ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+    return ['gemini-helium', 'gemini-3.1-flash-lite'];
   }
-  return ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+  return ['gemini-4-hydrogen', 'gemini-helium'];
 }
 
 export function resolveEngineTokenBudget(params: {

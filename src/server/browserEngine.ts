@@ -670,7 +670,7 @@ export async function searchWebViaBrowser(query: string): Promise<BrowserSearchR
   if (Date.now() >= geminiSearchCooldownUntil) {
     try {
       const ai = getGeminiClient();
-      const models = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+      const models = ['gemini-helium', 'gemini-4-hydrogen'];
 
       for (const model of models) {
         try {

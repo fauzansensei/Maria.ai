@@ -18,6 +18,7 @@ import {
   ChevronRight,
   ArrowDown,
   Globe,
+  MapPin,
   Loader2,
 } from 'lucide-react';
 import { Message, Conversation, AiMode, MediaAttachment, VoicePersonaGender, LaunchAction } from '../types/index.ts';
@@ -72,6 +73,7 @@ interface ChatAreaProps {
   onOpenMusicVoice?: () => void;
   onOpenCanvasCode?: () => void;
   onOpenBrowser?: (url?: string, query?: string) => void;
+  onOpenMaps?: () => void;
   isPlus?: boolean;
   plusPlan?: 'free' | 'plus' | 'pro' | 'ultra';
   onOpenPlusModal?: () => void;
@@ -131,6 +133,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   onOpenMusicVoice,
   onOpenCanvasCode,
   onOpenBrowser,
+  onOpenMaps,
   isPlus = false,
   plusPlan = 'free',
   onOpenPlusModal,
@@ -492,6 +495,21 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
               className="w-9 h-9 rounded-xl flex items-center justify-center active:scale-95 text-gray-700 hover:bg-gray-100 dark:text-slate-200 dark:hover:bg-[#1a1c24] cursor-pointer"
             >
               <Globe className="w-[18px] h-[18px]" />
+            </button>
+          )}
+          {onOpenMaps && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowChatMenu(false);
+                setShowNotifications(false);
+                onOpenMaps();
+              }}
+              title={isEn ? 'Google Maps' : 'Peta Google'}
+              aria-label={isEn ? 'Google Maps' : 'Peta Google'}
+              className="w-9 h-9 rounded-xl flex items-center justify-center active:scale-95 text-gray-700 hover:bg-gray-100 dark:text-slate-200 dark:hover:bg-[#1a1c24] cursor-pointer"
+            >
+              <MapPin className="w-[18px] h-[18px]" />
             </button>
           )}
           {isInChat ? (
@@ -993,6 +1011,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
             onOpenMusicVoice={onOpenMusicVoice}
             onOpenCanvasCode={onOpenCanvasCode}
             onOpenBrowser={onOpenBrowser ? () => onOpenBrowser() : undefined}
+            onOpenMaps={onOpenMaps}
             isPlus={isPlus}
             onOpenPlusModal={onOpenPlusModal}
             enterToSend={enterToSend}

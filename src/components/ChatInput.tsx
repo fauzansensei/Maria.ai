@@ -85,6 +85,7 @@ interface ChatInputProps {
   onOpenMusicVoice?: () => void;
   onOpenCanvasCode?: () => void;
   onOpenBrowser?: () => void;
+  onOpenMaps?: () => void;
   loadedText?: string;
   onClearLoadedText?: () => void;
   isPlus?: boolean;
@@ -107,6 +108,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
   onOpenMusicVoice,
   onOpenCanvasCode,
   onOpenBrowser,
+  onOpenMaps,
   isPlus = false,
   onOpenPlusModal,
   enterToSend = true,
@@ -1411,6 +1413,14 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
                 ? () => {
                     setIsAttachmentOpen(false);
                     onOpenBrowser();
+                  }
+                : undefined
+            }
+            onOpenMaps={
+              onOpenMaps
+                ? () => {
+                    setIsAttachmentOpen(false);
+                    onOpenMaps();
                   }
                 : undefined
             }
