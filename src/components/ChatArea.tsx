@@ -71,6 +71,7 @@ interface ChatAreaProps {
   onOpenImageStudio?: (baseImage?: string, prompt?: string) => void;
   onOpenMusicVoice?: () => void;
   onOpenCanvasCode?: () => void;
+  onOpenBrowser?: (url?: string, query?: string) => void;
   isPlus?: boolean;
   plusPlan?: 'free' | 'plus' | 'pro' | 'ultra';
   onOpenPlusModal?: () => void;
@@ -129,10 +130,11 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
   onOpenImageStudio,
   onOpenMusicVoice,
   onOpenCanvasCode,
+  onOpenBrowser,
   isPlus = false,
   plusPlan = 'free',
   onOpenPlusModal,
-  enterToSend = false,
+  enterToSend = true,
   voiceLanguage = 'auto',
   webSearchDefault = true,
   homepageSuggestions = true,
@@ -477,6 +479,21 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
 
         {/* Right Zone: Matches Reference Video */}
         <div className="flex items-center gap-1 shrink-0" ref={notifContainerRef}>
+          {onOpenBrowser && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowChatMenu(false);
+                setShowNotifications(false);
+                onOpenBrowser();
+              }}
+              title={isEn ? 'Maria Browser' : 'Browser Maria'}
+              aria-label={isEn ? 'Maria Browser' : 'Browser Maria'}
+              className="w-9 h-9 rounded-xl flex items-center justify-center active:scale-95 text-gray-700 hover:bg-gray-100 dark:text-slate-200 dark:hover:bg-[#1a1c24] cursor-pointer"
+            >
+              <Globe className="w-[18px] h-[18px]" />
+            </button>
+          )}
           {isInChat ? (
             <>
               {/* New Chat Button (SquarePen icon) */}
@@ -975,6 +992,7 @@ export const ChatArea: React.FC<ChatAreaProps> = React.memo(({
             onOpenImageStudio={handleOpenImageStudioEmpty}
             onOpenMusicVoice={onOpenMusicVoice}
             onOpenCanvasCode={onOpenCanvasCode}
+            onOpenBrowser={onOpenBrowser ? () => onOpenBrowser() : undefined}
             isPlus={isPlus}
             onOpenPlusModal={onOpenPlusModal}
             enterToSend={enterToSend}

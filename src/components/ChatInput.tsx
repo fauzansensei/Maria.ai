@@ -84,6 +84,7 @@ interface ChatInputProps {
   onOpenImageStudio?: () => void;
   onOpenMusicVoice?: () => void;
   onOpenCanvasCode?: () => void;
+  onOpenBrowser?: () => void;
   loadedText?: string;
   onClearLoadedText?: () => void;
   isPlus?: boolean;
@@ -105,14 +106,34 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
   onOpenImageStudio,
   onOpenMusicVoice,
   onOpenCanvasCode,
+  onOpenBrowser,
   isPlus = false,
   onOpenPlusModal,
-  enterToSend = false,
+  enterToSend = true,
   voiceLanguage = 'auto',
   webSearchDefault = true,
   onStartLive,
 }) => {
   const { isEn } = useLanguage();
+  const [isMobileInput, setIsMobileInput] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    return coarse || mobileUa;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(pointer: coarse)');
+    const sync = () => {
+      const mobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+      setIsMobileInput(mq.matches || mobileUa);
+    };
+    sync();
+    mq.addEventListener?.('change', sync);
+    return () => mq.removeEventListener?.('change', sync);
+  }, []);
+
   const [text, setText] = useState('');
   const [isWrappedMultiline, setIsWrappedMultiline] = useState(false);
   const [isAttachmentOpen, setIsAttachmentOpen] = useState(false);
@@ -690,15 +711,18 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
       return;
     }
     if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-      if (enterToSend) {
-        if (!e.shiftKey) {
-          e.preventDefault();
-          const isAnyUploading = attachments.some((a) => a.isLoading);
-          if (!isAnyUploading && !isLoading) {
-            handleSubmit();
-          }
-        }
-      } else if (e.ctrlKey || e.metaKey) {
+      // Mobile: Enter always inserts a new line / paragraph (send via Send button)
+      if (isMobileInput) {
+        return;
+      }
+
+      // Desktop: Shift + Enter creates a new line / paragraph; Enter sends
+      if (e.shiftKey) {
+        return;
+      }
+
+      const shouldSendOnEnter = enterToSend;
+      if (shouldSendOnEnter || e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const isAnyUploading = attachments.some((a) => a.isLoading);
         if (!isAnyUploading && !isLoading) {
@@ -1382,6 +1406,14 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
               setIsAttachmentOpen(false);
               onOpenCanvasCode?.();
             }}
+            onOpenBrowser={
+              onOpenBrowser
+                ? () => {
+                    setIsAttachmentOpen(false);
+                    onOpenBrowser();
+                  }
+                : undefined
+            }
             deepResearchActive={activeMode === 'thinking'}
             onToggleDeepResearch={() => {
               if (activeMode === 'thinking') {
@@ -1840,7 +1872,7 @@ export const ChatInput: React.FC<ChatInputProps> = React.memo(({
           <div
             ref={editorRef}
             contentEditable
-            enterKeyHint={enterToSend ? 'send' : 'enter'}
+            enterKeyHint={isMobileInput ? 'enter' : enterToSend ? 'send' : 'enter'}
             role="textbox"
             aria-multiline="true"
             aria-label={isEn ? 'Message Maria AI' : 'Pesan untuk Maria AI'}

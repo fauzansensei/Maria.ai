@@ -30,6 +30,7 @@ export interface ActionBottomSheetProps {
   onOpenImageStudio: () => void;
   onOpenMusicVoice: () => void;
   onOpenCanvasCode: () => void;
+  onOpenBrowser?: () => void;
   // Toggles
   deepResearchActive: boolean;
   onToggleDeepResearch: () => void;
@@ -50,6 +51,7 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
   onOpenImageStudio,
   onOpenMusicVoice,
   onOpenCanvasCode,
+  onOpenBrowser,
   deepResearchActive,
   onToggleDeepResearch,
   webSearchActive,
@@ -382,6 +384,35 @@ export const ActionBottomSheet: React.FC<ActionBottomSheetProps> = ({
               />
             </button>
           </div>
+
+          {/* 3b. Built-in Maria Browser */}
+          {onOpenBrowser && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenBrowser();
+              }}
+              className="w-full flex items-center justify-between px-2.5 py-2.5 rounded-2xl hover:bg-slate-100/80 dark:hover:bg-white/[0.04] transition-colors text-left group cursor-pointer"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-[#1d1f26] text-slate-700 dark:text-neutral-200 flex items-center justify-center shrink-0">
+                  <Globe className="w-[18px] h-[18px]" strokeWidth={1.75} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-slate-900 dark:text-neutral-100 truncate">
+                    {isEn ? 'Maria Browser' : 'Browser Maria'}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-[#9898a2] truncate mt-0.5">
+                    {isEn
+                      ? 'Search the web & read pages directly inside Maria'
+                      : 'Cari info & baca halaman web langsung di dalam Maria'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400 dark:text-neutral-500 group-hover:text-slate-700 dark:group-hover:text-neutral-200 shrink-0 ml-2" />
+            </button>
+          )}
 
           {/* 4. Music & Voice (Audio) */}
           <button

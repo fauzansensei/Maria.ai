@@ -58,6 +58,9 @@ const MusicVoiceModal = lazyWithRetry(() =>
 const CanvasCodeModal = lazyWithRetry(() =>
   import('./components/CanvasCodeModal.tsx').then((m) => ({ default: m.CanvasCodeModal }))
 );
+const MariaBrowserModal = lazyWithRetry(() =>
+  import('./components/MariaBrowserModal.tsx').then((m) => ({ default: m.MariaBrowserModal }))
+);
 const MariaPlusModal = lazyWithRetry(() =>
   import('./components/MariaPlusModal.tsx').then((m) => ({ default: m.MariaPlusModal }))
 );
@@ -220,6 +223,9 @@ function AppContent() {
   const [isImageStudioOpen, setIsImageStudioOpen] = useState(false);
   const [isMusicVoiceOpen, setIsMusicVoiceOpen] = useState(false);
   const [isCanvasCodeOpen, setIsCanvasCodeOpen] = useState(false);
+  const [isBrowserOpen, setIsBrowserOpen] = useState(false);
+  const [browserInitialUrl, setBrowserInitialUrl] = useState<string | null>(null);
+  const [browserInitialQuery, setBrowserInitialQuery] = useState<string | null>(null);
   const [isPlusModalOpen, setIsPlusModalOpen] = useState(false);
   const [studioBaseImage, setStudioBaseImage] = useState<string | null>(null);
   const [studioPrompt, setStudioPrompt] = useState<string>('');
@@ -248,9 +254,9 @@ function AppContent() {
     try {
       const saved = localStorage.getItem('maria_settings');
       const parsed = saved ? { ...DEFAULT_SETTINGS, ...JSON.parse(saved) } : DEFAULT_SETTINGS;
-      if (saved && !localStorage.getItem('maria_enter_newline_default_v1')) {
-        localStorage.setItem('maria_enter_newline_default_v1', '1');
-        parsed.enterToSend = false;
+      if (saved && !localStorage.getItem('maria_enter_desktop_shift_v2')) {
+        localStorage.setItem('maria_enter_desktop_shift_v2', '1');
+        parsed.enterToSend = true;
         localStorage.setItem('maria_settings', JSON.stringify(parsed));
       }
       if (saved && !localStorage.getItem('maria_tone_style_default_v1')) {
@@ -3567,6 +3573,11 @@ function AppContent() {
             onOpenImageStudio={handleOpenImageStudio}
             onOpenMusicVoice={() => setIsMusicVoiceOpen(true)}
             onOpenCanvasCode={() => setIsCanvasCodeOpen(true)}
+            onOpenBrowser={(url, query) => {
+              setBrowserInitialUrl(url || null);
+              setBrowserInitialQuery(query || null);
+              setIsBrowserOpen(true);
+            }}
             isPlus={Boolean(settings.isPlus)}
             plusPlan={resolvedPlanTier}
             onOpenPlusModal={() => setIsPlusModalOpen(true)}
@@ -3991,6 +4002,25 @@ function AppContent() {
             onClose={() => setIsCanvasCodeOpen(false)}
             onSendToChat={(content) => {
               handleSendMessage(content, 'general');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Maria Built-in Safe Web Browser */}
+      {isBrowserOpen && (
+        <Suspense fallback={null}>
+          <MariaBrowserModal
+            isOpen={isBrowserOpen}
+            initialUrl={browserInitialUrl}
+            initialQuery={browserInitialQuery}
+            onClose={() => {
+              setIsBrowserOpen(false);
+              setBrowserInitialUrl(null);
+              setBrowserInitialQuery(null);
+            }}
+            onAskMariaWithContext={(prompt, webSearch) => {
+              handleSendMessage(prompt, webSearch ? 'search' : 'general', undefined, undefined, Boolean(webSearch));
             }}
           />
         </Suspense>

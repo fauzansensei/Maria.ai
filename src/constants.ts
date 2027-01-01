@@ -195,7 +195,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   geminiVoice: "Aoede",
   voicePersona: "wanita",
   speechSpeed: "1x",
-  enterToSend: false,
+  enterToSend: true,
   saveChatHistory: true,
   dlpEnabled: true,
   twoFactorEnabled: false,

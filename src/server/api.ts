@@ -14,6 +14,11 @@ import {
   extractDeepUserMemories,
 } from './gemini.ts';
 import { testAndDiscoverConnector } from './connectorsEngine.ts';
+import {
+  fetchSafeWebPage,
+  maybeFetchBrowserContextForChat,
+  searchWebViaBrowser,
+} from './browserEngine.ts';
 import { fetchProxiedImage, searchInformationalVisual } from './visualSearch.ts';
 import { parseSkillDocument } from '../lib/skillParser.ts';
 import {
@@ -30,6 +35,8 @@ import {
   verifyUser,
 } from './security/index.ts';
 import {
+  browserFetchSchema,
+  browserSearchSchema,
   chatRequestSchema,
   cfImageRequestSchema,
   connectorTestSchema,
@@ -737,10 +744,24 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
     }
     res.write(': stream-open\n\n');
 
+    // Auto-read public URL pasted in the latest user turn inside untrusted user-message delimiters (never in systemInstruction)
+    let enrichedMessages: any[] = messages as any[];
+    if (webSearch !== false) {
+      const browserContext = await maybeFetchBrowserContextForChat(lastUserText);
+      if (browserContext) {
+        enrichedMessages = messages.map((m, idx) => {
+          if (idx === messages.length - 1 && m.role === 'user') {
+            return { ...m, content: `${m.content}${browserContext}` };
+          }
+          return m;
+        });
+      }
+    }
+
     let tokensSent = 0;
     try {
       const stream = generateChatResponseStream({
-        messages: messages as any,
+        messages: enrichedMessages as any,
         mode,
         systemInstruction,
         location,
@@ -787,7 +808,7 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
       } else {
         try {
           const fallbackRes = await generateChatResponse({
-            messages: messages as any,
+            messages: enrichedMessages as any,
             mode,
             systemInstruction,
             location,
@@ -878,8 +899,21 @@ apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: Authentica
       turns: messages.length,
     });
 
+    let enrichedMessages: any[] = messages as any[];
+    if (webSearch !== false) {
+      const browserContext = await maybeFetchBrowserContextForChat(lastUserText);
+      if (browserContext) {
+        enrichedMessages = messages.map((m, idx) => {
+          if (idx === messages.length - 1 && m.role === 'user') {
+            return { ...m, content: `${m.content}${browserContext}` };
+          }
+          return m;
+        });
+      }
+    }
+
     const result = await generateChatResponse({
-      messages: messages as any,
+      messages: enrichedMessages as any,
       mode,
       systemInstruction,
       location,
@@ -1302,6 +1336,66 @@ apiRouter.get('/science/lookup', createSecurityMiddleware('read'), async (req: A
     const cleanErr = redactError(error, 'Gagal mencari data sains.');
     safeLog('science_lookup_error', req.caller?.actorKey || 'anon', { err: cleanErr }, 'error');
     sendJson(res, 500, { error: cleanErr });
+  }
+});
+
+// Built-in Maria Browser: Safe Web Page Reader
+apiRouter.post('/browser/fetch', createSecurityMiddleware('tools'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = browserFetchSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: formatValidationError(parsed.error, 'Alamat URL tidak valid.') });
+      return;
+    }
+    const page = await fetchSafeWebPage(parsed.data.url);
+    safeLog('browser_fetch', req.caller?.actorKey || 'anon', {
+      domain: page.domain,
+      status: page.status,
+      blocks: page.blocks.length,
+    });
+    sendJson(res, 200, page);
+  } catch (error: any) {
+    const cleanErr = redactError(error, 'Gagal membuka halaman web di browser bawaan.');
+    const lower = cleanErr.toLowerCase();
+    const isBlockedOrInvalid =
+      lower.includes('tidak diizinkan') ||
+      lower.includes('diblokir') ||
+      lower.includes('tidak valid') ||
+      lower.includes('tidak didukung') ||
+      lower.includes('dns publik');
+    const isTimeout = lower.includes('abort') || lower.includes('timeout');
+    const status = isBlockedOrInvalid ? 400 : isTimeout ? 504 : 502;
+    safeLog('browser_fetch_error', req.caller?.actorKey || 'anon', { err: cleanErr, status }, isBlockedOrInvalid ? 'warn' : 'error');
+    sendJson(res, status, { error: cleanErr });
+  }
+});
+
+// Built-in Maria Browser: Live Web Search (Google Search Grounding)
+apiRouter.post('/browser/search', createSecurityMiddleware('tools'), async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const parsed = browserSearchSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      sendJson(res, 400, { error: formatValidationError(parsed.error, 'Kata kunci pencarian tidak valid.') });
+      return;
+    }
+    const result = await searchWebViaBrowser(parsed.data.query);
+    safeLog('browser_search', req.caller?.actorKey || 'anon', {
+      results: result.results.length,
+    });
+    sendJson(res, 200, result);
+  } catch (error: any) {
+    const rawErr = redactError(error, 'Gagal mencari informasi lewat browser bawaan.');
+    const isQuota =
+      rawErr.includes('429') ||
+      rawErr.toLowerCase().includes('quota') ||
+      rawErr.includes('RESOURCE_EXHAUSTED');
+    const cleanErr =
+      isQuota && rawErr.trim().startsWith('{')
+        ? 'Batas kuota pencarian AI (429) sedang penuh sementara. Silakan coba lagi sebentar atau buka alamat situs langsung.'
+        : rawErr;
+    const status = isQuota ? 429 : 502;
+    safeLog('browser_search_error', req.caller?.actorKey || 'anon', { err: cleanErr, status }, 'warn');
+    sendJson(res, status, { error: cleanErr });
   }
 });
 

@@ -2587,11 +2587,11 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = React.memo(({
                       <div className={descCls}>
                         {Boolean(settings.enterToSend)
                           ? isEn
-                            ? 'Use Shift + Enter to add a new line.'
-                            : 'Gunakan Shift + Enter untuk baris baru.'
+                            ? 'Desktop: Enter sends, Shift + Enter adds a new line. Mobile: Enter always adds a new line.'
+                            : 'Desktop: Enter untuk kirim, Shift + Enter untuk baris/paragraf baru. Mobile: Enter selalu membuat baris/paragraf baru.'
                           : isEn
-                          ? 'Off by default: Enter creates a new line or paragraph (tap Send or Ctrl+Enter to send).'
-                          : 'Nonaktif default: tombol Enter membuat baris/paragraf baru (tekan Kirim atau Ctrl+Enter untuk mengirim).'}
+                          ? 'Desktop: Enter adds a new line (use Ctrl/Cmd + Enter or Send). Mobile: Enter adds a new line.'
+                          : 'Desktop: Enter membuat baris/paragraf baru (tekan Ctrl/Cmd + Enter atau tombol Kirim). Mobile: Enter membuat baris/paragraf baru.'}
                       </div>
                     </div>
                     {renderToggle(

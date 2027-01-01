@@ -174,6 +174,14 @@ export const visualSearchRequestSchema = z.object({
   sourceUrls: z.array(z.string().max(1024)).max(6).optional(),
 });
 
+export const browserFetchSchema = z.object({
+  url: z.string().trim().min(3, 'Alamat URL wajib diisi.').max(2048),
+});
+
+export const browserSearchSchema = z.object({
+  query: z.string().trim().min(1, 'Kata kunci pencarian wajib diisi.').max(300),
+});
+
 export const memorySummarySchema = z.object({
   memories: z
     .array(
