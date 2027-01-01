@@ -747,7 +747,11 @@ apiRouter.post('/chat-stream', createSecurityMiddleware('chat'), async (req: Aut
     // Auto-read public URL pasted in the latest user turn inside untrusted user-message delimiters (never in systemInstruction)
     let enrichedMessages: any[] = messages as any[];
     if (webSearch !== false) {
-      const browserContext = await maybeFetchBrowserContextForChat(lastUserText);
+      const browserContext = await maybeFetchBrowserContextForChat(lastUserText, {
+        location,
+        timeZone: deviceTime?.timeZone,
+        mode,
+      });
       if (browserContext) {
         enrichedMessages = messages.map((m, idx) => {
           if (idx === messages.length - 1 && m.role === 'user') {
@@ -901,7 +905,11 @@ apiRouter.post('/chat', createSecurityMiddleware('chat'), async (req: Authentica
 
     let enrichedMessages: any[] = messages as any[];
     if (webSearch !== false) {
-      const browserContext = await maybeFetchBrowserContextForChat(lastUserText);
+      const browserContext = await maybeFetchBrowserContextForChat(lastUserText, {
+        location,
+        timeZone: deviceTime?.timeZone,
+        mode,
+      });
       if (browserContext) {
         enrichedMessages = messages.map((m, idx) => {
           if (idx === messages.length - 1 && m.role === 'user') {

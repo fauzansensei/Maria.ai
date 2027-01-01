@@ -788,43 +788,232 @@ const URL_EXTRACT_RE = /https?:\/\/[^\s<>"{}|\\^`[\]()]+/i;
 const BROWSE_INTENT_RE =
   /\b(buka|baca|cek|lihat|ringkas|rangkum|jelaskan|analisa|analisis|isi|apa isi|summary|summarize|read|open|check|browse)\b/i;
 
-/**
- * Lightweight automatic built-in browser hook for chat:
- * If the user pastes a public http(s) URL (and optionally asks Maria to open/read/summarize it),
- * safely fetch and wrap the page excerpt as untrusted reference context so Maria reads it directly.
- */
-export async function maybeFetchBrowserContextForChat(lastUserText: string): Promise<string> {
-  if (!lastUserText || lastUserText.length < 10) return '';
-  const match = lastUserText.match(URL_EXTRACT_RE);
-  if (!match) return '';
+const WEATHER_QUERY_RE =
+  /\b(cuaca|suhu|hujan|prakiraan|panas|dingin|mendung|berawan|angin|kelembapan|weather|forecast|temperature|rain)\b/i;
 
-  const candidateUrl = match[0].replace(/[.,;!?)]+$/, '');
-  const host = extractDomain(candidateUrl);
-  // Skip non-article local/app hosts or image/binary links
-  if (
-    /\.(png|jpe?g|gif|webp|mp4|mp3|wav|pdf|zip|exe|apk|dmg)(\?|$)/i.test(candidateUrl) ||
-    /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(host)
-  ) {
-    return '';
-  }
+const LIVE_SEARCH_INTENT_RE =
+  /\b(terbaru|hari ini|sekarang|saat ini|berita|news|harga|kurs|skor|jadwal|trending|update|rilis|versi|siapa|kapan|dimana|di mana|berapa|cari|carikan|browser|browsing|googling|search|latest|today|current|price|score|release)\b/i;
 
-  // Always auto-fetch if URL is short/primary or user expresses browsing/reading intent
-  if (!BROWSE_INTENT_RE.test(lastUserText) && lastUserText.length > 260) {
-    return '';
-  }
+const CASUAL_GREETING_RE =
+  /^(halo|hai|hi|hello|hey|p|ping|pagi|siang|sore|malam|assalamualaikum|terima kasih|makasih|thanks|ok|oke|sip|baik|siap|test|tes)[.!?\s]*$/i;
 
+const WMO_WEATHER_ID: Record<number, string> = {
+  0: 'Cerah',
+  1: 'Umumnya cerah',
+  2: 'Berawan sebagian',
+  3: 'Berawan / Mendung',
+  45: 'Berkabut',
+  48: 'Kabut tebal',
+  51: 'Gerimis ringan',
+  53: 'Gerimis sedang',
+  55: 'Gerimis lebat',
+  61: 'Hujan ringan',
+  63: 'Hujan sedang',
+  65: 'Hujan lebat',
+  71: 'Salju ringan',
+  73: 'Salju sedang',
+  75: 'Salju lebat',
+  80: 'Hujan lokal ringan',
+  81: 'Hujan lokal sedang',
+  82: 'Hujan lokal deras',
+  95: 'Hujan disertai petir',
+  96: 'Hujan petir & es ringan',
+  99: 'Hujan petir & es lebat',
+};
+
+const TIMEZONE_DEFAULT_CITY: Record<string, { name: string; lat: number; lon: number }> = {
+  'Asia/Jakarta': { name: 'Jakarta', lat: -6.2088, lon: 106.8456 },
+  'Asia/Pontianak': { name: 'Pontianak', lat: -0.0263, lon: 109.3425 },
+  'Asia/Makassar': { name: 'Makassar', lat: -5.1477, lon: 119.4327 },
+  'Asia/Ujung_Pandang': { name: 'Makassar', lat: -5.1477, lon: 119.4327 },
+  'Asia/Jayapura': { name: 'Jayapura', lat: -2.5916, lon: 140.669 },
+  'Asia/Singapore': { name: 'Singapore', lat: 1.3521, lon: 103.8198 },
+  'Asia/Kuala_Lumpur': { name: 'Kuala Lumpur', lat: 3.139, lon: 101.6869 },
+  'Asia/Tokyo': { name: 'Tokyo', lat: 35.6762, lon: 139.6503 },
+  'Europe/London': { name: 'London', lat: 51.5072, lon: -0.1276 },
+};
+
+function extractCityCandidateFromWeatherQuery(text: string): string | null {
+  const cleaned = text.replace(/[?.!,]+$/g, '').trim();
+  const explicitMatch =
+    cleaned.match(/\b(?:di|in|at|kota|wilayah)\s+([a-zA-ZÀ-ÿ][a-zA-ZÀ-ÿ\s-]{1,36})/i) ||
+    cleaned.match(/(?:cuaca|suhu|prakiraan|weather|forecast)\s+(?:kota\s+)?([a-zA-ZÀ-ÿ][a-zA-ZÀ-ÿ\s-]{1,36})/i);
+  if (!explicitMatch?.[1]) return null;
+  const candidate = explicitMatch[1]
+    .replace(/\b(hari ini|sekarang|saat ini|besok|malam ini|pagi ini|siang ini|sore ini|terkini|terbaru|today|now|tonight|tomorrow)\b/gi, '')
+    .trim();
+  if (candidate.length < 2) return null;
+  return candidate;
+}
+
+async function fetchLiveWeatherContext(
+  text: string,
+  options?: { location?: { latitude: number; longitude: number }; timeZone?: string }
+): Promise<string> {
   try {
-    const page = await fetchSafeWebPage(candidateUrl, 5500);
-    if (!page.text || page.text.length < 40) return '';
-    const snippet = [
-      `Judul Halaman: ${page.title}`,
-      `URL: ${page.finalUrl}`,
-      `Domain: ${page.domain}`,
-      '',
-      page.text.slice(0, 6500),
-    ].join('\n');
-    return `\n\nKONTEKS HASIL BROWSER BAWAAN MARIA (DIBACA OTOMATIS):\n${wrapUntrusted(snippet, `browser_page:${page.domain}`)}`;
+    let lat: number | null = null;
+    let lon: number | null = null;
+    let placeLabel = '';
+    let isEstimatedFromTz = false;
+
+    const cityQuery = extractCityCandidateFromWeatherQuery(text);
+    if (cityQuery) {
+      const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+        cityQuery
+      )}&count=1&language=id&format=json`;
+      const { res: geoRes } = await safeFetchWithRedirects(geoUrl, 4500);
+      if (geoRes.ok) {
+        const geoRaw = await readTextWithByteCap(geoRes, 60_000);
+        const geoData = JSON.parse(geoRaw);
+        const top = geoData?.results?.[0];
+        if (typeof top?.latitude === 'number' && typeof top?.longitude === 'number') {
+          lat = top.latitude;
+          lon = top.longitude;
+          placeLabel = [top.name, top.admin1, top.country].filter(Boolean).join(', ');
+        }
+      }
+    }
+
+    if (lat === null || lon === null) {
+      if (
+        options?.location &&
+        typeof options.location.latitude === 'number' &&
+        typeof options.location.longitude === 'number'
+      ) {
+        lat = options.location.latitude;
+        lon = options.location.longitude;
+        placeLabel = `Koordinat perangkat (${lat.toFixed(2)}, ${lon.toFixed(2)})`;
+      } else {
+        const tzKey = options?.timeZone || 'Asia/Jakarta';
+        const tzFallback = TIMEZONE_DEFAULT_CITY[tzKey] || TIMEZONE_DEFAULT_CITY['Asia/Jakarta'];
+        lat = tzFallback.lat;
+        lon = tzFallback.lon;
+        placeLabel = `${tzFallback.name} (perkiraan zona waktu ${tzKey})`;
+        isEstimatedFromTz = true;
+      }
+    }
+
+    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(
+      String(lat)
+    )}&longitude=${encodeURIComponent(
+      String(lon)
+    )}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto`;
+    const { res: wRes } = await safeFetchWithRedirects(weatherUrl, 5000);
+    if (!wRes.ok) return '';
+
+    const wRaw = await readTextWithByteCap(wRes, 80_000);
+    const wData = JSON.parse(wRaw);
+    const cur = wData?.current;
+    const daily = wData?.daily;
+    if (!cur || typeof cur.temperature_2m !== 'number') return '';
+
+    const condition = WMO_WEATHER_ID[Number(cur.weather_code)] || 'Kondisi bervariasi';
+    const maxTemp = daily?.temperature_2m_max?.[0];
+    const minTemp = daily?.temperature_2m_min?.[0];
+    const rainProb = daily?.precipitation_probability_max?.[0];
+
+    const lines = [
+      `Sumber: Browser Bawaan Maria (Open-Meteo Live Weather API)`,
+      `Lokasi: ${placeLabel}`,
+      isEstimatedFromTz
+        ? `Catatan: Lokasi perangkat belum diizinkan GPS, jadi otomatis memakai acuan zona waktu. Sampaikan status cuaca ini terlebih dahulu, lalu tawarkan mengecek kota lain bila pengguna berada di kota berbeda.`
+        : `Catatan: Lokasi sesuai permintaan / perangkat.`,
+      `Kondisi saat ini: ${condition}`,
+      `Suhu udara: ${cur.temperature_2m}°C (terasa seperti ${cur.apparent_temperature ?? cur.temperature_2m}°C)`,
+      `Kelembapan: ${cur.relative_humidity_2m ?? '-'}%`,
+      `Kecepatan angin: ${cur.wind_speed_10m ?? '-'} km/jam`,
+      maxTemp !== undefined && minTemp !== undefined
+        ? `Prakiraan suhu hari ini: ${minTemp}°C – ${maxTemp}°C`
+        : '',
+      rainProb !== undefined ? `Peluang hujan hari ini: ${rainProb}%` : '',
+      `Waktu data: ${cur.time || new Date().toISOString()}`,
+    ].filter(Boolean);
+
+    return `\n\nKONTEKS HASIL BROWSER BAWAAN MARIA (DATA CUACA LIVE):\n${wrapUntrusted(lines.join('\n'), 'browser_weather')}`;
   } catch {
     return '';
   }
+}
+
+export interface AutoBrowserChatOptions {
+  location?: { latitude: number; longitude: number };
+  timeZone?: string;
+  mode?: string;
+}
+
+/**
+ * Automatic built-in browser hook for chat:
+ * 1) Pasted public http(s) URL -> fetches & reads page via safe reader
+ * 2) Weather question -> fetches live weather via Open-Meteo (works without Gemini search quota or GPS prompt!)
+ * 3) Live / factual web search question (or Maria Web mode) -> searches DuckDuckGo / Wikipedia automatically
+ */
+export async function maybeFetchBrowserContextForChat(
+  lastUserText: string,
+  options?: AutoBrowserChatOptions
+): Promise<string> {
+  const trimmed = (lastUserText || '').trim();
+  if (!trimmed || trimmed.length < 3 || CASUAL_GREETING_RE.test(trimmed)) return '';
+
+  // 1. Pasted URL in user message
+  const urlMatch = trimmed.match(URL_EXTRACT_RE);
+  if (urlMatch) {
+    const candidateUrl = urlMatch[0].replace(/[.,;!?)]+$/, '');
+    const host = extractDomain(candidateUrl);
+    if (
+      !/\.(png|jpe?g|gif|webp|mp4|mp3|wav|pdf|zip|exe|apk|dmg)(\?|$)/i.test(candidateUrl) &&
+      !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(host) &&
+      (BROWSE_INTENT_RE.test(trimmed) || trimmed.length <= 260)
+    ) {
+      try {
+        const page = await fetchSafeWebPage(candidateUrl, 5500);
+        if (page.text && page.text.length >= 40) {
+          const snippet = [
+            `Judul Halaman: ${page.title}`,
+            `URL: ${page.finalUrl}`,
+            `Domain: ${page.domain}`,
+            '',
+            page.text.slice(0, 6500),
+          ].join('\n');
+          return `\n\nKONTEKS HASIL BROWSER BAWAAN MARIA (DIBACA OTOMATIS):\n${wrapUntrusted(snippet, `browser_page:${page.domain}`)}`;
+        }
+      } catch {
+        // Fall through gracefully
+      }
+    }
+  }
+
+  // 2. Live Weather lookup (works even when Gemini search quota is 429 or GPS not set!)
+  if (WEATHER_QUERY_RE.test(trimmed)) {
+    const weatherCtx = await fetchLiveWeatherContext(trimmed, options);
+    if (weatherCtx) return weatherCtx;
+  }
+
+  // 3. Automatic live web search via built-in browser (DuckDuckGo -> Wikipedia fallback, zero Gemini quota!)
+  const shouldAutoSearch =
+    LIVE_SEARCH_INTENT_RE.test(trimmed) ||
+    (options?.mode === 'search' && trimmed.length >= 8 && trimmed.length <= 220);
+
+  if (shouldAutoSearch) {
+    const cacheKey = trimmed.toLowerCase().slice(0, 300);
+    const cached = readSearchCache(cacheKey);
+    const searchResult =
+      cached ||
+      (await searchViaDuckDuckGo(trimmed)) ||
+      (await searchViaWikipedia(trimmed));
+
+    if (searchResult && searchResult.results.length > 0) {
+      if (!cached) writeSearchCache(cacheKey, searchResult);
+      const formatted = searchResult.results
+        .slice(0, 6)
+        .map(
+          (r, i) =>
+            `${i + 1}. ${r.title}\n   URL: ${r.url}\n   Ringkasan: ${r.snippet || '(tanpa cuplikan)'}`
+        )
+        .join('\n\n');
+      const block = `Query pencarian Browser Maria: "${trimmed}"\n\n${formatted}`;
+      return `\n\nKONTEKS HASIL PENCARIAN BROWSER BAWAAN MARIA (LIVE WEB):\n${wrapUntrusted(block, 'browser_search')}`;
+    }
+  }
+
+  return '';
 }
